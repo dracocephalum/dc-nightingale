@@ -24,19 +24,90 @@ beneath the file takes it. Which file it is, is the toolchain's to say, and
 | minor | a change that does not |
 | patch | a fix |
 
+**Below 1.0.0 nothing is promised yet.** A break raises the minor there
+and anything else the patch. 1.0.0 is a decision, taken when what a caller
+sees is meant to stay, and no change forces it.
+
 **It is always the next release's number.** A release publishes the number
-as it stands, so the change that follows a release raises it. Left alone, the
-builds after a release carry the released number with a label, and sort below
-the release they came after.
+as it stands, so the change that follows a release raises it, to the least
+the next could be: the next patch. A change that needs more raises it
+further, itself. Left alone, the builds after a release carry the released
+number with a label, and sort below the release they came after.
 
 **Raising it is an ordinary change**, reviewed like any other, and the only
-edit a version ever gets. Nothing writes to the file during a build.
+edit a version ever gets. Nothing writes to the file during a build, and
+nothing works the number out: what is compared, below, says only that it
+is too low.
 
 **A component versioned apart carries a version file of its own**, in its
 folder, found before the root's. Packages of one component always share a
 number, which is what *build and version together* means in
 [`../layout.md`](../layout.md); a package that needs its own number is a
 component of its own. Start with the root file alone.
+
+## The number is checked against the last release
+
+The file names a second thing beside the number: the baseline, which is
+the last release without a label. A build that packs compares what each
+package offers a caller with what the baseline offered, and refuses a
+number too low for the difference:
+
+| The number is | A break needs | An addition needs |
+|---|---|---|
+| 1.0.0 or above | a new major | a new minor |
+| below 1.0.0 | a new minor | nothing |
+
+- **It is refused in the change that makes the difference.** The change
+  request that breaks a caller fails until it raises the number, so the
+  break and what it costs are reviewed together, and not found when a
+  release is made.
+- **Against the last release, never against a release with a label.**
+  The number is a promise to whoever has the last release; those with a
+  label promise nothing to one another. A method added in one and taken
+  out in the next breaks nobody who has the release, and a comparison of
+  the two would say it did.
+- **It gives the least, not the most.** It sees what a package's
+  assemblies offer. A behaviour that changed, a command's arguments, the
+  format of a file, what a tool writes: none of these is seen, and each
+  is raised for by judgement. A package that is a program and no library
+  is not compared at all.
+- **The number is never lowered.** A break that is undone leaves the
+  number where the break put it. Too high promises less than is kept; too
+  low breaks a caller.
+- **No baseline, no check.** A repository before its first release has
+  none, and its first release is whatever the file says.
+- **The baseline is set in the change that follows a release**, with the
+  number. The same change takes out what a package said while the
+  baseline did not have it yet.
+
+## A release with a label
+
+A repository that is not ready to promise releases its number with a
+label: `1.2.0-preview.3`. Such a release is published like any other and
+kept for good, and says by its label that the next may differ in any way.
+
+- **The file says which a release is.** It holds the label beside the
+  number, or none. With one, a release is made with it; with none,
+  without. The build refuses the other, so neither is made for the other
+  by mistake, and going from one to the other is a reviewed change.
+- **The label is `preview`, or `rc`** for a release nothing more is meant
+  to change in. They are the same to the build and to the check, which
+  compares both with the baseline. Start with `preview`; `rc` is for the
+  release that first needs a time of standing still.
+- **The counter is the release's own**, given with what starts it, and
+  stands after a dot as `ci`'s does.
+- **They sort where they belong:** `preview` after `ci` and `dev`, so
+  what was published is preferred to what was not; `rc` after `preview`;
+  and the release itself after all of them.
+
+## An older line is patched on a branch of its own
+
+A release that needs a fix after the default branch has moved on is fixed
+on a branch for its line, `release/1.2`, made from the release. The
+branch has its own number, the line's next patch, its own baseline, the
+line's last release, and no label. The check there refuses a break and an
+addition alike, which is what a patch is. Several lines are several
+branches, and each is released from its own.
 
 ## The build says what kind it is
 
@@ -47,7 +118,8 @@ for `ci`, the pipeline's counter, and derives the rest:
 |---|---|---|---|
 | `dev`, the default | `1.2.0-dev` | a developer's machine, and the pipeline of a change request | nowhere |
 | `ci` | `1.2.0-ci.42` | the pipeline of the default branch, numbered by the pipeline's own counter | to the host's registry |
-| `release` | `1.2.0` | the pipeline a release starts, and nothing else | to the public registry |
+| `preview` | `1.2.0-preview.3` | the pipeline a release starts, where the file has a label | to the public registry |
+| `release` | `1.2.0` | the pipeline a release starts, where the file has none, and nothing else | to the public registry |
 
 - **`dev` is the kind that is safe.** Whatever a dev build does, it reaches
   no registry and nobody else's machine. A machine and a change request's
@@ -69,7 +141,7 @@ version besides, is in the toolchain's file.
 | Registry | Takes | Kept |
 |---|---|---|
 | the host's own, beside the repository | `ci` builds | the newest few; the pipeline removes the rest |
-| the toolchain's public registry | releases | for good |
+| the toolchain's public registry | releases, with a label or without | for good |
 
 A `ci` or `dev` package never goes to the public registry: a version there
 cannot be removed, and whoever finds it should be able to take it for finished. A
@@ -94,12 +166,17 @@ far its work can reach:
 | `ci` | a push to the default branch | builds, tests, packs, deploys | the host's registry |
 | `release` | a release | builds, tests, packs, deploys | the public registry |
 
+- **`release` makes the kind the file says**, `preview` or `release`, and
+  refuses a release whose name disagrees with the file in its number or
+  its label.
 - **They share their steps.** Restore from the lock files, build, run the
   unit tests and, for the two that publish, pack: written once, and each
   pipeline calls it with its kind. Integration tests need a live dependency
   and are not run here.
 - **`dev` has no deploy at all**, not one that is passed over. A change
-  request shows the one thing that happens to it.
+  request shows the one thing that happens to it. Where the file names a
+  baseline it packs all the same, since packing is what checks the
+  number, and what it packed goes nowhere.
 - **`ci` and `release` deploy exactly the packages their own run tested.** A
   repository that packs nothing has no deploy. `ci` builds again what `dev`
   built: the merged commit is not the one the change request tested.
@@ -169,8 +246,9 @@ the files are marked, and what such a package says of itself.
 ## A committed reference names a release
 
 A project refers to a package this organization builds by a released
-version, never a `-ci.` or `-dev` one: a build that depends on a version
-the registry has since removed cannot be repeated. To try a change against a
+version, with a label or without, never a `-ci.` or `-dev` one: a build
+that depends on a version the registry has since removed cannot be
+repeated, and the public registry removes none. To try a change against a
 `ci` or `dev` build, the version is overridden from a file git ignores or
 from the environment, never by editing a tracked file — an edit meant to be
 temporary is committed sooner or later, and it rewrites the lock files with
@@ -225,8 +303,8 @@ which needs none.
 Then, each step leaving the repository building:
 
 1. Give the repository its version and its packaging, by the toolchain's
-   file: the number set, the build able to make all three kinds, and each
-   kind checked.
+   file: the number set, the build able to make each kind, and each kind
+   checked.
 2. Add the pipelines, by the host file, as a change request of their own.
    They are never part of a repository's first push, which would deploy
    before anyone had looked: a repository that is being initialized takes

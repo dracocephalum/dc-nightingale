@@ -11,7 +11,7 @@ here.
 
 | File | Holds |
 |---|---|
-| `Version.props`, at the repository root | the one number. A component versioned apart has one of its own in its folder, found before the root's |
+| `Version.props`, at the repository root | the one number, `VersionPrefix`; the release it is checked against, `VersionBaseline`; and the label it is released with, `PreviewLabel`. A component versioned apart has one of its own in its folder, found before the root's |
 | `Packaging.props`, at the root, imported by `Directory.Build.props` | what follows the number, derived from the kind of build; the name packages are published under, the licence and the repository |
 
 Before a repository adopts them it builds as the SDK's default `1.0.0`, with
@@ -26,15 +26,60 @@ build is given:
 |---|---|---|
 | `dev`, the default | not read | `1.2.0-dev` |
 | `ci` | the pipeline's own counter; a `ci` build without one is refused | `1.2.0-ci.42` |
+| `preview` | the release's own counter; a `preview` build without one is refused | `1.2.0-preview.3`, the label being the file's `PreviewLabel` |
 | `release` | not read | `1.2.0` |
 
-- A kind that is none of the three is refused by the build.
+- A kind that is none of the four is refused by the build.
+- `preview` is refused where the file has no `PreviewLabel`, and `release`
+  where it has one. A label that is neither `preview` nor `rc` is refused.
+- **A `Version.props` from before the two were added needs no change.**
+  It has no label and no baseline, so it releases without a label and is
+  checked against nothing, as it always did.
 - MSBuild reads its properties from the environment, so a pipeline sets the
   two once and every `dotnet` command of its run builds the same version.
 - Never four numbers. `1.2.0.42` is a stable version to NuGet, and outranks
   the `1.2.0` it was built towards.
 - The commit hash is appended to the informational version in every kind, as
   before.
+
+## The check against the last release
+
+`delivery.md`, *The number is checked against the last release*, is the
+SDK's own package validation, which `Packaging.props` turns on from the
+two values in `Version.props`:
+
+| `VersionPrefix` against `VersionBaseline` | What packing does |
+|---|---|
+| no baseline | nothing |
+| the same major, from 1.0.0 on; the same minor, below it | compares each package with the baseline's and refuses a break |
+| the same minor, from 1.0.0 on | refuses an addition as well |
+| raised past that | nothing: the number already says what the change needs |
+
+- **It compares when a project is packed**, in every kind of build.
+- **The baseline's package is fetched at restore**, though, of every
+  project that is packed, and so by a build that packs nothing. A machine
+  that has never fetched it needs the registry once.
+- **A number not above its baseline is refused**, whatever else is so.
+- **A package the baseline never had** has nothing to be fetched, and its
+  restore fails with `NU1101`, which names the package and says nothing
+  of a baseline. Its project file says so with an empty
+  `PackageValidationBaselineVersion`, which is taken out again in the
+  change that follows the first release to have the package.
+- **A tool is fetched and never compared.** The comparison is of the
+  assemblies a package offers to a project that references it, and a
+  package made with `PackAsTool` offers none. A tool's number is raised
+  by judgement alone.
+- **The same holds for any package that offers a referencing project no
+  assembly:** one that carries only build files, a task or an analyzer.
+  What is compared is what NuGet gives a project to compile against or
+  run with, which is the assemblies under `lib/`, `ref/` and
+  `runtimes/<system>/lib/`, whatever they are for. An assembly anywhere
+  else in a package is not compared, and neither is a native library,
+  wherever it is.
+- **A break that is meant is answered by the number**, never by the
+  suppression file. The SDK's refusal names that file and how to write
+  it, and never the number; it is `CP` and four digits, and the answer to
+  it is in `Version.props`.
 
 ## Registries
 
@@ -57,13 +102,16 @@ repository building:
        <Import Project="$(MSBuildThisFileDirectory)Packaging.props" />
 
 4. Give every project that is packed a `<Description>` in its `.csproj`.
-5. Check the three kinds, from the component's folder:
+5. Check the kinds a file without a label makes, from the component's
+   folder:
 
        dotnet pack <solution> -o <a folder outside the repository>
        dotnet pack <solution> -o <the folder> -p:BuildKind=ci -p:BuildNumber=1
        dotnet pack <solution> -o <the folder> -p:BuildKind=release
 
    The folder then holds each package as `-dev`, `-ci.1` and with no label.
+   A release with a label is checked when the file is first given one:
+   `-p:BuildKind=preview -p:BuildNumber=1` then gives `-preview.1`.
 
 The files the rule's third step adds to the list of root build files in
 `AGENTS.md` are `Packaging.props` and `Version.props`.

@@ -2,18 +2,33 @@
 
   <!--
     The version of every package built beneath this folder: major for a change
-    that breaks a caller, minor for one that does not, patch for a fix.
+    that breaks a caller, minor for one that does not, patch for a fix. Below
+    1.0.0 nothing is promised yet, and a break raises the minor.
 
     This is the number a release is published under, so it is always the NEXT
-    release's: raise it in the change that follows a release. What is appended
-    to it for a build that is not a release is decided in Packaging.props, by
-    the build, never here.
+    release's: raise it in the change that follows a release, and in a change
+    that needs more than it says. What is appended to it for a build that is
+    not a release is decided in Packaging.props, by the build, never here.
 
     A component that is versioned on its own carries a Version.props of its
     own in its folder, which is found before this one.
   -->
   <PropertyGroup>
     <VersionPrefix>0.1.0</VersionPrefix>
+
+    <!--
+      The last release without a label, which the number is checked against
+      when packing. Empty until there is one. Set in the change that follows
+      a release, with the number.
+    -->
+    <VersionBaseline></VersionBaseline>
+
+    <!--
+      How the number is released next: empty for a release, `preview` or `rc`
+      for a release with that label, 0.1.0-preview.3, which promises nothing
+      of the ones after it.
+    -->
+    <PreviewLabel></PreviewLabel>
   </PropertyGroup>
 
 </Project>

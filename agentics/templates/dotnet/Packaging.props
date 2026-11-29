@@ -24,25 +24,69 @@
                               a change request
       ci       0.1.0-ci.42    a pipeline's build of the default branch, with
                               BuildNumber the pipeline's own counter
-      release  0.1.0          a release, built by the pipeline a release starts
+      preview  0.1.0-preview.3  a release with a label, where Version.props
+                              has a PreviewLabel: the label is the file's
+                              and BuildNumber is the counter the release
+                              was given
+      release  0.1.0          a release, built by the pipeline a release
+                              starts, where Version.props has no PreviewLabel
 
     The counter stands after a dot so that it is compared as a number: ci.9
     comes before ci.10, where ci9 would come after ci10. `dev` sorts after
     `ci`, so a package packed on a machine is preferred there to the
-    pipeline's of the same version. The commit hash is appended to the
-    informational version by Directory.Build.targets in every kind.
+    pipeline's of the same version; `preview` and `rc` sort after both, so
+    what is published is preferred to either. The commit hash is appended to
+    the informational version by Directory.Build.targets in every kind.
   -->
   <PropertyGroup>
     <BuildKind Condition="'$(BuildKind)' == ''">dev</BuildKind>
     <VersionSuffix Condition="'$(BuildKind)' == 'dev'">dev</VersionSuffix>
     <!--
-      A ci build with no counter is refused by CheckBuildKind below. Until
-      that target runs the suffix is still a valid one, so that the refusal
-      is what the build reports and not a restore that cannot read "ci.".
+      A ci or preview build with no counter is refused by CheckBuildKind
+      below. Until that target runs the suffix is still a valid one, so that
+      the refusal is what the build reports and not a restore that cannot
+      read "ci.".
     -->
     <VersionSuffix Condition="'$(BuildKind)' == 'ci' and '$(BuildNumber)' == ''">ci</VersionSuffix>
     <VersionSuffix Condition="'$(BuildKind)' == 'ci' and '$(BuildNumber)' != ''">ci.$(BuildNumber)</VersionSuffix>
+    <VersionSuffix Condition="'$(BuildKind)' == 'preview'">preview</VersionSuffix>
+    <VersionSuffix Condition="'$(BuildKind)' == 'preview' and '$(PreviewLabel)' != '' and '$(BuildNumber)' != ''">$(PreviewLabel).$(BuildNumber)</VersionSuffix>
     <VersionSuffix Condition="'$(BuildKind)' == 'release'"></VersionSuffix>
+  </PropertyGroup>
+
+  <!--
+    The number is checked against the last release, where Version.props names
+    one as VersionBaseline. Packing then compares what each package offers a
+    caller with what that release offered, and refuses a number too low for
+    the difference:
+
+      1.0.0 and above   a break needs a new major; an addition a new minor
+      below 1.0.0       a break needs a new minor; an addition needs nothing
+
+    So the comparison runs for as long as the number is on the baseline's
+    line, and stops once the number has been raised past what the change
+    needs. No baseline, which is a repository before its first release, is no
+    check. A package the baseline never had turns the check off for itself,
+    with an empty PackageValidationBaselineVersion in its project file.
+  -->
+  <PropertyGroup Condition="'$(VersionBaseline)' != ''">
+    <_NumberMajor>$([System.Version]::Parse('$(VersionPrefix)').Major)</_NumberMajor>
+    <_NumberMinor>$([System.Version]::Parse('$(VersionPrefix)').Minor)</_NumberMinor>
+    <_BaselineMajor>$([System.Version]::Parse('$(VersionBaseline)').Major)</_BaselineMajor>
+    <_BaselineMinor>$([System.Version]::Parse('$(VersionBaseline)').Minor)</_BaselineMinor>
+    <_SameMajor Condition="'$(_NumberMajor)' == '$(_BaselineMajor)'">true</_SameMajor>
+    <_SameMinor Condition="'$(_SameMajor)' == 'true' and '$(_NumberMinor)' == '$(_BaselineMinor)'">true</_SameMinor>
+    <!-- A break is refused: within a major from 1.0.0 on, within a minor below it. -->
+    <_BaselineBinds Condition="'$(_SameMajor)' == 'true' and ('$(_NumberMajor)' != '0' or '$(_SameMinor)' == 'true')">true</_BaselineBinds>
+    <!-- An addition is refused as well: within a minor, from 1.0.0 on. -->
+    <_BaselineBindsAdditions Condition="'$(_SameMinor)' == 'true' and '$(_NumberMajor)' != '0'">true</_BaselineBindsAdditions>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(_BaselineBinds)' == 'true'">
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>$(VersionBaseline)</PackageValidationBaselineVersion>
+    <EnableStrictModeForBaselineValidation Condition="'$(_BaselineBindsAdditions)' == 'true'">true</EnableStrictModeForBaselineValidation>
+    <!-- The strict comparison also wants the assembly's own version unchanged, which a new number never leaves so. -->
+    <NoWarn Condition="'$(_BaselineBindsAdditions)' == 'true'">$(NoWarn);CP0003</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -66,8 +110,14 @@
 
   <!-- A kind nobody defined, or a pipeline that forgot its counter, would otherwise give a version that looks like a release. -->
   <Target Name="CheckBuildKind" BeforeTargets="PrepareForBuild;GenerateNuspec">
-    <Error Condition="'$(BuildKind)' != 'dev' and '$(BuildKind)' != 'ci' and '$(BuildKind)' != 'release'" Text="BuildKind is '$(BuildKind)'; it is dev, ci or release." />
+    <Error Condition="'$(BuildKind)' != 'dev' and '$(BuildKind)' != 'ci' and '$(BuildKind)' != 'preview' and '$(BuildKind)' != 'release'" Text="BuildKind is '$(BuildKind)'; it is dev, ci, preview or release." />
     <Error Condition="'$(BuildKind)' == 'ci' and '$(BuildNumber)' == ''" Text="A ci build needs BuildNumber." />
+    <Error Condition="'$(BuildKind)' == 'preview' and '$(BuildNumber)' == ''" Text="A preview build needs BuildNumber, the counter its release was given." />
+    <!-- Which of the two a release is, is the file's to say, so that neither is made by mistake for the other. -->
+    <Error Condition="'$(PreviewLabel)' != '' and '$(PreviewLabel)' != 'preview' and '$(PreviewLabel)' != 'rc'" Text="PreviewLabel is '$(PreviewLabel)'; it is preview, rc or empty." />
+    <Error Condition="'$(BuildKind)' == 'preview' and '$(PreviewLabel)' == ''" Text="Version.props has no PreviewLabel, so this number is released without a label: BuildKind is release." />
+    <Error Condition="'$(BuildKind)' == 'release' and '$(PreviewLabel)' != ''" Text="Version.props has PreviewLabel '$(PreviewLabel)', so this number is released with it: BuildKind is preview. A release without a label is made once the label is taken out." />
+    <Error Condition="'$(VersionBaseline)' != '' and $([MSBuild]::VersionLessThanOrEquals('$(VersionPrefix)', '$(VersionBaseline)'))" Text="The number $(VersionPrefix) is not above VersionBaseline $(VersionBaseline), the release it is checked against." />
     <!-- The file, not VersionPrefix: the SDK has given that its own 1.0.0 by now. -->
     <Error Condition="'$(_VersionFile)' == ''" Text="No Version.props was found above $(MSBuildProjectDirectory)." />
   </Target>
