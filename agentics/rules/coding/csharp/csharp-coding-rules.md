@@ -42,8 +42,34 @@ Metrics and spans:
 - **Extensible without speculation.** Extract shared behaviour on the third
   concrete use — not "just in case". Prefer composition and constructor
   injection. Keep abstractions small and domain-shaped.
+- **A class written for dependency injection, a service made once that
+  holds what it works with, has one public constructor: its options first,
+  each collaborator by its interface where it has one, no optional
+  parameter.** Least of all
+  one that makes a collaborator where none is given: two objects meant to
+  share one then each get their own. A parameter most callers cannot give
+  and no settings file can hold, a table of delegates, may be optional:
+  last, with its reason in its `<param>`. A class made for each use around
+  what its caller already has, a file over a stream, follows the
+  platform's habits instead, `leaveOpen = false` among them.
 - Apply a pattern (Strategy, Factory, Decorator, Mediator) only when it buys
   clarity, testability, or extensibility. Simplest solution first.
+- **A well-known pattern is applied whole or not at all.** Readers, tools
+  and collections act on all it promises: of `IDisposable`, that `Dispose`
+  is final; of `Equals`, `IEquatable<T>` and `==`, that either value may
+  stand in for the other. A type that cannot keep one of them:
+  - **puts the pattern on a thin object that can, over the one that
+    cannot**: a connection that is disposed over a physical one that is
+    pooled, never a disposed object given out again;
+  - **or takes the names of a pattern that fits**, and says why: `Rent`
+    and `Return`; `IsEquivalentTo(other)` for a comparison looser than
+    equality.
+
+  Changing a design so that a pattern fits may cost speed, and that cost
+  is measured, [`../measuring-speed.md`](../measuring-speed.md). Where a
+  call the caller forgets leaves the program wrong, an `Open` with no
+  `Close`, the design is changed to a pattern that cannot be forgotten,
+  unless the measurement shows it costs too much.
 - **Mediator via a library means ConduitR** (`ConduitR` +
   `ConduitR.DependencyInjection`; `ConduitR.Validation.FluentValidation` when
   validating). MIT-licensed. **Not MediatR**, which is commercially licensed
@@ -51,6 +77,14 @@ Metrics and spans:
   `IRequestHandler<,>`, `INotification`, `IPipelineBehavior<,>` — but
   registration is `AddConduit(...)` and optional features are separate
   packages, so treat a migration as a port, not a package swap.
+- **A library's public surface is the least its callers need**: a public
+  member is a promise to every later version. A type starts `internal` and
+  is made `public` for a caller that exists. What a consumer may replace is
+  an interface of the calls it makes, often one method, and the class that
+  ships keeps the rest. The surface leaks where the consumer calls `protected` or
+  `internal` members, or is handed pieces it only hands back. The whole is
+  reviewed before the first release without a label,
+  [`../../delivery/delivery.md`](../../delivery/delivery.md).
 - **Never expose the persistence schema.** Queries return DTOs or projections;
   entities stay behind the boundary.
 - **The core knows no transport and no storage.** Where a type lives, what
@@ -64,7 +98,11 @@ Metrics and spans:
   well-known domain exception that the pipeline translates — in ASP.NET Core, an
   `IExceptionHandler` producing `ProblemDetails`. Pick one style per component
   and keep to it. Everything else throws a specific domain type such as
-  `ServerConnectionTimeoutException`, never bare `Exception`.
+  `ServerConnectionTimeoutException`, never bare `Exception`. The exceptions
+  of one component share an abstract base named for it, as `DbException` is
+  for every database provider: it says where to look and is caught as one.
+  Not where no caller would catch two of them together. Misuse by the caller stays the platform's:
+  `ArgumentException`, `ObjectDisposedException`.
 
 ## Waits, delays and timeouts
 
@@ -197,7 +235,8 @@ in can be the stack, a pool or a `byte[]`.
 | `Priority`, the lowest run first | `Order` | the platform's word (`IOrderedFilter.Order`), and it carries its direction |
 
 - **The platform's own term first**, where it has one: `Order`, `Pool`,
-  `Options`, `Builder`, `Factory`.
+  `Options`, `Builder`, `Factory`. Then the one its libraries have made
+  familiar: `Usage` (`AttributeUsage`), not `Use` or `Purpose`.
 - **Look for a collision, in the platform's names and in ours.**
   `WorkingSet` already means a process's resident memory
   (`Process.WorkingSet64`). `Frame` means a stack frame. `BeginX`/`EndX`
@@ -225,6 +264,10 @@ in can be the stack, a pool or a `byte[]`.
   `context.Memory`. Where nothing narrower fits, a property takes its type's
   name, `public StateMemory StateMemory { get; }`, which C# resolves on
   purpose (the *Color Color* rule of its specification).
+- **A name uses only concepts its type shows or every reader already
+  knows.** `HasSameIdentityAs(other)` on a type with no `Identity` leaks
+  what is inside; `IsEquivalentTo(other)` leaves it to the parameter's
+  type. `IsSubsetOf` and `StartsWith` use what every reader knows.
 - **A vocabulary taken from a domain is kept whole.** Types that mirror a
   language's keywords or a standard's terms keep them, even where an
   analyzer objects: a SQL parser's `Clause.Select`, `Clause.Case` and
@@ -382,6 +425,20 @@ sub-sections as nested classes — *Configuration*, below.
   in-memory list in `IAsyncEnumerable<T>`.
 - **Map explicitly.** Extension methods such as `entity.ToDto()`. No
   reflection-based mappers.
+- **Parameters run from what the call cannot be read without to what a
+  caller could leave out.** First what the method would be split on were
+  it several, a constructor's options among them: `Rent(usage, bytes)`
+  would be `RentForState(bytes)`, never `Rent16(usage)`. Then what it acts
+  on; then quantities and positions; then what has a default; then the
+  platform's tail, `out`, `params`, `CancellationToken`. An extension's
+  `this` parameter stands before all of them.
+  - **Peers go by which is built on which**, `(heap, store)`,
+    `(connection, transaction)`: the order a caller makes them in. Failing
+    that, the one shared more or living longer first; failing that, one
+    order kept wherever the two meet, never the alphabet, which a rename
+    reorders.
+  - **A family of methods keeps one order, and the platform's order for a
+    shape stands**: `(array, index, length)`, `(source, destination)`.
 - **A helper that works on one value is an extension on it.** The test: its
   first parameter is what it works on, and it uses nothing else of the class
   it sits in — a mapping, a query filter, a value read off one object. Not a
@@ -498,11 +555,17 @@ other files to learn why this one exists.
 - A component binds its settings from one configuration section named after
   it, into one options class, and reads nothing else from configuration.
 - **The options class is the whole settings tree.** A sub-section's type is
-  nested under the property that binds it — `ThingOptions.StoreSettings`,
-  and `ThingOptions.StoreSettings.PartitioningMode` for an enum only that
+  nested under the property that binds it — `ThingOptions.StoreOptions`,
+  and `ThingOptions.StoreOptions.PartitioningMode` for an enum only that
   sub-section uses — as deep as the tree goes. One file then holds every
   setting, its default and its reason, and a nested name never repeats the
-  outer one. A type used by more than one options class is not nested.
+  outer one. A type used by more than one options class is not nested. A new
+  class bound from configuration, an application's settings or a tool's
+  settings file, or holding a command line's parsed values, is named
+  `XOptions`, the platform's word (`IOptions<T>`), at any depth. One
+  already named `XSettings` is no finding, and is renamed only alongside
+  other work on it; one whose library gives it a `...Settings` base keeps
+  that word. Any other class takes the name that fits it.
 - Connection strings live under `ConnectionStrings`, where every .NET host and
   tool expects them, never inside the section. The section carries a
   `ConnectionStringName` setting, resolved with `GetConnectionString(name)`,

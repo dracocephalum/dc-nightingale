@@ -109,7 +109,9 @@ Then:
     items still open when the request is read, which is what a box is for.
   - **Risks, and notes for the reviewer, when there is something to say**:
     what could break and how it is reverted; where to start reading, what was
-    left out and why. Never an empty heading, and never "None".
+    left out and why. Never an empty heading, and never "None". Of a
+    released library, a change marked `!` names each public member it
+    breaks and what a caller writes in its place.
 - **The why is the ticket's.** Where change tracking is on, the ticket holds
   the problem, the context and the discussion, and the body links it without
   restating it. One sentence of why stays in the body all the same: the body
