@@ -89,7 +89,8 @@ on the third concrete use, not in advance.
 What this document leaves to the language of the code:
 
 - C# — [`csharp/csharp-coding-rules.md`](csharp/csharp-coding-rules.md):
-  *Design*, *Naming* and *gRPC contracts*.
+  *Design* and *Naming*; and
+  [`csharp/csharp-grpc-rules.md`](csharp/csharp-grpc-rules.md).
 
 ## Review
 

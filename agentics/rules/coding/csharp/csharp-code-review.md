@@ -4,7 +4,8 @@ Applies after the general pass in [`../code-review.md`](../code-review.md).
 Every item here is something the build **cannot** catch — StyleCop, analyzers
 and warnings-as-errors already reject formatting, naming style, and the
 banned-API list. The authority for each item is
-[`csharp-coding-rules.md`](csharp-coding-rules.md),
+[`csharp-coding-rules.md`](csharp-coding-rules.md) and the files its
+sections name,
 [`csharp-ef-core-rules.md`](csharp-ef-core-rules.md), and
 [`csharp-unit-tests-rules.md`](csharp-unit-tests-rules.md); cite the rule.
 
@@ -68,7 +69,7 @@ banned-API list. The authority for each item is
 | Public type or member without a `<summary>`, or one that only restates the name | Comments | `issue` |
 | Comment narrating what the code plainly does | Comments | `nitpick` — improve the name instead |
 | Method named for the noun it returns (`LeaseName(id)`, `OptionsFor(x)`), or a delegate-typed member named as a verb; not a result/error factory under a class that supplies the verb | Naming | `suggestion` |
-| gRPC service implementation not named for its proto service plus `Service` (`TenantsService : Tenants.TenantsBase`), or a wire package referenced by the domain assembly rather than its `Protocols.<Stack>` sibling | Naming | `suggestion` |
+| gRPC service implementation not named for its proto service plus `Service` (`TenantsService : Tenants.TenantsBase`), or a wire package referenced by the domain assembly rather than its `Protocols.<Stack>` sibling | gRPC contracts | `suggestion` |
 | A type named for its purpose where a term of art fits (`WorkingMemory` for an arena), a plural on one object, a name the platform already uses for something else (`WorkingSet`, `Frame`), one concept under several words, a generic word (`Level`, `Mode`, `Data`, `Info`) left unscoped, or a member named for a concept its type does not show (`HasSameIdentityAs` with no `Identity`) | Naming, *Choosing a name* 1 | `suggestion` |
 | A property shortened to its type's generic last word beside a sibling it shares (`context.Memory` beside an arena), or renamed only to avoid its type's name | Naming, *Choosing a name* 1 | `suggestion` |
 | One member of a domain's vocabulary renamed alone to please an analyzer, or the warning suppressed wider than the set | Naming, *Choosing a name* 1 | `suggestion` |

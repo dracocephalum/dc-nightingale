@@ -52,7 +52,7 @@ Layout, naming, and project wiring are defined in the repository's root
   the test. That is what turns a fake into a specification.
 - **A long wait is shortened, not waited out, and the test still reproduces.**
   Code that waits takes its durations from somewhere a test can reach
-  (`csharp-coding-rules.md`, *Waits, delays and timeouts*): a fake clock
+  (`csharp-waits-and-timeouts.md`): a fake clock
   where the code owns the wait, a shortened value where a library does. Two
   cautions. A shortened duration can change what happens: a wait cut below
   the interval something else polls at now runs out between polls, which the

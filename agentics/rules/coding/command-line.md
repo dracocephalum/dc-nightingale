@@ -4,8 +4,8 @@ Applies when naming or changing what a tool shows outside its code: a
 command, an option and its values, an alias, a key in its settings file, a
 file or folder it reads or writes. Language-neutral; the names inside the
 code are the language's, and the tests for choosing one are the same: for
-C#, [`csharp/csharp-coding-rules.md`](csharp/csharp-coding-rules.md),
-*Choosing a name*.
+C#,
+[`csharp/csharp-choosing-names.md`](csharp/csharp-choosing-names.md).
 
 ## Commands
 
