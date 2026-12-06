@@ -136,6 +136,20 @@ the block. A local rule that disagrees with a toolkit rule has no referee:
 replace by excluding, amend by saying so in the document — *Precedence* in
 [`agentics/rules/layout.md`](agentics/rules/layout.md).
 
+### A question is answered before anything is changed
+
+- **A message that asks** (what do you think, is there a way, would it,
+  should we, why) **gets an answer and a recommendation, and no change**: no
+  edit, commit, push or ticket. Reading, and a check that changes nothing,
+  are fine where the answer needs them.
+- **The change starts on a go-ahead**, or where the message itself
+  instructs.
+- **A message that asks and instructs: the answer comes first, as text,
+  before the first change.** Where the answer could alter the work asked
+  for, stop there and wait.
+- **Unsure which it is: a question.** A round trip costs a minute; a wrong
+  change costs the run and its undoing.
+
 <!-- /agentics:guidelines -->
 
 ## Conventions
