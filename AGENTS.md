@@ -44,7 +44,7 @@ makes it selectable from a plain-language request.
 
 | When you are | Read |
 |---|---|
-| Writing, reviewing or refactoring C# in this repository | [`agentics/rules/coding/csharp/csharp-coding-rules.md`](agentics/rules/coding/csharp/csharp-coding-rules.md) |
+| Writing, reviewing or refactoring C# in this repository | [`agentics/rules/coding/csharp/csharp-coding-rules.md`](agentics/rules/coding/csharp/csharp-coding-rules.md) — then the file it names where the work is a wait, a name, JSON or gRPC |
 | Shaping a boundary — where a type lives, what an assembly may reference, wrapping a generated or third-party API, adding a transport or a backend | [`agentics/rules/coding/architecture.md`](agentics/rules/coding/architecture.md) — language-neutral |
 | Writing a comment or a document, or unsure whether something belongs in the code or in a document | [`agentics/rules/coding/where-facts-live.md`](agentics/rules/coding/where-facts-live.md) — one home per fact; language-neutral |
 | Naming or changing a tool's commands, options, settings keys, or the files and folders it reads and writes | [`agentics/rules/coding/command-line.md`](agentics/rules/coding/command-line.md) — language-neutral |
@@ -87,6 +87,20 @@ own documents, with no rule behind it, goes in a second table right after
 the block. A local rule that disagrees with a toolkit rule has no referee:
 replace by excluding, amend by saying so in the document — *Precedence* in
 [`agentics/rules/layout.md`](agentics/rules/layout.md).
+
+### A question is answered before anything is changed
+
+- **A message that asks** (what do you think, is there a way, would it,
+  should we, why) **gets an answer and a recommendation, and no change**: no
+  edit, commit, push or ticket. Reading, and a check that changes nothing,
+  are fine where the answer needs them.
+- **The change starts on a go-ahead**, or where the message itself
+  instructs.
+- **A message that asks and instructs: the answer comes first, as text,
+  before the first change.** Where the answer could alter the work asked
+  for, stop there and wait.
+- **Unsure which it is: a question.** A round trip costs a minute; a wrong
+  change costs the run and its undoing.
 
 <!-- /agentics:guidelines -->
 

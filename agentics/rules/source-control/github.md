@@ -141,12 +141,52 @@ commit to the default branch, [`source-control.md`](source-control.md)) plus
 the agent guardrails; report the branch as **unprotected**, never as
 protected.
 
-**Before a repository is made public**, for this or any other reason, and
-where it has a pipeline that publishes: its packages do not become public
-with it, but one it first publishes afterwards starts public, and one
-check says which, before and after.
-[`../delivery/github.md`](../delivery/github.md), *A package's visibility
-is its own*, has it.
+**Before a repository is made public**, for this or any other reason:
+everything the host keeps of it becomes readable, not only its files.
+Where `repository.publish-safe` is `false`, stop and say so: its text was
+written to stay private, and
+[`../security-reminders.md`](../security-reminders.md), *Names that are not
+yours to publish*, says why the flag does not turn. Otherwise each of these
+is held to that file as the tree is, and reported before anything is
+changed:
+
+- **Every commit the host has: its content, its message, and the name and
+  address of its author and committer.** A clone does not have them all.
+  The commits of every pull request stay on the host under `refs/pull/`
+  after a squash and a deleted branch; seen, 128 commits in a clone and 258
+  on the host. A mirror has them, in a scratch folder deleted afterwards:
+
+      git clone --mirror <url> <scratch>
+      gitleaks git <scratch> --redact
+      git -C <scratch> log --all -p | grep -niE '<pattern>'
+      git -C <scratch> log --all --format='%an <%ae>%n%cn <%ce>' | sort -u
+
+  The pattern, and what is read for and not searched, are in
+  [`../scrub.md`](../scrub.md), *Privacy*. A file since deleted is still
+  there.
+- **The text of every pull request, issue and comment**, review comments
+  among them, **and what each said before an edit**: the host keeps every
+  earlier version in the edit history, readable with the rest until that
+  revision is deleted there.
+- **The logs and artifacts of pipeline runs the host still keeps**, ninety
+  days unless the repository's retention says otherwise: `gh run list`,
+  then `gh run view <id> --log`, for a token printed unmasked or a path of
+  a machine.
+- **The wiki and the releases**, where it has them.
+- **Whether a stranger can build it.** A package read from a registry
+  that asks for a token, or a private one, fails for a visitor and for a
+  pull request from a fork; where that is accepted, the `README.md` says
+  what a build needs.
+- **Its packages**, where it has a pipeline that publishes: they do not
+  become public with it, but one it first publishes afterwards starts
+  public, and one check says which, before and after.
+  [`../delivery/github.md`](../delivery/github.md), *A package's
+  visibility is its own*, has it.
+
+**And once it is public:** the ruleset above is applied where the plan
+refused it, and secret scanning with push protection is switched on, which
+the host gives a public repository for nothing. Making it public, and
+each of those settings, is the user's to do.
 
 Verified: the shipped file was applied unchanged to a public repository and
 `GET /repos/{owner}/{repo}/rules/branches/main` listed all four rules in

@@ -329,4 +329,4 @@ beside its assemblies*.
 | `CS0718` naming `Program` as a type argument of `WebApplicationFactory<Program>` | `Program` is a static class — the service-library shell uses top-level statements, see step 1 |
 | `SA1518` in a generated `*Grpc.cs` that is empty | a proto holding only messages was compiled with `GrpcServices="Both"` — set `GrpcServices="None"` on it with a `<Protobuf Update=...>` item |
 | `import "x.proto"` not found when the protos are in one folder | protos that import each other need `ProtoRoot="<folder>"` on the `Protobuf` item |
-| `CS0234` or an ambiguity between a generated gRPC service and a namespace or domain type | the proto package or a service is named after the product or a type — see *gRPC contracts* in `csharp-coding-rules.md` |
+| `CS0234` or an ambiguity between a generated gRPC service and a namespace or domain type | the proto package or a service is named after the product or a type — see `csharp-grpc-rules.md` |

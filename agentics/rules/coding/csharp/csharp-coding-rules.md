@@ -6,6 +6,10 @@ Formatting is enforced by the build — root `.editorconfig`, `stylecop.ruleset`
 warnings as errors — so it is not repeated here. This file covers what the
 build cannot check.
 
+Six subjects have a file of their own, named in its section below and read
+only when the work touches it: waits and timeouts, choosing a name, EF Core,
+JSON, gRPC and unit tests.
+
 ## Observability
 
 **Never emit PII, secrets, tokens, or payloads** in logs, metrics, or spans.
@@ -45,13 +49,13 @@ Metrics and spans:
 - **A class written for dependency injection, a service made once that
   holds what it works with, has one public constructor: its options first,
   each collaborator by its interface where it has one, no optional
-  parameter.** Least of all
-  one that makes a collaborator where none is given: two objects meant to
-  share one then each get their own. A parameter most callers cannot give
-  and no settings file can hold, a table of delegates, may be optional:
-  last, with its reason in its `<param>`. A class made for each use around
-  what its caller already has, a file over a stream, follows the
-  platform's habits instead, `leaveOpen = false` among them.
+  parameter.** Least of all one that makes a collaborator where none is
+  given: two objects meant to share one then each get their own. A
+  parameter most callers cannot give and no settings file can hold, a
+  table of delegates, may be optional: last, with its reason in its
+  `<param>`. A class made for each use around what its caller already has,
+  a file over a stream, follows the platform's habits instead,
+  `leaveOpen = false` among them.
 - Apply a pattern (Strategy, Factory, Decorator, Mediator) only when it buys
   clarity, testability, or extensibility. Simplest solution first.
 - **A well-known pattern is applied whole or not at all.** Readers, tools
@@ -81,9 +85,9 @@ Metrics and spans:
   member is a promise to every later version. A type starts `internal` and
   is made `public` for a caller that exists. What a consumer may replace is
   an interface of the calls it makes, often one method, and the class that
-  ships keeps the rest. The surface leaks where the consumer calls `protected` or
-  `internal` members, or is handed pieces it only hands back. The whole is
-  reviewed before the first release without a label,
+  ships keeps the rest. The surface leaks where the consumer calls
+  `protected` or `internal` members, or is handed pieces it only hands
+  back. The whole is reviewed before the first release without a label,
   [`../../delivery/delivery.md`](../../delivery/delivery.md).
 - **Never expose the persistence schema.** Queries return DTOs or projections;
   entities stay behind the boundary.
@@ -101,77 +105,15 @@ Metrics and spans:
   `ServerConnectionTimeoutException`, never bare `Exception`. The exceptions
   of one component share an abstract base named for it, as `DbException` is
   for every database provider: it says where to look and is caught as one.
-  Not where no caller would catch two of them together. Misuse by the caller stays the platform's:
-  `ArgumentException`, `ObjectDisposedException`.
+  Not where no caller would catch two of them together. Misuse by the
+  caller stays the platform's: `ArgumentException`,
+  `ObjectDisposedException`.
 
 ## Waits, delays and timeouts
 
-- **A timeout needs a reason of its own.** Two good ones: the wait holds
-  something that should not be held for long, a database command, a lock, a
-  connection, or waits on someone outside the process who may never answer;
-  or the caller has something better to do than wait, such as reporting
-  progress and waiting again. "So that a hang shows up" is not one.
-  A hang is a fault with a cause, and a limit added to expose it hides the
-  cause behind a number and fails on a slow day. Find what never arrived.
-- **A call that can block on something outside the process takes the
-  overload with a timeout, where there is one.** That is the first reason
-  above: an awaited call to a database, a network service or another process
-  holds a connection while it waits, and the other side may never answer.
-  Most such calls offer it, a command timeout, a deadline, a `timeout`
-  argument; prefer that to a wait built around the call, because the callee
-  can then stop its own work and release what it holds. Where the duration
-  is long, it is a named value a test can shorten, as below.
-- **A stream has no single call to put a timeout on.** An `IAsyncEnumerable`,
-  a subscription, a channel reader waits between items for as long as there
-  is nothing to send, which is what it is for; a quiet stream is not a slow
-  one. Do not wrap each `MoveNextAsync` in a timeout to find out whether the
-  other end is alive. If the code must know that, and only then, the source
-  sends a heartbeat on an interval and the reader gives up when several are
-  missed: the wait is then for something that is promised to arrive. A
-  heartbeat is machinery on both ends and a reason to disconnect a healthy
-  peer on a bad day, so it is for the critical case where silence cannot be
-  told from failure any other way, with the reason written beside it.
-- **A background loop never ends in silence.** A loop that follows, polls or
-  renews for others, and that ends for any reason but being stopped, records
-  why, logs it, and fails everyone waiting on what it produces, at once and
-  from then on. The quiet alternative is a caller that waits for good on
-  something that will never come, with nothing in any log.
-
-      try
-      {
-          while (!stopping.IsCancellationRequested) { await FollowOnceAsync(stopping); }
-      }
-      catch (Exception) when (stopping.IsCancellationRequested) { }   // stopped
-      catch (Exception exception) { Fail(exception); }                // not stopped: say so
-
-  Catch a cancellation as "stopping" only when the loop's own token asked for
-  it. One that came from anywhere else is a failure like any other.
-- **Know what a dependency's wait does when nothing happens.** A library
-  call that waits for an event often gives up after a time of its own and
-  throws. On a quiet system that is the normal case, once per interval, and
-  a loop that takes it for its end stops for good the first time nothing
-  happens for that long. Read what the call throws when idle before writing
-  the loop around it, and test the idle case.
-- **Ask, then look; never look, then ask.** A reader that finds nothing and
-  then asks "is there more to come?" can be told "no" about something that
-  arrived between its look and its question, and wait behind it for good.
-  Take the answer first: if it was "nothing more" before the look began, the
-  look saw everything.
-- **No long duration is a literal at its call site.** A lease, an interval, a
-  wait given to a library: each is a named value in one place, with what it
-  is for.
-- **Where the code owns the wait, time goes through `TimeProvider`**:
-  `Task.Delay(interval, timeProvider, token)`, `WaitAsync(timeout,
-  timeProvider, token)`. A test then moves the clock and waits for nothing.
-- **Where a library owns the wait, the duration is passed in** and kept as a
-  value a test can shorten. `internal`, reached through `InternalsVisibleTo`,
-  when no host has a reason to change it: not every duration is a setting,
-  and a public option is a promise.
-- **Durations that depend on each other are derived, not set side by side.**
-  A lease renewed at a third of its length is `lease / 3`, not a second
-  constant: shortened for a test, the lease keeps the room it had for two
-  failed renewals. Two constants that only happen to be in ratio stop being
-  so the first time one of them is changed.
+Before writing a wait, a delay, a retry, a poll, a timeout, a background
+loop, or the reader of a stream or a subscription, follow
+[csharp-waits-and-timeouts.md](csharp-waits-and-timeouts.md).
 
 ## Naming
 
@@ -204,173 +146,26 @@ Metrics and spans:
   projects (`Record(stream, 3)`, `Event("paid")`), and the accessor a
   `[GeneratedRegex]` generates, named for its pattern with a `Regex` suffix
   as the BCL samples do (`CollationNameRegex()`).
-- **A gRPC service implementation is named for its proto service plus
-  `Service`, and overrides the rpc names as generated.**
-  `TenantsService : Tenants.TenantsBase` with `override Task<TenantResponse> Create(...)`,
-  not `TenantService` and not `CreateAsync`: the chain from proto to generated
-  base to implementation reads as one thing and is found from either end. The
-  plural is the proto's, not a breach of the singular unit noun, which the
-  types behind the implementation keep (`TenantStore`, `Tenant`,
-  `TenantManager`). Generated names are the generator's and are never wrapped
-  or renamed for style.
 
 ### Choosing a name
 
-The rules above say how a name is spelled; these say which name. They are
-applied before a name is settled, because a name is cheapest to change on
-its first day. A tool's commands, options, settings keys and files are
-named by [`../command-line.md`](../command-line.md).
+The rules above say how a name is spelled; five more say which name:
 
-**1. Name a thing for what it is, by its term of art.** Describe it in one
-sentence: how it is allocated, divided, owned and released, or what it holds
-and who reads it. Then look for the established term whose definition is that
-sentence. A term of art brings its definition with it. A name built from the
-thing's purpose says only what it is for, which fits anything: memory to work
-in can be the stack, a pool or a `byte[]`.
+1. Name a thing for what it is, by its term of art.
+2. Name a value for the question its reader asks of it.
+3. Qualify a noun only where it has more than one reading, with the word
+   that says which.
+4. A name derived from another adds one affix per role, the same
+   everywhere.
+5. A rename covers every use in the same change.
 
-| Instead of | Write | Why |
-|---|---|---|
-| `WorkingMemory`: one native block per owner, carved into fixed places, freed whole | `BufferArena` | that sentence is the definition of an arena |
-| `ConnectionCache` that lends a connection and takes it back | `ConnectionPool` | a pool lends; a cache keeps copies |
-| `Priority`, the lowest run first | `Order` | the platform's word (`IOrderedFilter.Order`), and it carries its direction |
-
-- **The platform's own term first**, where it has one: `Order`, `Pool`,
-  `Options`, `Builder`, `Factory`. Then the one its libraries have made
-  familiar: `Usage` (`AttributeUsage`), not `Use` or `Purpose`.
-- **Look for a collision, in the platform's names and in ours.**
-  `WorkingSet` already means a process's resident memory
-  (`Process.WorkingSet64`). `Frame` means a stack frame. `BeginX`/`EndX`
-  mean the old asynchronous pattern. A method named as one of our own types,
-  `Constant(...)` beside the type `Constant`, is a second kind of clash.
-  A clash counts where the two names meet the same reader.
-- **The number matches the thing.** One object takes a singular noun, many a
-  plural or a collection noun (`Buffers`, `Inventory`): `WorkingBuffers` for
-  one arena reads as a collection.
-- **Every related name derives from the noun, its operations included.**
-  Copies of an arena stacked for nested calls are a stack, so
-  `Arena.Push()`, `Arena.Pop()` and `Arena.Depth`, not `EnterLevel()`,
-  `ExitLevel()` and a `-1` meaning "nothing open". A concept known by
-  several words is misnamed, or is two concepts: `WorkingMemory`, held as
-  `context.Working`, chosen by `WorkingBuffers.Block` and divided into
-  `BufferRegion`s, was one concept under four words.
-- **A generic word is scoped.** `Level`, `Mode`, `Kind`, `Data`, `Info` and
-  `Manager` say nothing alone: `CallbackDepth`, `BufferPlacement`,
-  `TenantManager`.
-- **A property drops the words its owner already says, never the word that
-  tells it from its siblings.** A context's one `BufferArena` is
-  `context.Arena`, and `Arena.Register()`, not `RegisterArena()`. In a
-  compound the last word is often the generic one: beside that arena, which
-  is memory too, the state's memory is `context.StateMemory`, not
-  `context.Memory`. Where nothing narrower fits, a property takes its type's
-  name, `public StateMemory StateMemory { get; }`, which C# resolves on
-  purpose (the *Color Color* rule of its specification).
-- **A name uses only concepts its type shows or every reader already
-  knows.** `HasSameIdentityAs(other)` on a type with no `Identity` leaks
-  what is inside; `IsEquivalentTo(other)` leaves it to the parameter's
-  type. `IsSubsetOf` and `StartsWith` use what every reader knows.
-- **A vocabulary taken from a domain is kept whole.** Types that mirror a
-  language's keywords or a standard's terms keep them, even where an
-  analyzer objects: a SQL parser's `Clause.Select`, `Clause.Case` and
-  `Clause.End`, though CA1716 flags each as a Visual Basic keyword. The
-  value is the mapping, and one member renamed to please an analyzer breaks
-  it. Suppress the warning on the narrowest scope that holds the set, with
-  its reason. Where the compiler forces a change, change the whole set one
-  way, by an affix, never one name at a time.
-- **Test it on the `<summary>`.** If the first noun phrase of the type's
-  summary is not its name, the summary has found the better name.
-
-**2. Name a value for the question its reader asks of it.** Ask who reads the
-value and what they want to know when they do. The question's noun is the
-name, and the answers are its values.
-
-| Value | Its reader asks | Name |
-|---|---|---|
-| where a procedure takes its buffers on entry | where do I take them from, now? | `BufferSource { None, Arena, Stack }`, as `region.CurrentSource` |
-| a context's choice for its buffers | where should this context keep them? | `BufferPlacement { Default, Arena, Stack }` |
-| when a missing download is fetched | when do I fetch? | `FetchPolicy { Once, Never, Always }`, in place of an `Offline` bool and a separate `Restore()` |
-
-- **A yes-or-no answer is a bool whose first word says who answers.**
-
-  | First word | Who answers | Examples |
-  |---|---|---|
-  | `Use` | the caller, by choosing | `UseArena`, `UseShellExecute`, `UseCookies` |
-  | `Is`, `Has`, `Can` | the reader, by looking | `IsEmpty`, `HasValue`, `CanSeek` |
-  | `Should` | the code, by working it out; usually a method given what it decides on | `ShouldRetry(exception)`, `ShouldSerializeName()` |
-
-  A state name on an instruction misleads. `IsOnStack`, read on entry to
-  mean "take your buffers from the stack", reads as "are we on the
-  stack?". A `Should` property the caller sets is a setting that reads as
-  advice: `UseX`.
-- **A word that is both a verb and a noun never stands alone in a bool**:
-  `List`, `Record`, `Run`, `Order`, `Cache`, `Update`. An `if` reads its
-  condition as a sentence, and `if (options.ListOnly)` reads both as "list,
-  and only that" and as "only the list". `IsListing` reads one way.
-  Elsewhere its type settles it: `int Order` is a noun.
-- **A third answer makes an enum, never a second bool.** `IsOnStack` and
-  `IsOpen` side by side would allow four states where three exist.
-- **Two questions are two values**, even when their answers look alike.
-  `BufferPlacement` and `BufferSource` share `Stack` and `Arena`; the first
-  is the host's choice, read once by a context, the second an instruction,
-  read on every call and changed as calls nest.
-- **Zero is the value a reader gets without choosing**: `default(T)`, an
-  unset field, a new array, a property missing from the JSON. So it is the
-  one that is safe to get by accident.
-  - **`None` where that is "nothing yet"**: `BufferSource.None` sends a call
-    through the path that opens what is missing, rather than to an address
-    that does not exist.
-  - **The default answer itself otherwise**: `BufferPlacement.Default`, the
-    translation's choice; `FetchPolicy.Once`, what a caller who chose
-    nothing wants.
-  - **No `None` where "no answer" is not a real state**: it is one more
-    value every `switch` has to handle.
-  - **Where zero is taken already, `None` takes another number** rather
-    than renumbering a value stored or sent as a number; the member at zero
-    is then checked for being safe to get by accident.
-  - **A `[Flags]` enum's zero is always `None`**, as `FileShare.None`: no
-    flag set is zero by arithmetic.
-
-**3. Qualify a noun only where it has more than one reading, with the word
-that says which.** Every qualifier implies a counterpart; where the
-counterpart exists, the qualifier is information, and where it does not, it
-is noise.
-
-| Qualifier | Its counterpart | Example |
-|---|---|---|
-| `Current` | the values before and after | `region.CurrentSource`, switched as calls nest; `CultureInfo.CurrentCulture` |
-| `Embedded` | the same thing read from elsewhere | `ReadEmbeddedSummary()`, beside a summary file on disk |
-| `Local` | the shared one | `LocalVariables`, from a git-ignored file beside the shared settings |
-| `Default` | one that was chosen | `BufferPlacement.Default` |
-| `Requested`, `Effective` | each other | `RequestedPlacement` and `EffectivePlacement` |
-| `Expected`, `Actual` | each other | a test's two values |
-
-- **No qualifier without a counterpart**: `New`, `Real`, `Temp`, `My`,
-  `Actual` with no `Expected`, `Current` on a value that never changes.
-- **A relative qualifier names an owner the reader has to find**: `Own`,
-  `Self`, `Other`, `Parent`. It is used only where the enclosing scope names
-  exactly one owner: `OwnBytes` in one project's summary. A name that is
-  shared, imported or passed on says what it is instead: `ApiVersion`, not
-  `OwnMajorVersion`, in a file that several libraries import, where "own"
-  could be any of them.
-
-**4. A name derived from another adds one affix per role, the same
-everywhere.**
-
-- **The platform's word for the role, where it has one.** `XCore` for the
-  method that does the work behind a public `X` that checks first, as
-  `DisposeAsyncCore()` in the asynchronous dispose pattern; `XAsync`,
-  `TryX`, `XOptions`, `X.Tests`.
-- **One affix per role.** `Top_body` beside `Top_opens_arena` is two
-  conventions; `TopCore` and `TopWithArena` is one. Never an order or a
-  vague part: `Process2`, `ProcessInner`, `ProcessImpl`, `NewProcess`.
-- **Generated code follows the generator's own rules,** written down where
-  the generator is: what a source name becomes, and why no source name can
-  collide with what is derived from it. Safe beats idiomatic there:
-  `_TOP_core` keeps the source name `TOP` whole and starts with a character
-  no source name can, where `TOPCore` could be read as a name of its own.
-
-**5. A rename covers every use in the same change**: code, documents,
-settings, tests, the names of files. Before a first release no alias is kept
-for the old name.
+Each is defined, with its tests and examples, in
+[csharp-choosing-names.md](csharp-choosing-names.md), and these are only
+its headings. Follow it before the name of a type, a public or shared
+member, an enum, a bool or a setting is settled, and before one is renamed.
+It also holds what the five do not say: the first word of a bool, the zero
+value of an enum, a word that is both verb and noun, and a vocabulary taken
+from a domain.
 
 ## One type per file, and the feature file
 
@@ -578,97 +373,14 @@ other files to learn why this one exists.
 
 ### JSON
 
-- **One definition of how the repository serializes, and nothing serializes
-  without it.** A static class in the component every other one references
-  holds the options; a call to `JsonSerializer` with no options, or with a
-  set made on the spot, is a second opinion about what the JSON looks like.
-- **The default: web defaults, enums by name, non-ASCII as itself.**
-  Camel-case property names, read without regard to case; numbers readable
-  from strings; `JsonStringEnumConverter`, so a payload carries `"Shipped"`
-  and not `2`; and the relaxed encoder, so `é` is written as `é` and not as
-  an escape. Everything JSON requires escaped still is.
-- **One initializer, used by the library and the host alike.** The settings
-  are applied by a single method. The static default is built by calling it,
-  and an extension method on the service collection calls it on the host's
-  own JSON options, minimal endpoints and controllers both, so what the
-  library writes and what the host serves cannot drift:
-
-      public static class ThingJson
-      {
-          public static JsonSerializerOptions Default { get; } = Configure(new JsonSerializerOptions());
-
-          public static JsonSerializerOptions Configure(JsonSerializerOptions options, IHostEnvironment? environment = null)
-          {
-              options.WriteIndented = environment is not null && !environment.IsProduction();
-              options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-              options.PropertyNameCaseInsensitive = true;
-              options.NumberHandling = JsonNumberHandling.AllowReadingFromString;
-              options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
-              if (!options.Converters.OfType<JsonStringEnumConverter>().Any())
-              {
-                  options.Converters.Add(new JsonStringEnumConverter());
-              }
-
-              return options;
-          }
-      }
-
-      public static IServiceCollection AddThingJson(this IServiceCollection services, IHostEnvironment? environment = null)
-      {
-          services.Configure<Microsoft.AspNetCore.Http.Json.JsonOptions>(o => ThingJson.Configure(o.SerializerOptions, environment));
-          services.Configure<Microsoft.AspNetCore.Mvc.JsonOptions>(o => ThingJson.Configure(o.JsonSerializerOptions, environment));
-          return services;
-      }
-
-  The settings are written out rather than taken from
-  `JsonSerializerDefaults.Web`, because the host's options already exist when
-  they are configured and cannot be constructed from a default.
-- **Indented for a person, outside production, and only the host's JSON.**
-  The initializer takes the host's environment as an optional argument:
-  given, and anything but production, the JSON is written indented, which is
-  what someone reading a response while working on the service wants. Not
-  given, it is compact, and the static default is always built without it:
-  indentation is part of the bytes, so options that pass a document through
-  must never have it. In a repository whose defining component must not
-  reference hosting, a client built on it for one, the initializer takes a
-  plain `bool` and the extension method, which lives with the host, works it
-  out from the environment.
-- **A variation is derived, never defined again.** JSON whose property names
-  are read as configuration paths keeps them as declared, so they match a
-  settings file: `new JsonSerializerOptions(ThingJson.Default) { PropertyNamingPolicy = null }`,
-  a named property beside the default.
-- **A document passed through is not changed by any of this.** A naming
-  policy and an enum converter act on a type's own properties and values; a
-  parsed document has neither, and its names and text are written back as
-  they came. Only the encoder matters to it, which is why the relaxed one is
-  in the default. Where a component returns JSON it did not write, hold that
-  with a test that compares the bytes.
+Before code writes or reads JSON, or sets up a host's JSON options, follow
+[csharp-json-rules.md](csharp-json-rules.md).
 
 ### gRPC contracts
 
-- The contract is its own assembly, `<Prefix>.Protocols.<Stack>` —
-  `Protocols.Grpc` — holding the `.proto` files, the generated code and the
-  conversions to the domain types, and referencing the domain assembly and
-  nothing else: the domain carries no wire package, the compiler holds that
-  line, and a second stack is a sibling that never references the first.
-  The `csharp_namespace` is that assembly's root plus `.V1`; the proto
-  package is the versioned API name (`<org>.<product>.v1`), named for the
-  API and not the transport, because the package is what goes on the wire.
-  Both carry the version from the first draft: renaming either later changes
-  every generated type, and renaming the package changes the wire. The
-  language-neutral rule, and what crosses between the generated types and the
-  domain, is [`../architecture.md`](../architecture.md).
-- Services are named by area — `Streams`, `Subscriptions` — never after the
-  product, which clashes with the namespace, and never after a domain type,
-  which clashes with the type. Enums and messages that mirror a domain type
-  get a wire-specific name (`ReadDirection`, `StreamBounds`).
-- One folder holds every `.proto`, split by area the way the reference
-  protocol is; the `Protobuf` item sets `ProtoRoot` to that folder so the
-  files can import each other, and a file that holds only messages sets
-  `GrpcServices="None"`, or its empty generated file fails `SA1518`.
-- Errors cross the wire as `google.rpc.Status` with an `ErrorInfo` detail
-  whose reason is an enum in the contract; the client maps reasons to the
-  shared exceptions and leaves unknown reasons as the transport exception.
+For a `.proto` file, the assembly that holds it, and how the implementation
+of a gRPC service is named, follow
+[csharp-grpc-rules.md](csharp-grpc-rules.md).
 
 ## Testing
 
