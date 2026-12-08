@@ -21,7 +21,8 @@ A ticket is public the moment the repository is. With `publish-safe: true` in
 `.agentics.yaml`, title and body refer to other repositories, projects,
 customers, systems, and people by role, never by name —
 [`../security-reminders.md`](../security-reminders.md), *Names that are not
-yours to publish*.
+yours to publish* — and say nothing of a communication with one,
+*Communications that are not yours to publish* in the same file.
 
 ## Settings
 

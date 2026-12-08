@@ -59,13 +59,53 @@ committed. The test is best effort by nature — a paraphrase carries no name to
 check — and the draft pull request is the backstop.
 
 When it is `false`, the repository will never be public, and its text may name
-internal things freely. **It governs names only.** Everything in the section
-above — paths, personal information, credentials, internal identifiers — is
-never allowed in either setting.
+internal things freely. **It governs names, and the communications of the
+next section, and nothing else.** Everything in the section above — paths,
+personal information, credentials, internal identifiers — is never allowed
+in either setting.
 
 **The flag is one-way.** `true` can become `false` at any time; nothing is
 lost by relaxing. `false` becomes `true` only for a new repository: the history
 already holds what it holds, and editing a value does not remove it.
+
+## Communications that are not yours to publish
+
+Governed by `repository.publish-safe` as names are. When it is `true`,
+nothing that leaves the machine carries a communication with another party,
+a licensor, another project's maintainers, a vendor, a customer: **not what
+was written or said, not what came of it, and not that it took place.**
+That is code, comments, documents, commit messages, and the titles and
+bodies of tickets, change requests and review comments.
+
+- **What the party publishes is not a communication.** Its terms, its
+  documentation, a thread anyone can read: cite it, with where it is, so
+  that a reader can check it. **The test for a sentence about another party
+  is whether a stranger can check it against something that party
+  publishes.** Where one cannot, it is not written.
+- **No stance is given to a party that it has not published.** "Approved",
+  "cleared", "endorsed", "settled with them", "confirmed by them" and "they
+  agreed" each say the party stands behind the work. Where what it
+  publishes gives the work a standing, "unofficial" for one, that is the
+  word used. Saying that the work is not the party's, and is not
+  supported, reviewed or endorsed by it, is the repository speaking of
+  itself, and is always allowed.
+- **The repository's own decisions and reasons are recorded in full**,
+  interim ones and those given up among them. "Published on this reading
+  of these terms" is the owner's decision, and no communication.
+- **Nothing is denied either.** No text says there was none.
+- **What an agent is told so that it can work is not thereby something to
+  write.** The background of a decision, given in a conversation, stays
+  there. It reaches a commit message or a change request the way a name
+  does, without anyone deciding to publish it.
+- **The owner may lift it, for one detail in one place, by saying so.**
+  Being told the background is not that, and one detail allowed is not the
+  next. What is then written gives the party no more than it said.
+- **The repository holds the result, and nothing of how it came about.**
+  That the owner allowed a detail is kept outside the repository, by the
+  owner or in an agent's local notes, as what may be written and where,
+  and never in a tracked file, a commit message or on the host. Where
+  those notes are absent, on another machine or with another tool, the
+  default holds.
 
 ## Commit identity
 

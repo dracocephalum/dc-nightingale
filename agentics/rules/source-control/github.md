@@ -161,7 +161,8 @@ changed:
       git -C <scratch> log --all -p | grep -niE '<pattern>'
       git -C <scratch> log --all --format='%an <%ae>%n%cn <%ce>' | sort -u
 
-  The pattern, and what is read for and not searched, are in
+  The patterns, for a path or an address and for a communication with
+  another party, and what is read for and not searched, are in
   [`../scrub.md`](../scrub.md), *Privacy*. A file since deleted is still
   there.
 - **The text of every pull request, issue and comment**, review comments

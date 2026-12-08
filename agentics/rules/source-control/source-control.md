@@ -54,8 +54,10 @@ repository, project, customer, system, or person that is not already in the
 tracked files — by role instead. Nothing enforces it; a message is published
 with the push, and history is not edited afterwards. The rule and its one test
 are in [`../security-reminders.md`](../security-reminders.md), *Names that are
-not yours to publish*, and the same holds for everything below that reaches
-the host.
+not yours to publish*. Nor does it say what passed between the owner and
+another party, or that anything did: *Communications that are not yours to
+publish*, in the same file. Both hold for everything below that reaches the
+host.
 
 ## Size
 
