@@ -41,7 +41,7 @@ in can be the stack, a pool or a `byte[]`.
   `context.Working`, chosen by `WorkingBuffers.Block` and divided into
   `BufferRegion`s, was one concept under four words.
 - **A generic word is scoped.** `Level`, `Mode`, `Kind`, `Data`, `Info` and
-  `Manager` say nothing alone: `CallbackDepth`, `BufferPlacement`,
+  `Manager` say nothing alone: `CallbackDepth`, `LocalBufferPlacement`,
   `TenantManager`.
 - **A property drops the words its owner already says, never the word that
   tells it from its siblings.** A context's one `BufferArena` is
@@ -73,7 +73,7 @@ name, and the answers are its values.
 | Value | Its reader asks | Name |
 |---|---|---|
 | where a procedure takes its buffers on entry | where do I take them from, now? | `BufferSource { None, Arena, Stack }`, as `region.CurrentSource` |
-| a context's choice for its buffers | where should this context keep them? | `BufferPlacement { Default, Arena, Stack }` |
+| a context's choice for its buffers | where should this context keep them? | `LocalBufferPlacement { Balanced, Stack, Arena }` |
 | when a missing download is fetched | when do I fetch? | `FetchPolicy { Once, Never, Always }`, in place of an `Offline` bool and a separate `Restore()` |
 
 - **A yes-or-no answer is a bool whose first word says who answers.**
@@ -96,18 +96,19 @@ name, and the answers are its values.
 - **A third answer makes an enum, never a second bool.** `IsOnStack` and
   `IsOpen` side by side would allow four states where three exist.
 - **Two questions are two values**, even when their answers look alike.
-  `BufferPlacement` and `BufferSource` share `Stack` and `Arena`; the first
-  is the host's choice, read once by a context, the second an instruction,
-  read on every call and changed as calls nest.
+  `LocalBufferPlacement` and `BufferSource` share `Stack` and `Arena`; the
+  first is the host's choice, read once by a context, the second an
+  instruction, read on every call and changed as calls nest.
 - **Zero is the value a reader gets without choosing**: `default(T)`, an
   unset field, a new array, a property missing from the JSON. So it is the
   one that is safe to get by accident.
   - **`None` where that is "nothing yet"**: `BufferSource.None` sends a call
     through the path that opens what is missing, rather than to an address
     that does not exist.
-  - **The default answer itself otherwise**: `BufferPlacement.Default`, the
-    translation's choice; `FetchPolicy.Once`, what a caller who chose
-    nothing wants.
+  - **The default answer itself otherwise, under its own name**:
+    `LocalBufferPlacement.Balanced`, some on the stack and some in the
+    arena; `FetchPolicy.Once`. Each is what a caller who chose nothing
+    wants, and says what it does, which `Default` would not.
   - **No `None` where "no answer" is not a real state**: it is one more
     value every `switch` has to handle.
   - **Where zero is taken already, `None` takes another number** rather
@@ -126,7 +127,7 @@ is noise.
 | `Current` | the values before and after | `region.CurrentSource`, switched as calls nest; `CultureInfo.CurrentCulture` |
 | `Embedded` | the same thing read from elsewhere | `ReadEmbeddedSummary()`, beside a summary file on disk |
 | `Local` | the shared one | `LocalVariables`, from a git-ignored file beside the shared settings |
-| `Default` | one that was chosen | `BufferPlacement.Default` |
+| `Default` | one that was chosen | `DefaultProvider`, beside the provider a rule names for a file |
 | `Requested`, `Effective` | each other | `RequestedPlacement` and `EffectivePlacement` |
 | `Expected`, `Actual` | each other | a test's two values |
 

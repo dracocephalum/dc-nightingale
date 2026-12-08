@@ -56,6 +56,30 @@ added:
 
 None of it is needed for the pipeline itself to build and publish.
 
+**A status badge is optional, and offered once**: when a repository's
+pipelines are first added, as a question the user answers. It is not
+raised again afterwards, and never added unasked.
+
+- **It is of the pipeline of the default branch**, `ci.yml`, never of
+  `dev.yml`, whose last run is whichever pull request ran last. A
+  repository that takes `dev.yml` alone is offered none.
+- **It is one line under the title of the root `README.md`**, the host's
+  own image, linked to the pipeline's runs, with the default branch's name
+  where `main` stands:
+
+      [![CI](https://github.com/<owner>/<name>/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/<owner>/<name>/actions/workflows/ci.yml)
+
+- **It says one thing of the whole pipeline**: that a job of its last run
+  failed, and not which package that was. A badge for each package would
+  need a workflow for each.
+- **On a private repository it shows only to those who can read the
+  repository.**
+- **Not in a package's page**, `PACKAGE.md`: that is read beside one
+  version, of which the default branch's state today says nothing.
+- **No coverage badge comes with it.** The host makes none: it needs a
+  service outside, or a place the pipeline writes to, and is decided
+  apart by a repository that wants one.
+
 ## What the workflow does, and why
 
 - **The steps are written once**, in `build.yml`, which the other two call
