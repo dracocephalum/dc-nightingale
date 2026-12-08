@@ -5,7 +5,7 @@
 
 toolkit:
   url: https://github.com/dracocephalum/dc-agentics
-  commit: "e60702c77f1a"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
+  commit: "f34bd2959da7"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
   payload-path: "repo/payload"         # where the payload lived AT that commit - the toolkit restructures, and an upgrade diffing the wrong root sees every file as new. Fixed value, not a placeholder
   initialized: "2026-09-14"            # yyyy-mm-dd
   by: "Claude Code / claude-fable-5-1" # e.g. Claude Code / claude-fable-5-1
@@ -17,7 +17,8 @@ repository:
   # publish-safe - agentics/rules/security-reminders.md, "Names that are not yours to publish".
   #   true   everything written here is fit to publish: other repositories, projects, customers,
   #          systems and people are referred to by role, never by name, unless the name is already
-  #          in this repository's tracked files. Names only - credentials, local paths and personal
+  #          in this repository's tracked files, and nothing says what passed between the owner and
+  #          another party. Names and communications only - credentials, local paths and personal
   #          data are never allowed either way.
   #   false  this repository will never be public, and may name internal things.
   # One-way: true can become false at any time; false becomes true only for a new repository,

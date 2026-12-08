@@ -28,11 +28,22 @@ each*).
 - **It is the user's to do, and no agent's.** An agent that finds derived
   work with nothing recorded stops and asks, and does not add such a
   project to a pipeline.
-- **What was settled is recorded in the repository's own words**, with
-  the other party's published rules as its source: in the plan until the
-  package is built, and from then in `DESIGN.md`, where the split of the
-  terms is described. What they wrote in private is not quoted, there or
-  anywhere.
+- **What is recorded is what they publish, and the repository's reading
+  of it**: in the plan until the package is built, and from then in
+  `DESIGN.md`, where the split of the terms is described. Their
+  published terms are cited, what those are taken to allow is said as
+  the repository's own reading, and the decision to publish as the
+  owner's. The standing their terms give the work, "unofficial" for one,
+  is said in their word. That stands by itself, and anyone can check it.
+- **Nothing of a communication with them is recorded**, not even that
+  there was one, and no wording gives them a stance they have not
+  published: [`security-reminders.md`](security-reminders.md),
+  *Communications that are not yours to publish*. The repository's own
+  decisions and reasons are still recorded in full.
+- **A decision that what they publish does not carry is not an
+  agent's.** It stops and asks, and writes down what the owner then
+  decides as the owner's decision, claiming no more for the published
+  terms than they say.
 - **"Terms" is more than copyright.** What they say of export, of the use
   of their name, and of what the work may be used for is read with the
   rest.
@@ -141,7 +152,7 @@ place of an identifier, and the toolchain's file under
 
 | Finding | Rule |
 |---|---|
-| derived work committed or packed with nothing recorded of what was settled | step 1 |
+| derived work committed or packed with nothing recorded of the terms it is published under | step 1 |
 | their original committed, or packed | step 2 |
 | the original fetched without a committed hash | step 2 |
 | a derived file outside its component, or the repository's own code inside it that could stand outside | step 3 |
