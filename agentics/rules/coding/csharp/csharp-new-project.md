@@ -5,6 +5,11 @@ to a repository that has already been initialized. Layout, naming, and the
 build configuration it inherits are defined in the repository's root
 `AGENTS.md`; this file is the procedure.
 
+**Where `repository.toolchains` in `.agentics.yaml` does not list `dotnet`,
+stop: the toolchain is adopted first**, [`../../layout.md`](../../layout.md),
+*Adopting a toolchain*. The root build files are not there until then, and
+this procedure is that one's step 6.
+
 Never guess the namespace prefix. Take it from `AGENTS.md`.
 
 **Ask the choices; do not negotiate the mechanics.** What gets created is the

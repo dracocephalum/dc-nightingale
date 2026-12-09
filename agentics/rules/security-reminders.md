@@ -66,7 +66,10 @@ in either setting.
 
 **The flag is one-way.** `true` can become `false` at any time; nothing is
 lost by relaxing. `false` becomes `true` only for a new repository: the history
-already holds what it holds, and editing a value does not remove it.
+already holds what it holds, and editing a value does not remove it. How one
+is begun again:
+[`organization/organization.md`](organization/organization.md), *A
+repository begun again*.
 
 ## Communications that are not yours to publish
 
