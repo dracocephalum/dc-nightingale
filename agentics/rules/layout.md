@@ -1,6 +1,7 @@
 # Repository layout
 
-Two modes. Ask which one; do not infer it from the path name.
+Two modes. Ask which one; do not infer it from the path name. A repository
+that lists no toolchain is asked neither: *A repository of documents* below.
 
 The unit of organization is the **component**: what builds and versions
 together, in a folder of its own. What that is on disk is its toolchain's —
@@ -156,6 +157,31 @@ into a component's folder. For .NET both are in
 [`layout/dotnet.md`](layout/dotnet.md): *One solution per component, none at
 the repository root* and *Config lives at the root only*.
 
+## A repository of documents
+
+Applies where `repository.toolchains` in `.agentics.yaml` is empty: the
+repository holds documents — notes, guides, rules — and builds nothing.
+
+- **It has no component**, and so no `src/`, no `test/`, no solution and no
+  category folders. `layout` reads `standalone`, the mode without
+  categories, and `namespace` is empty; neither was asked.
+- **Its documents are under `docs/`**, in a folder for each subject once one
+  folder no longer shows what is there. A folder's `README.md` is the map of
+  what it holds. Rules written for agents are under `docs/rules/` with their
+  index, as in any repository: *The toolkit's rules and the repository's*
+  below.
+- **Folders and files are lowercase and hyphenated**,
+  `docs/onboarding/first-week.md`. The root documents, a folder's `README.md`
+  and an index `AGENTS.md` keep their upper-case names: *Root documents*
+  below.
+- **A document that a host or a tool reads at a path of its own stays at
+  that path**, whatever the two bullets above say.
+- **The day it is to build something, it adopts a toolchain**: *Adopting a
+  toolchain* below, which has what is done *from a repository of
+  documents*. The layout mode and the namespace prefix are asked then, and
+  `AGENTS.md` and `README.md` are brought to what a repository that builds
+  has.
+
 ## The toolkit's rules and the repository's
 
 Two folders are the toolkit's, and a sync replaces them whole: `agentics/` —
@@ -215,6 +241,12 @@ never implied:
 - **No fine-tuning is guaranteed to hold** against a toolkit rule that still
   exists, and the toolkit cannot test the combination: the rules are verified
   as shipped. A repository that amends one owns the result.
+
+A repository that belongs to an organization has a third source, the
+organization's rules, which it reads at their address and does not hold.
+What they may decide, and what a repository that departs from them does, is
+[`organization/organization.md`](organization/organization.md), *Which rule
+holds*.
 
 ## Root documents
 
@@ -414,6 +446,35 @@ a change of its own, from a clean tree.
    component* above.
 7. **Verify**: the toolchain's build and tests, and a scrub, whose checks 6
    and 13 compare the list with the code and with the root.
+
+**From a repository of documents**, whose list was empty
+(*A repository of documents* above), four things more, after step 3 and
+before step 4. They are what its initialization left out because nothing
+was built:
+
+- **The layout mode and the namespace prefix are asked**, as an
+  initialization asks them, and written to `repository.layout` and
+  `repository.namespace`. Neither is taken from what was recorded:
+  `standalone` and an empty prefix were set there, not chosen.
+- **`AGENTS.md` gets back what it was written without.** The sections *Code
+  intelligence* and *Building and testing* are taken from
+  `agentics/templates/root-AGENTS.md` and put at its end, in that order;
+  step 5 then fills them. Where the mode is `monorepo`, the layout variant
+  is swapped as well: the monorepo variant of the template in place of the
+  standalone table, its folder rows trimmed to the categories that exist,
+  and the row for `docs/` kept.
+- **`README.md` takes the variant of the mode** from
+  `agentics/templates/root-README.md`, in place of the `DOCUMENTS` one. What
+  that variant said of the documents is kept, as a section of the new one:
+  they are still there.
+- **The Serena project file** that the section brought back names,
+  `.serena/project.yml`, is written with the toolchain's language named,
+  for .NET `serena project create --language csharp`. Where `serena` is not
+  installed, the command goes in `TODO.md` and the adoption goes on.
+
+The documents stay where they are. This is not the conversion of a
+standalone repository to a monorepo: there is no component to move, so
+whichever mode is chosen is written directly.
 
 Dropping a toolchain is the same in reverse and is never done in passing:
 its code first, then its root files, its rows, its parts and its place on

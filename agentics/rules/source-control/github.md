@@ -184,6 +184,12 @@ changed:
   [`../delivery/github.md`](../delivery/github.md), *A package's
   visibility is its own*, has it.
 
+**Where the history, or what the host keeps beside it, holds what is not
+to be published**, no change to a file mends it and the repository is not
+made public. It is begun again as a new one:
+[`../organization/organization.md`](../organization/organization.md), *A
+repository begun again*, whose steps hold under any owner.
+
 **And once it is public:** the ruleset above is applied where the plan
 refused it, and secret scanning with push protection is switched on, which
 the host gives a public repository for nothing. Making it public, and

@@ -3,6 +3,9 @@
   Fill every double-brace placeholder, keep the variant that applies, delete
   every prompt comment as it is answered. Written for people; agents use AGENTS.md.
 
+  Three variants: STANDALONE and MONOREPO for a repository that lists a
+  toolchain, by its layout, and DOCUMENTS for one that lists none.
+
   It stays here afterwards, unchanged, so a layout conversion has the variant
   that was deleted from the generated copy. Every link below is relative to the
   REPOSITORY ROOT, where the output lands - they do not resolve from this
@@ -17,7 +20,7 @@
 
 {{ONE_LINE_PURPOSE}}
 
-<!-- ==== STANDALONE variant - delete if this is a monorepo ==== -->
+<!-- ==== STANDALONE variant - delete if this is a monorepo, or lists no toolchain ==== -->
 
 ## What it is
 
@@ -40,7 +43,7 @@
 | `docs/rules/` | this repository's own rules; `AGENTS.md` there is their index |
 | `.claude/skills/` | Claude Code shims; the toolkit's are replaced by a sync, a shim of the same name included |
 
-<!-- ==== MONOREPO variant - delete if this is standalone ==== -->
+<!-- ==== MONOREPO variant - delete if this is standalone, or lists no toolchain ==== -->
 
 ## What is in here
 
@@ -71,14 +74,30 @@ map of categories.
   the toolkit and replaced whole by a sync, a shim of the same name included;
   this repository's own rules live in `docs/rules/`.
 
+<!-- ==== DOCUMENTS variant - delete if the repository lists a toolchain ==== -->
+
+## What is kept here
+
+<!-- Two or three sentences: what these documents are for, who reads them, who keeps them current. -->
+
+Documents only: nothing here is built, tested or released.
+
+| Path | Purpose |
+|---|---|
+| `docs/` | the documents, a folder for each subject once there are several; each folder's `README.md` is its map |
+| `docs/rules/` | this repository's own rules for agents; `AGENTS.md` there is their index |
+| `agentics/` | the toolkit's rules and templates — managed by the toolkit and replaced whole by a sync; see `AGENTS.md` |
+| `.claude/skills/` | Claude Code shims; the toolkit's are replaced by a sync, a shim of the same name included |
+
 <!-- ==== end variants ==== -->
 
 ## Conventions and rules
 
 `AGENTS.md` is the index. The rules under `agentics/rules/` are the toolkit's
-standard for code, tests, dependencies, pull requests, and review — for people
-as much as for agents — and a sync replaces that folder whole, so an edit
-there is lost. The rules this repository adds are under `docs/rules/`, with
+standard for how work is done here: code, tests and dependencies where the
+repository has them, pull requests, and review. They are for people as much
+as for agents, and a sync replaces that folder whole, so an edit there is
+lost. The rules this repository adds are under `docs/rules/`, with
 their own index there.
 
 ## Licence

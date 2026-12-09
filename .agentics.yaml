@@ -5,7 +5,7 @@
 
 toolkit:
   url: https://github.com/dracocephalum/dc-agentics
-  commit: "f34bd2959da7"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
+  commit: "93b9679b952e"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
   payload-path: "repo/payload"         # where the payload lived AT that commit - the toolkit restructures, and an upgrade diffing the wrong root sees every file as new. Fixed value, not a placeholder
   initialized: "2026-09-14"            # yyyy-mm-dd
   by: "Claude Code / claude-fable-5-1" # e.g. Claude Code / claude-fable-5-1
@@ -25,6 +25,7 @@ repository:
   # because the history already holds what it holds.
   publish-safe: true
   host: github                         # where the remote lives - agentics/rules/source-control/<host>.md
+  role: none                           # none | organization - organization where this is the repository that holds an organization's profile and rules, agentics/rules/organization/organization.md; absent means none
   licence: "Apache-2.0"                # none | Apache-2.0 | MIT | <SPDX id>; matches the LICENSE file
   copyright-holder: "Chris Har"        # the legal owner named in LICENSE or NOTICE; empty when licence is none
 
@@ -88,3 +89,10 @@ derived-work:
   #     tag: LicenseRef-Contoso-Rules        the SPDX-License-Identifier of a derived file
   #     tagged: "*.cs"                       the files that carry a tag, as patterns with a space between
   components: []
+
+organization:
+  # The organization this repository belongs to - agentics/rules/organization/organization.md,
+  # "A repository that belongs to one". Both empty where it belongs to none; the name alone where the
+  # organization has no rules of its own. The rules are read at their address and never copied here.
+  name: ""                             # the organization's name on the host
+  rules: ""                            # the address of its rules; in the organization's own repository, the path docs/organization.md
