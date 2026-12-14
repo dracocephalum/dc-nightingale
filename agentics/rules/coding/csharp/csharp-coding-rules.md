@@ -56,6 +56,19 @@ Metrics and spans:
   `<param>`. A class made for each use around what its caller already has,
   a file over a stream, follows the platform's habits instead,
   `leaveOpen = false` among them.
+- **A service lives no shorter than what it holds.** A singleton or a
+  hosted service never takes a scoped service, a `DbContext` among them, in
+  its constructor: it would hold one instance for its whole life, shared by
+  every caller. It takes a factory, `IDbContextFactory<T>` or
+  `IServiceScopeFactory`, and makes one for each unit of work. The host's
+  scope validation stays on, so that it refuses the mistake it can see at
+  start.
+- **What you create, you dispose; what you are given, you do not.** `await
+  using` where the type is `IAsyncDisposable`, `using` otherwise, on the
+  line that creates it, so that every path out disposes it. A dependency
+  from the container is the container's to dispose. Where ownership passes
+  on, from a factory method to its caller say, the name or the `<returns>`
+  says so.
 - Apply a pattern (Strategy, Factory, Decorator, Mediator) only when it buys
   clarity, testability, or extensibility. Simplest solution first.
 - **A well-known pattern is applied whole or not at all.** Readers, tools
@@ -257,7 +270,10 @@ sub-sections as nested classes — *Configuration*, below.
     than a method, or several members share a receiver.
 - **Every `async` method takes a `CancellationToken`** and passes it on.
   **Never block on a task** — no `.Result`, `.Wait()`, or
-  `.GetAwaiter().GetResult()`. `ConfigureAwait(false)` in `libraries/` only.
+  `.GetAwaiter().GetResult()`. `ConfigureAwait(false)` in a library only, a
+  project others reference, which cannot know whose context it runs on; never
+  where the code after the `await` needs the caller's context, a UI or a
+  single-threaded host, library or not.
 - **Never `!` a nullable warning away.** Fix the flow or make the type nullable.
 
 ## Time
@@ -293,8 +309,11 @@ would be explained across a desk. The measure is cognitive load: the reader
 should not have to reconstruct the reasoning from the code, or open three
 other files to learn why this one exists.
 
-- **Why, not what.** The code says what. The comment says why this way: the
-  requirement, the constraint, the trade-off, the alternative rejected.
+- **Why, not what.** The code says what. The comment says why this way,
+  where the reason is local to the line or the type: the requirement, the
+  constraint, the trade-off, the alternative rejected. A choice across types
+  is `DESIGN.md`'s, and the type's comment names its seam in a line
+  ([`../where-facts-live.md`](../where-facts-live.md)).
   `// increment the counter` is noise; `// Counted before the write, so a
   crash between the two over-reports rather than under-reports; the
   reconciler tolerates that direction.` is a comment.

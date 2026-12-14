@@ -10,7 +10,7 @@ name: Build
 on:
   workflow_call:
     inputs:
-      # dev | ci | release - what Packaging.props turns into the version.
+      # dev | ci | preview | release - what Packaging.props turns into the version.
       build-kind:
         required: true
         type: string

@@ -6,7 +6,8 @@
 #   already state, so an agent following them never hits one; when one fires
 #   it is a real defect, not style, which is why there is no relaxed form.
 # Applies to non-test projects only - Directory.Build.props does not attach this
-#   file to *.Tests projects, where DateTimeOffset.UtcNow is allowed for test data.
+#   file to *.Tests or *.Tests.Integration projects, where DateTimeOffset.UtcNow is
+#   allowed for test data.
 # Format: <documentation-comment id>;<message>   (P: property  M: method  T: type)
 # Time must come from TimeProvider so tests can drive it (csharp-coding-rules.md).
 P:System.DateTime.Now;Use TimeProvider.GetUtcNow()

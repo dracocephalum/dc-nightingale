@@ -110,19 +110,19 @@
       No DocumentationFile path is set: the default is already
       $(OutputPath)$(AssemblyName).xml, beside the binary.
     -->
-    <GenerateDocumentationFile Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">true</GenerateDocumentationFile>
+    <GenerateDocumentationFile Condition="!$(MSBuildProjectName.EndsWith('.Tests')) and !$(MSBuildProjectName.EndsWith('.Tests.Integration'))">true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <!--
     Banned APIs. BannedSymbols.txt at the repository root lists symbols that
     must not be used; each use is diagnostic RS0030, an error under
-    warnings-as-errors. The file ships with every entry commented out (relaxed
-    mode) - strict mode uncomments them. See the toolkit's repo/stylecop.md.
+    warnings-as-errors. Every entry is live as shipped; the file says why there
+    is no relaxed form, and so does the toolkit's repo/stylecop.md.
 
-    Not attached to *.Tests projects: tests may use DateTimeOffset.UtcNow for
-    test data, and the analyzer never loads there at all.
+    Not attached to test projects, *.Tests and *.Tests.Integration: tests may
+    use DateTimeOffset.UtcNow for test data, and the analyzer never loads there.
   -->
-  <ItemGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
+  <ItemGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests')) and !$(MSBuildProjectName.EndsWith('.Tests.Integration'))">
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers">
       <Version Condition="'$(ManagePackageVersionsCentrally)' != 'true'">5.6.0</Version>
       <PrivateAssets>all</PrivateAssets>

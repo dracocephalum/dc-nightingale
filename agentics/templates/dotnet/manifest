@@ -1,6 +1,6 @@
 # What the dotnet toolchain owns in a repository. One path a line, relative
 # to the repository root; a path that ends in / is a folder and all it holds.
-# Read by an initialization, by the adoption of a toolchain and by a scrub;
+# Read by an initialization, by the adoption of a toolchain, by a sync and by a scrub;
 # agentics/rules/layout.md, "A toolchain's own layout".
 #
 # The files it puts at the repository root are not listed here: they are

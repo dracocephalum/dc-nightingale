@@ -32,9 +32,6 @@ build is given:
 - A kind that is none of the four is refused by the build.
 - `preview` is refused where the file has no `PreviewLabel`, and `release`
   where it has one. A label that is neither `preview` nor `rc` is refused.
-- **A `Version.props` from before the two were added needs no change.**
-  It has no label and no baseline, so it releases without a label and is
-  checked against nothing, as it always did.
 - MSBuild reads its properties from the environment, so a pipeline sets the
   two once and every `dotnet` command of its run builds the same version.
 - Never four numbers. `1.2.0.42` is a stable version to NuGet, and outranks

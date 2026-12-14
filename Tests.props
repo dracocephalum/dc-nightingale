@@ -4,8 +4,8 @@
     Test-project defaults.
 
     Imported from Directory.Build.targets - after the project body - ONLY for
-    projects whose name ends in `.Tests` and have not opted out of central
-    package management, so nothing here reaches shipping code. A test project
+    projects whose name ends in `.Tests` or `.Tests.Integration` and have not
+    opted out of central package management, so nothing here reaches shipping code. A test project
     that sets ManagePackageVersionsCentrally=false is left alone entirely and
     carries its own stack (csharp-new-project.md, step 4). Test projects are
     never published, so a redundant reference costs a restore entry and nothing

@@ -49,7 +49,7 @@
 
 | Path | Purpose |
 |---|---|
-| `agentics/` | the toolkit's `rules/` and `templates/`; replaced whole by a sync, never edited in place |
+| `agentics/` | the toolkit's `rules/`, `templates/` and `scripts/`; replaced whole by a sync, never edited in place |
 | `docs/rules/` | this repository's own rules, once it has any, with their index, `AGENTS.md` |
 | `.claude/skills/` | Claude Code shims; the toolkit's are replaced whole by a sync |
 <!-- ==== toolchain: layout-standalone-rows ==== -->
@@ -74,7 +74,7 @@ or does not exist.
 | `examples/` | runnable samples of this repository's own libraries, never shipped |
 | `infrastructure/` | provisioning (Terraform and similar) |
 | `ui/` | front-end applications |
-| `agentics/` | the toolkit's `rules/` and `templates/`; replaced whole by a sync, never edited in place |
+| `agentics/` | the toolkit's `rules/`, `templates/` and `scripts/`; replaced whole by a sync, never edited in place |
 | `docs/rules/` | this repository's own rules, once it has any, with their index, `AGENTS.md` |
 | `.claude/skills/` | Claude Code shims; the toolkit's are replaced whole by a sync |
 | `build/` | CI/CD pipeline definitions |

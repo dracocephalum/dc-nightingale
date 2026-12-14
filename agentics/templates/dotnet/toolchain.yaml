@@ -1,0 +1,15 @@
+# What the toolkit needs to know of the dotnet toolchain, for the toolchains repository.toolchains lists:
+# read by the quick scrub, agentics/scripts/scrub.sh. A toolchain with no such file adds nothing, and a
+# listed toolchain's values are combined with the others'. agentics/rules/layout.md, "A toolchain's own
+# layout", has the folder this file is in. A regular expression is in single quotes, so that a backslash is
+# the regular expression's.
+
+# What a build reads, as an extended regular expression of a path from the root: check 11 asks that a
+# pipeline started by a change request names each tracked file it matches.
+reads: '\.(cs|csproj|slnx?|props|targets|ruleset)$|(^|/)(packages\.lock\.json|BannedSymbols\.txt|\.editorconfig|\.gitattributes|global\.json|nuget\.config|stylecop\.json)$'
+
+# The folders a build writes inside a component, ignored and nobody's to mend: check 1 lints none of them.
+output: [bin, obj]
+
+# The host's name for the packages this toolchain publishes: check 12 lists them.
+packages: [nuget]

@@ -18,7 +18,12 @@ more often than people expect.
 - **Machine-specific paths.** Absolute paths naming a drive, a home directory, or
   a developer's folder layout. They break for everyone else and reveal the
   author's environment. Use relative paths, environment variables, or a
-  documented placeholder.
+  documented placeholder; an example is a neutral one, `C:/work/x`, never a
+  path of the author's. Absolute paths are free on the machine itself, in
+  commands, scratch files and local settings; it is what is committed or
+  published that is held to this. A path every machine has, a system folder,
+  a tool's install location or `/tmp`, is no machine's, and stands where an
+  instruction needs it.
 - **Personal information.** Real names, email addresses, usernames, hostnames,
   internal domain names.
 - **Credentials.** Tokens, API keys, connection strings, passwords. A secret

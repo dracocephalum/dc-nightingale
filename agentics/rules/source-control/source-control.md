@@ -45,9 +45,10 @@ reflows it, so `git log` in a narrow terminal shows exactly the lines that were
 written. This is the opposite of a pull-request body — see below — and the two
 are confused often enough to be worth stating separately.
 
-Commits are signed (the machine setup enforces this) and contain no secrets
-(the pre-commit hook enforces this). A commit that fails either is not fixed
-by `--no-verify`.
+Commits are signed and contain no secrets. Where the machine is set up as the
+toolkit's machine guide says, its settings enforce the first and the
+pre-commit hook the second; where it is not, both are still the rule. A
+commit that fails either is not fixed by `--no-verify`.
 
 With `publish-safe: true` in `.agentics.yaml`, the message names no other
 repository, project, customer, system, or person that is not already in the
@@ -71,8 +72,8 @@ first, behaviour second — and open them as separate, dependent requests.
 Before opening:
 
 1. The build and the tests green, by the commands under *Building and
-   testing* in `AGENTS.md` — the reviewer should never be the one to
-   discover a red build.
+   testing* in `AGENTS.md`, where the repository has a toolchain — the
+   reviewer should never be the one to discover a red build.
 2. The licence check passes (`agentics/rules/dependencies.md`) if any package
    changed.
 3. Read your own diff top to bottom as a reviewer would. Remove debug code,
@@ -145,8 +146,8 @@ Then:
 - Push follow-up commits; do not rewrite history under a reviewer. Rebase
   only to resolve conflicts, with `--force-with-lease`, and say so in a
   comment.
-- Resolve a conversation only when its point is addressed, not to clear the
-  list.
+- Resolve a conversation as [`../coding/code-review.md`](../coding/code-review.md),
+  *Modes*, says.
 
 ## Merging
 

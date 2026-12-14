@@ -87,7 +87,7 @@ repository is at the new one some seconds later:
 - **Secret scanning and push protection are looked at again** on the
   moved repository, and switched on where they are off:
   [`../source-control/github.md`](../source-control/github.md),
-  *Repository settings*.
+  *Repository settings — once, after the repository exists on GitHub*.
 - **The check after the first deploy**, every line to end in `private`
   where the packages are meant to be:
 

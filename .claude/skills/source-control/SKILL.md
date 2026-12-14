@@ -30,7 +30,7 @@ work from memory.
 | `start <#issue \| "description">` | ensure a ticket exists (`/change-tracking new` when it does not), create the linked branch, switch to it | change tracking, *Before any work*; tracker file, *Tickets* |
 | `commit` | stage what the user indicates and commit | source control, *Commits* |
 | `pr` | open a draft pull request, its body shaped to the change | source control, *Opening a change request*; host file, *Pull requests* |
-| `setup` | apply the merge settings and the default-branch ruleset once | host file, *Repository settings* |
+| `setup` | apply the merge settings and the default-branch ruleset once | host file, *Repository settings — once, after the repository exists on GitHub* |
 
 ## Always
 
