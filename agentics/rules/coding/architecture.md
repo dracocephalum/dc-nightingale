@@ -77,7 +77,7 @@ below.
 ## Record the anticipated shape; do not build it
 
 A second stack, a fallback, discovery: when a design round settles how it
-would be done, write the shape down — `PENDING.md` in a repository that keeps
+would be done, write the shape down — `PLANNED.md` in a repository that keeps
 one, otherwise `DESIGN.md` — with the decisions and the reasons, so it is not
 re-derived, and leave room for it where leaving room is free (the sibling
 assembly name, the seam a second adapter would implement). Build it when it is

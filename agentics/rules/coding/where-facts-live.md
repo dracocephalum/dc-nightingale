@@ -15,12 +15,13 @@ full twice drifts, and the reader cannot tell which copy is right.
 |---|---|---|
 | What does this do, promise, refuse | the declaration's doc comment | one to three sentences: inputs, result, failures, ordering, thread safety. Never the algorithm |
 | How does it do it | the body, above the line that raises the question | a sentence on the trick, the lock, the literal, and the reason when it is local to that line |
-| Why is it shaped this way | `DESIGN.md`, the seam | the decision, its reason, the alternative rejected; it names the type that holds the how |
+| Why is it shaped this way | `DESIGN.md`, the seam; where the design is in parts, the part of the area, as [`../layout.md`](../layout.md), *A root document that has outgrown one read*, has it | the decision, its reason, the alternative rejected; it names the type that holds the how |
 | What does an operator set, and to what by default | the component's `README.md` | one table row a setting; the value appears nowhere else |
 | What is owed, blocked or undecided | `TODO.md` | as [`../layout.md`](../layout.md), *Root documents*, says |
 | How does it differ from the reference product | `VARIANCES.md`, where the repository has one | what the reference does, what this does, why |
-| What is deferred, or declined | `PENDING.md`, `UNSUPPORTED.md`, where the repository has them | the approach decided; the reason it was set aside |
-| What comes next, in what order, and what waits for what | `ROADMAP.md`, where the repository has one; otherwise a list in `PENDING.md` or `TODO.md` | a stage a paragraph, naming where its detail is; it may hold what no other document does yet. [`../layout.md`](../layout.md), *A roadmap, where the plan has outgrown its file* |
+| What is planned or deferred, or declined | `PLANNED.md`, `UNSUPPORTED.md`, where the repository has them | what it waits for, and the approach where one is decided; the reason it was set aside |
+| What might be worth doing, with nothing decided | `IDEAS.md`, where the repository has one | the thought, and what would settle it. [`../layout.md`](../layout.md), *What is planned, and what is only an idea* |
+| What comes next, in what order, and what waits for what | `ROADMAP.md`, where the repository has one; otherwise a list in `PLANNED.md` or `TODO.md` | a stage a paragraph, naming where its detail is; it may hold what no other document does yet. [`../layout.md`](../layout.md), *A roadmap, where the plan has outgrown its file* |
 | What may be published of another's work, and under which terms | the plan until the package is built, then `DESIGN.md` | what the other party publishes and the repository's reading of it, never a communication with them. [`../derived-work.md`](../derived-work.md) |
 | What does this word mean | the glossary, where the repository has one | one line |
 
