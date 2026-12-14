@@ -2,7 +2,7 @@
 
   <!--
     Test-only packages and settings, applied to any project whose name ends in
-    `.Tests` regardless of how deep it sits - unless that project has opted out
+    `.Tests` or `.Tests.Integration` regardless of how deep it sits - unless that project has opted out
     of central package management, in which case it is left alone entirely and
     carries its own stack (csharp-new-project.md, step 4).
 

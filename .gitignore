@@ -10,7 +10,7 @@
 #   (sha256sum on Linux/Git Bash; shasum -a 256 on macOS; sha256 on FreeBSD)
 #
 # A mismatch means the SDK template moved. Stop and review before proceeding;
-# do not silently regenerate. See the toolkit's repo/initialize.md.
+# do not silently regenerate. See the toolkit's repo/copy.md, "Baseline drift check".
 # ---------------------------------------------------------------------------
 
 ## Ignore Visual Studio temporary files, build results, and
