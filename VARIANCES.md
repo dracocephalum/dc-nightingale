@@ -7,7 +7,7 @@ Each entry says what the reference does, what Nightingale does, and why. A varia
 is a decision, not a defect: remove an entry only when the behaviour is made
 identical, and add one whenever a deliberate difference is introduced.
 
-Deferred features that will close a gap later are in [`PENDING.md`](PENDING.md).
+Deferred features that will close a gap later are in [`PLANNED.md`](PLANNED.md).
 
 ## Positions of virtual streams are the global sequence
 
@@ -140,7 +140,7 @@ moment, caught-up carries the head, and fell-behind carries the head and the
 number of events between the client and it, computed by the server. On `$all`
 that number is the difference of positions, which is the count or more than
 it: a position no event took, and another tenant's event on a sequence
-tenants share, are in it (`PENDING.md`, *A count of events behind on
+tenants share, are in it (`PLANNED.md`, *A count of events behind on
 `$all`*).
 
 **Why:** positions of virtual streams are sparse, so a difference of positions
@@ -226,7 +226,7 @@ differ.
 
 **Why:** moving a group's position in place has to say what becomes of its
 parked messages, its outbox and what is in flight; that is parked in
-`PENDING.md` rather than done by a side door of the update.
+`PLANNED.md` rather than done by a side door of the update.
 
 ## Competing consumers share a group where it runs
 
@@ -331,7 +331,7 @@ memory. Writing them to the store with the lease renewal puts them in one
 place at the cost of a few seconds' age, which the reference's periodic
 statistics have too. The alternative, the answering instance asking every
 owner, needs instances to call each other, which nothing else here does;
-it is the relay in `PENDING.md`.
+it is the relay in `PLANNED.md`.
 
 ## A connection string lists instances, not gossip seeds
 
@@ -528,7 +528,7 @@ un-archive. `Delete` is the reference's tombstone, except for the name: it
 removes the stream and its events permanently, its metadata stream with them,
 and afterwards the name reads as not found and may be appended to again;
 metadata set on it afterwards is a new stream's, where the reference refuses
-every write to the name. The planned KurrentDB adapter (`PENDING.md`) maps the
+every write to the name. The planned KurrentDB adapter (`PLANNED.md`) maps the
 reference's tombstone to it.
 
 **Why:** an append never reads metadata, so no check of it lands on the
@@ -569,7 +569,7 @@ of the wrong type refuses the set rather than emptying the metadata.
 **Why:** metadata stored as events keeps its place in the one sequence and
 its history, and costs a stream that has none a probe of a few index pages;
 the history is the record of who changed a stream's retention, kept until a
-maintenance job removes what metadata hides (`PENDING.md`, *Stream
+maintenance job removes what metadata hides (`PLANNED.md`, *Stream
 metadata*). An access list stored and not enforced would read as a protection
 the stream does not have, and metadata silently dropped as a whole is a
 retention the operator thinks is in force and is not.
@@ -626,7 +626,7 @@ once could tell. Every failed condition comes from one more read on a path
 that has already failed, where the first alone would leave a caller to retry
 for each in turn. A reset writes a mark that depends on the stream's last
 revision, which inside the commit includes the commit's own events. The
-adapter maps both reference calls onto this one (`PENDING.md`).
+adapter maps both reference calls onto this one (`PLANNED.md`).
 
 ## An event has two bodies
 
@@ -741,7 +741,7 @@ proxies carry it unchanged; what is behind it differs.
   tenant's own consumers need the difference to back off rather than fail.
 - **The features call needs no credentials** and says whether the others do.
 - **No client certificates, and no tokens yet**; the Bearer scheme is
-  reserved, see `PENDING.md`.
+  reserved, see `PLANNED.md`.
 
 **Why:** the header is the reference's so that its clients and proxies pass
 unchanged; what is behind it is the gateway's because the store has no users

@@ -68,15 +68,15 @@ storage: a transaction left open there after it has written anything, in
 any table, holds the sequence heads at a gap until it ends, under the
 transaction horizon, and the server names it in a warning after half a
 minute. It stalls rather than skip an event that may still commit. The PostgreSQL column is the planned Marten backend's
-(`PENDING.md`, *Marten backend*).
+(`PLANNED.md`, *Marten backend*).
 
 | Tier | SQL Server (Polecat) | PostgreSQL (Marten, planned) |
 |---|---|---|
 | **Core**: appends, reads and subscriptions, groups, metadata, appends to several streams, the virtual streams by position | SQL Server 2025 or later, for its native `json` type; a UTF-8 collation, `Latin1_General_100_BIN2_UTF8` by default; any edition, Express for development only. Two grants for the gateway's login are recommended, not required, and decide how the sequence heads are kept: with `VIEW SERVER PERFORMANCE STATE`, by the horizon of each store partition, which only a writer in that partition can hold; with `VIEW DATABASE STATE` alone, by the horizon of the whole database, which any open writer holds; with neither, by the best-effort strategy, a 3-second wait over locking reads, the one that can miss an append committing late. Chosen at start, a step down logged with the grant that would avoid it (`DESIGN.md`, seam 4) | PostgreSQL 13 or later, Marten's own floor |
-| **Ordinals**: the virtual streams by number | nothing more: the sequencer numbers up to the sequence head, so ordinals are as exact as the head | nothing more: the transaction horizon reads what every role may (`PENDING.md`, *The PostgreSQL horizon*) |
+| **Ordinals**: the virtual streams by number | nothing more: the sequencer numbers up to the sequence head, so ordinals are as exact as the head | nothing more: the transaction horizon reads what every role may (`PLANNED.md`, *The PostgreSQL horizon*) |
 | **Read replicas** | an availability group with a readable secondary, an Enterprise feature, or Azure | a streaming replica |
 | **Partitioning** by tenant or by archived stream | table partitioning, in every edition since 2016 SP1; one store partitioned by tenant per database (`UNSUPPORTED.md`) | declarative partitioning |
-| **Online index builds** (`PENDING.md`) | Enterprise, or Azure | `CREATE INDEX CONCURRENTLY` |
+| **Online index builds** (`PLANNED.md`) | Enterprise, or Azure | `CREATE INDEX CONCURRENTLY` |
 
 ## Run it
 
@@ -158,7 +158,7 @@ way, for example with the environment variable `ConnectionStrings__Nightingale`.
 | `Nightingale:Store:Collation` | `Latin1_General_100_BIN2_UTF8` | the collation the database is created with, and the one a database provisioned by hand must have. It must be a UTF-8 collation: any other is refused, because names in another script would collide. The default is binary, so names that differ in case are different names; a case-insensitive UTF-8 collation makes them one, on reads exactly and on live delivery as near as the server can match in process (`VARIANCES.md`, *Names are compared by the database, under a UTF-8 collation*) |
 | `Nightingale:Store:IgnoreCollationCompatibility` | `false` | work with a collation that is not UTF-8, for a database that already has one or a server older than SQL Server 2019. The host's own choice and consequence: a character of a name outside the collation's code page is stored as a question mark, so two such names can become one. Not recorded with the store; the server logs a warning at every start |
 | `Nightingale:Store:Partitioning` | `None` | `Tenant` partitions the events table by tenant, each with its own sequence and its own sequence head, which the server keeps for every tenant it serves, and the wildcard tenant is then refused; `ArchivedStream` partitions it by the archived flag, so deleted streams' events sit apart; one mode, because a table has one partition scheme |
-| `Nightingale:Store:AssignOrdinals` | `false` | number the virtual streams: a link per event in each numbered virtual stream, written after commit by the ordinal sequencer, so a read or subscription of a virtual stream may ask for dense, zero-based ordinals instead of positions; off, such a request is refused with `ORDINALS_NOT_ENABLED`. Fixed with the store, since there is no backfill yet (`PENDING.md`, *Adopting ordinals on a store initialized without them*; `VARIANCES.md`, *Positions of virtual streams are the global sequence*) |
+| `Nightingale:Store:AssignOrdinals` | `false` | number the virtual streams: a link per event in each numbered virtual stream, written after commit by the ordinal sequencer, so a read or subscription of a virtual stream may ask for dense, zero-based ordinals instead of positions; off, such a request is refused with `ORDINALS_NOT_ENABLED`. Fixed with the store, since there is no backfill yet (`PLANNED.md`, *Adopting ordinals on a store initialized without them*; `VARIANCES.md`, *Positions of virtual streams are the global sequence*) |
 | `Nightingale:Store:OrdinalSequencerEnabled` | `true` | on a store with ordinals, whether this instance runs the ordinal sequencer. Off, it numbers nothing and refuses every read and subscription by ordinal with `SEQUENCER_DISABLED`; on again, the sequencer goes on from where it stopped. The operator's choice of the moment, so it is not fixed with the store and each instance follows its own |
 
 The settings under `Nightingale:Store` are fixed when the store is

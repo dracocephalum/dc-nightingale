@@ -8,7 +8,7 @@ A .NET gRPC server and client for the Polecat event-sourcing framework,
 following the client pattern of KurrentDB, the reference event store. Where
 the behaviour differs from it on purpose, [`VARIANCES.md`](VARIANCES.md) says how
 and why; features deferred with their approach decided are in
-[`PENDING.md`](PENDING.md).
+[`PLANNED.md`](PLANNED.md).
 
 ## What is in here
 
@@ -30,7 +30,7 @@ The repository's own documents sit at the root, each answering one question.
 | [`DESIGN.md`](DESIGN.md) | how the pieces fit, and why the code is shaped the way it is |
 | [`GLOSSARY.md`](GLOSSARY.md) | what a term means here |
 | [`VARIANCES.md`](VARIANCES.md) | where the behaviour differs from the reference event store on purpose, and why |
-| [`PENDING.md`](PENDING.md) | what is deferred, with its approach decided |
+| [`PLANNED.md`](PLANNED.md) | what is deferred, with its approach decided |
 | [`UNSUPPORTED.md`](UNSUPPORTED.md) | what was weighed and set aside, and what would make it worth doing |
 | [`UPSTREAM.md`](UPSTREAM.md) | what only the store's maintainers can change, and the workaround meanwhile |
 | [`TODO.md`](TODO.md) | what is owed soon |

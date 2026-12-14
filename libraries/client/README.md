@@ -64,7 +64,7 @@ without a port gets 2113, the reference's.
 Keys are case-insensitive. A key the client does not know, or one given
 twice, is refused with a message that names it and never repeats the
 credentials. Credentials are read and held; nothing is sent until the server
-authenticates, see `PENDING.md`.
+authenticates, see `PLANNED.md`.
 
 ## Notes
 

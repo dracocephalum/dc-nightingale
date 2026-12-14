@@ -70,7 +70,7 @@ undecided adds it here rather than mentioning it once in a conversation.
   event adds; a test appends an event at the server's limit and reads it
   back, by stream and by subscription. Another of the set: the total of an
   append to several streams, held today to one append's count though the
-  store writes each stream as its own command (`PENDING.md`).
+  store writes each stream as its own command (`PLANNED.md`).
 
 ## Tooling to revisit
 

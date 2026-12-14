@@ -4,7 +4,7 @@ How the pieces fit and why the store is wrapped the way it is. Read this before
 changing anything under `libraries/`; the type comments say what each class
 does, this page says why the classes exist at all. What is deliberately
 different from the reference client is in [`VARIANCES.md`](VARIANCES.md), what
-is deferred with its approach decided is in [`PENDING.md`](PENDING.md), and
+is deferred with its approach decided is in [`PLANNED.md`](PLANNED.md), and
 what is owed soon is in [`TODO.md`](TODO.md).
 
 ## What it is
@@ -219,7 +219,7 @@ table's lock, tried again after as long a sleep, six times before giving up:
 a statement queued for a schema lock behind a long reader has every later
 reader and writer queue behind it, so a schema change on a system being
 served must never wait unboundedly, and the sleep between tries lets the
-queue drain. When online index builds arrive (`PENDING.md`), the lock
+queue drain. When online index builds arrive (`PLANNED.md`), the lock
 setting becomes the index statement's own low-priority wait. A connection
 that fails under the apply, as the store's tooling judges such failures, has
 the whole apply begun again, which is safe because both tools apply only
@@ -824,7 +824,7 @@ transport received, and collections are streamed, never materialized at
 the boundary. A second stack — another IDL with its own RPC — is a sibling
 `Protocols.<Stack>` assembly and a sibling `Server.<Stack>` adapter over
 the same core, and the `Server.Grpc` namespace becomes an assembly of its
-own when that sibling exists; `PENDING.md` keeps the shape of running two
+own when that sibling exists; `PLANNED.md` keeps the shape of running two
 transports at once and of a client that can fall back between them.
 
 ## Conventions the code relies on
