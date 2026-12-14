@@ -5,9 +5,9 @@ apply to test code as well; this file adds only what is specific to tests.
 
 ## Where tests live
 
-Layout, naming, and project wiring are defined in the repository's root
-`AGENTS.md` — see *Repository layout*, *Conventions*, and
-*Building and testing*. The short version:
+Layout, naming, and project wiring are defined in
+[`../../layout/dotnet.md`](../../layout/dotnet.md), *Test projects* and *The
+`.Core` exception*. The short version:
 
 - `test/<Project>.Tests/` mirrors `src/<Project>/`. The namespace drops a
   trailing `.Core`: `Contoso.Core.Tests` → `Contoso.Tests`.
@@ -182,6 +182,8 @@ element rather than opening a viewer:
 
 Report the line rate against the two numbers under `coverage:` in
 `.agentics.yaml`: below `minimum` is a failure and is said so plainly, at or
-above `target` is green, and between the two is a warning. A pipeline
-enforces the first by adding `--coverlet-threshold <minimum>` to the command,
-which fails the run when a module's line rate is below it.
+above `target` is green, and between the two is a warning. A pipeline that
+reports coverage enforces the first by adding `--coverlet-threshold <minimum>`
+to the command, which fails the run when a module's line rate is below it. One
+that does not report coverage yet, the shipped one among them, enforces
+nothing: the gate comes with the report, never before it.

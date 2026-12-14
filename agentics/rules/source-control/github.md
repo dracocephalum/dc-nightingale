@@ -162,7 +162,10 @@ changed:
       git -C <scratch> log --all --format='%an <%ae>%n%cn <%ce>' | sort -u
 
   The patterns, for a path or an address and for a communication with
-  another party, and what is read for and not searched, are in
+  another party, are those of check 5 in
+  [`../../scripts/scrub.sh`](../../scripts/scrub.sh), `pattern` and
+  `said`; a mirror has no working tree, so they are given to `grep` here
+  and not run by the script. What is read for and not searched is
   [`../scrub.md`](../scrub.md), *Privacy*. A file since deleted is still
   there.
 - **The text of every pull request, issue and comment**, review comments

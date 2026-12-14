@@ -39,7 +39,7 @@ sections name,
 | Enum property without `.HasConversion<string>().HasMaxLength(…)` | EF Core, Model | `issue` |
 | New `DbContext` without a `ModelConventions.Check` test, or the check loosened to let a violation pass | EF Core, Model | `issue (blocking)` |
 | Context over tables another tool owns without the test that compares its model with the owner's definitions, or with migrations of its own | EF Core, *A schema another tool owns* | `issue (blocking)` |
-| Query in a loop; `Include` missing where navigation is read | EF Core | `issue` |
+| Query in a loop; `Include` or a projection missing where a navigation is read | EF Core, *Queries* | `issue` |
 | `DateTimeOffset` with non-zero offset saved on PostgreSQL | EF Core | `issue (blocking)` |
 | `decimal` property named like a money amount without `HasPrecision(19, 4)` | EF Core, Model | `issue` |
 | `DeleteBehavior.Cascade` or `ClientCascade`; `ON UPDATE CASCADE` in a migration | EF Core, Model | `issue (blocking)` |
@@ -54,8 +54,9 @@ sections name,
 | Index change generated as `DropIndex` + `CreateIndex` | EF Core, Migrations | `issue` — `DROP_EXISTING` or create-then-drop |
 | Migration or `ModelSnapshot` edited by hand; real connection string in a design-time factory | EF Core, Migrations | `issue (blocking)` |
 | `Database.Migrate()` at startup in a service that can run more than one instance | EF Core, Migrations | `issue` |
-| Scoped service injected into a singleton (captive dependency) | Design | `issue (blocking)` |
-| `IDisposable` created and not disposed / not `await using` | Design | `issue` |
+| A setting's default changed in its options class and not in the component's README row, or the other way | [`../where-facts-live.md`](../where-facts-live.md) | `issue` |
+| Scoped service injected into a singleton (captive dependency) | Design, *A service lives no shorter than what it holds* | `issue (blocking)` |
+| `IDisposable` created and not disposed / not `await using` | Design, *What you create, you dispose* | `issue` |
 | A well-known pattern worn in part: a disposed object given out again, `Equals` or `==` on instances that cannot stand in for each other, an `Open` whose forgotten `Close` leaves the program wrong, with nothing to dispose | Design | `issue` |
 | A class written for dependency injection with two public constructors, its options not first, a concrete collaborator where an interface exists, or an optional parameter with no reason beside it | Design | `suggestion` |
 | In a library: a `public` member with no caller outside, an interface wider than its consumer calls, a consumer calling `protected` or `internal` members | Design | `suggestion` |
@@ -85,11 +86,11 @@ Tests:
 | Smell | Rule | Label |
 |---|---|---|
 | `A.Fake<T>()` without `.Strict()` | Strict fakes | `issue` |
-| Asserting on an AutoFixture value that was never set | Assert what you set | `issue` |
+| Asserting on an AutoFixture value that was never set | Assert only what you set | `issue` |
 | `Thread.Sleep`, `Task.Delay`, real clock | Independent and deterministic | `issue (blocking)` |
 | A test that waits out a production duration, or one on shortened time never shown to fail without the fix | A long wait is shortened, and the test still reproduces | `issue` |
 | Test name not `Method_WhenCondition_ShouldResult` (or the Given form) | Naming | `nitpick` |
-| No `// Arrange` / `// Act` / `// Assert` | Structure | `nitpick` |
+| No `// Arrange` / `// Act` / `// Assert` | `// Arrange`, `// Act`, `// Assert` | `nitpick` |
 | Private method tested via reflection | Public behaviour only | `issue` |
 | Second test for the same behaviour | No duplicates | `suggestion` |
 | Test project with its own `PackageReference`s | `Tests.props` | `issue` |
@@ -103,5 +104,5 @@ Project and packages:
 | Package added without `nuget-license -t` passing on the whole graph | [`dependencies.md`](../../dependencies.md) | `issue (blocking)` |
 | A `LicenseRef-` override or allow-list entry without its record in `license-exceptions.json` and its text under `licenses/` | [`dependencies.md`](../../dependencies.md) | `issue (blocking)` |
 | `Directory.Build.props` or `Directory.Packages.props` below the root | layout | `issue (blocking)` — severs the subtree |
-| `.csproj` in `services/`, `jobs/`, `tools/`, `examples/` without `IsPackable=false` | layout | `todo` |
+| `.csproj` in `services/`, `jobs/`, `tools/`, `examples/` without `IsPackable=false`, other than a service library, which is packable on purpose ([`csharp-new-project.md`](csharp-new-project.md)) | layout | `todo` |
 | A root-level solution in a monorepo | layout | `issue` |

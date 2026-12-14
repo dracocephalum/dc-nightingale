@@ -1,9 +1,10 @@
 # Adding a C# project
 
-Applies when adding a project — library, service, job, tool, or test project —
-to a repository that has already been initialized. Layout, naming, and the
-build configuration it inherits are defined in the repository's root
-`AGENTS.md`; this file is the procedure.
+Applies when adding a project — library, service, job, tool, or test project
+— to a repository that has already been initialized. Layout, naming, and the
+build configuration it inherits are defined in
+[`../../layout/dotnet.md`](../../layout/dotnet.md), which the repository's root
+`AGENTS.md` points at; this file is the procedure.
 
 **Where `repository.toolchains` in `.agentics.yaml` does not list `dotnet`,
 stop: the toolchain is adopted first**, [`../../layout.md`](../../layout.md),
@@ -33,9 +34,11 @@ without asking; the build would enforce them anyway.
 | monorepo | a project to an existing component | `<component>/src/<Prefix>.<Name>/` | that component's `.slnx` |
 | monorepo | a new component | `<category>/<kebab-name>/` — create `src/` and `test/` there first | its own, new — see step 5 |
 
-Categories are `services/`, `libraries/`, `jobs/`, `tools/`, `examples/`. Never create a
-solution at a monorepo root, and never add a `Directory.Build.props`,
-`Directory.Build.targets`, or `Directory.Packages.props` below the root — see `AGENTS.md` for why.
+Categories are `services/`, `libraries/`, `jobs/`, `tools/`, `examples/`. Never
+create a solution at a monorepo root, and never add a `Directory.Build.props`,
+`Directory.Build.targets`, or `Directory.Packages.props` below the root —
+[`../../layout/dotnet.md`](../../layout/dotnet.md), *Config lives at the root
+only*, has why.
 
 **Creating a category folder for the first time?** Give it its map:
 copy `agentics/templates/category-README.md` to `<category>/README.md`, fill the
@@ -89,21 +92,21 @@ counts is the one in step 6.
 
     public sealed class Worker : BackgroundService
     {
-        protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.CompletedTask;
-    }
+        protected override Task ExecuteAsync(CancellationToken stoppingToken)
+        => Task.CompletedTask; }
 
 The template's `Worker.cs` also uses `Task.Delay` and `DateTimeOffset.Now`,
 which the coding rules forbid in time-dependent code. The shell sidesteps that;
 real work should take a `TimeProvider`.
 
 **A service library** is a backend that a later host will wrap — a daemon, a
-Windows service, a container entry point — and that should still run on its own
-today. One project serves both: the Web SDK builds it to an `.exe` *and* an
+Windows service, a container entry point — and that should still run on its
+own today. One project serves both: the Web SDK builds it to an `.exe` *and* an
 assembly, `dotnet pack` produces an ordinary library package whose
 `frameworkReference` to `Microsoft.AspNetCore.App` flows to consumers, and
 another host can mount its endpoints beside its own. Verified end to end. The
-library surface is extension methods — `AddThing()` / `MapThing()` — in a file
-of their own, and `Program.cs` is a thin default host that calls them, in
+library surface is extension methods — `AddThing()` / `MapThing()` — in a
+file of their own, and `Program.cs` is a thin default host that calls them, in
 top-level statements:
 
     using Microsoft.AspNetCore.Routing;
@@ -113,13 +116,9 @@ top-level statements:
     /// <summary>What a host mounts.</summary>
     public static class <Name>Endpoints
     {
-        /// <summary>Maps the endpoints.</summary>
-        public static IEndpointRouteBuilder Map<Name>(this IEndpointRouteBuilder app)
-        {
-            app.MapGet("/health", () => Results.Ok());
-            return app;
-        }
-    }
+        /// <summary>Maps the endpoints.</summary> public static
+        IEndpointRouteBuilder Map<Name>(this IEndpointRouteBuilder app) {
+        app.MapGet("/health", () => Results.Ok()); return app; } }
 
 `Program.cs`:
 
@@ -168,14 +167,15 @@ everything shared is inherited from the root.
 **Referencing another component** — say the client and the server of one
 product, each its own component — is a `PackageReference`, per
 [`layout/dotnet.md`](../../layout/dotnet.md), *References between components*.
-While no feed exists, the `ProjectReference` workaround there is permitted
+Until the repository publishes its packages, the `ProjectReference`
+workaround there is permitted
 exactly as that section states it: the verbatim comment above the reference,
-and the `TODO.md` entry. A component that is never released, under `tools/`
-or `examples/`, may reference another by project with neither, as
-*A component that is never released may reference another by project*
-there has it; never the other way. Relative paths climb out of the
-component: `../../../core/src/<Prefix>.Core/<Prefix>.Core.csproj` from a
-project under `<component>/src/`.
+and the `TODO.md` entry. A component that is never released, under `tools/` or
+`examples/`, may reference another by project with neither, as
+[`layout.md`](../../layout.md), *A component that is never released may
+reference another by path*, has it; never the other way. Relative paths climb
+out of the component: `../../../core/src/<Prefix>.Core/<Prefix>.Core.csproj`
+from a project under `<component>/src/`.
 
 The namespace is derived automatically: a trailing `.Core` is dropped
 (`<Prefix>.Core` → namespace `<Prefix>`).
@@ -218,7 +218,8 @@ Then:
   come from `Directory.Build.props`, and `Tests.props` already sets
   `IsPackable=false` for every `*.Tests` project.
 - Delete `UnitTest1.cs` — it fails SA1505/SA1508.
-- Add `<ProjectReference Include="../../src/<Prefix>.<Name>/<Prefix>.<Name>.csproj" />`.
+- Add `<ProjectReference
+  Include="../../src/<Prefix>.<Name>/<Prefix>.<Name>.csproj" />`.
 - Write the first real test now, following
   [`csharp-unit-tests-rules.md`](csharp-unit-tests-rules.md). An empty test
   project makes the count check in step 6 meaningless.
@@ -245,7 +246,8 @@ is not given `Tests.props` at all — the import is conditioned on it — and is
 on its own by choice. Then the deletions above are reversed: keep the
 template's package references *with* their versions and its
 `<Using Include="Xunit" />`, set `<IsPackable>false</IsPackable>` and
-`<NoWarn>$(NoWarn);CA1707</NoWarn>` yourself, and add whichever of the
+`<NoWarn>$(NoWarn);CA1707;SA1611;SA1615;SA1618</NoWarn>` yourself, as
+`Tests.props` does, and add whichever of the
 convenience libraries you want. The analyzers still arrive. Without the using,
 every `[Fact]` fails with `CS0246`; without the `NoWarn`, every test name
 fails `CA1707`. Verified on a real project.

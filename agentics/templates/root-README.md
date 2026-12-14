@@ -39,7 +39,7 @@
 |---|---|
 | `src/` | production code |
 | `test/` | tests |
-| `agentics/` | the toolkit's rules and templates — managed by the toolkit and replaced whole by a sync; see `AGENTS.md` |
+| `agentics/` | the toolkit's rules, templates and scripts — managed by the toolkit and replaced whole by a sync; see `AGENTS.md` |
 | `docs/rules/` | this repository's own rules; `AGENTS.md` there is their index |
 | `.claude/skills/` | Claude Code shims; the toolkit's are replaced by a sync, a shim of the same name included |
 
@@ -86,7 +86,7 @@ Documents only: nothing here is built, tested or released.
 |---|---|
 | `docs/` | the documents, a folder for each subject once there are several; each folder's `README.md` is its map |
 | `docs/rules/` | this repository's own rules for agents; `AGENTS.md` there is their index |
-| `agentics/` | the toolkit's rules and templates — managed by the toolkit and replaced whole by a sync; see `AGENTS.md` |
+| `agentics/` | the toolkit's rules, templates and scripts — managed by the toolkit and replaced whole by a sync; see `AGENTS.md` |
 | `.claude/skills/` | Claude Code shims; the toolkit's are replaced by a sync, a shim of the same name included |
 
 <!-- ==== end variants ==== -->

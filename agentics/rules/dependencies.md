@@ -125,7 +125,7 @@ themselves, go in its `THIRD-PARTY-NOTICES.txt` like any other licence's.
 
 ## Enforcement — npm
 
-    npx license-checker-rseidelsohn --production --onlyAllow "MIT;MIT-0;0BSD;BSD-2-Clause;BSD-3-Clause;ISC;Apache-2.0;Unlicense;CC0-1.0"
+    npx license-checker-rseidelsohn --production --onlyAllow "MIT;MIT-0;0BSD;BSD-2-Clause;BSD-3-Clause;ISC;Apache-2.0;Unlicense;CC0-1.0;Zlib;PostgreSQL;MS-PL"
 
 `--onlyAllow` fails on the first package outside the list. Use the maintained
 fork named above; the original `license-checker` has been unmaintained since

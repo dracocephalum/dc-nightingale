@@ -17,9 +17,9 @@ The rule: components reference each other as packages, never by path. Here
 that is a `PackageReference`, at a version, from a feed, and never a
 `ProjectReference` across component folders.
 
-Until a feed exists, a `ProjectReference` is the recorded workaround the rule
-allows, with this comment above each one, verbatim, and the entry in
-`TODO.md` the rule asks for:
+Until the repository publishes its packages, a `ProjectReference` is the
+recorded workaround the rule allows, with this comment above each one,
+verbatim, and the entry in `TODO.md` the rule asks for:
 
     <!-- TEMPORARY: cross-component project reference. Components reference each
          other as packages (agentics/rules/layout.md); this stands in until a
@@ -81,28 +81,15 @@ organization or product name, and is recorded in `.agentics.yaml` under
 ## Standalone
 
     <repo-root>/
-      AGENTS.md
-      README.md                      the component README - what it is, how to run it
-      .editorconfig
-      .gitattributes
-      .gitignore
-      Directory.Build.props
-      Directory.Build.targets
-      Directory.Packages.props
-      Tests.props
-      StyleCop.props
-      stylecop.json
-      stylecop.ruleset
-      Contoso.Thing.slnx             named after the main project, not the repo
-      agentics/                      the toolkit's: rules/ this repository is held to, and templates/; replaced whole by a sync
-      docs/
-        rules/                     the repository's own rules and their index, AGENTS.md - once it has any
-      src/
-        Contoso.Thing/
-          Contoso.Thing.csproj
-      test/
-        Contoso.Thing.Tests/
-          Contoso.Thing.Tests.csproj
+      AGENTS.md README.md the component README - what it is, how to run it
+      .editorconfig .gitattributes .gitignore Directory.Build.props
+      Directory.Build.targets Directory.Packages.props Tests.props
+      StyleCop.props stylecop.json stylecop.ruleset Contoso.Thing.slnx named
+      after the main project, not the repo agentics/ the toolkit's: rules/ this
+      repository is held to, templates/ and scripts/; replaced whole by a sync
+      docs/ rules/ the repository's own rules and their index, AGENTS.md - once
+      it has any src/ Contoso.Thing/ Contoso.Thing.csproj test/
+      Contoso.Thing.Tests/ Contoso.Thing.Tests.csproj
 
 Production code in `src/`, tests in `test/`. Both singular, matching `src/`.
 
@@ -112,47 +99,28 @@ Each C# component gets a kebab-case folder, and **inside it the standalone
 layout repeats**:
 
     <repo-root>/
-      Directory.Build.props          <- one set at the root, inherited by all
-      Directory.Build.targets
-      Directory.Packages.props
-      .editorconfig
-      stylecop.ruleset
-      README.md                      map of categories
-      services/
-        README.md                    map of components in this category - one row each
-        proxy-gateway/
-          README.md                  what it is, how to run it, configuration
-          Contoso.ProxyGateway.slnx
-          src/
-            Contoso.ProxyGateway/
-          test/
-            Contoso.ProxyGateway.Tests/
-      libraries/
-        README.md
-        message-contracts/
-          README.md
-          Contoso.MessageContracts.slnx
-          src/
-            Contoso.MessageContracts/
-              PACKAGE.md             the package's own page, once the project is packed
-          test/
-            Contoso.MessageContracts.Tests/
+      Directory.Build.props <- one set at the root, inherited by all
+      Directory.Build.targets Directory.Packages.props .editorconfig
+      stylecop.ruleset README.md map of categories services/ README.md map of
+      components in this category - one row each proxy-gateway/ README.md what
+      it is, how to run it, configuration Contoso.ProxyGateway.slnx src/
+      Contoso.ProxyGateway/ test/ Contoso.ProxyGateway.Tests/ libraries/
+      README.md message-contracts/ README.md Contoso.MessageContracts.slnx src/
+      Contoso.MessageContracts/ PACKAGE.md the package's own page, once the
+      project is packed test/ Contoso.MessageContracts.Tests/
 
 ### One solution per component, none at the repository root
 
 Each component carries its own `.slnx`, named after its main project, covering
 only its own `src/` and `test/`.
 
-**Do not create a root solution spanning the repository.** It gets out of hand
-quickly: load times grow with every component added, an unrelated change forces
-a rebuild across the tree, and the file becomes a merge-conflict magnet that
-every component author has to touch.
+**Do not create a root solution spanning the repository**, for the reasons of
+[`../layout.md`](../layout.md), *Nothing builds the repository as one*.
 
 This is a decision, not a default — do not add one even if asked to "make a
 solution for the repo" without the tradeoff being discussed first.
 
-To build everything, build each `*.slnx` found under the repository; CI should
-build only the components a change touches, which is the point of the layout.
+To build everything, build each `*.slnx` found under the repository.
 `dotnet build` with no argument at the root fails with `MSB1003` — the expected
 consequence of having no root solution, not a misconfiguration.
 
@@ -167,8 +135,8 @@ resolve by searching upward and stopping at the first hit, so a copy inside
 `services/proxy-gateway/` silently cuts that component off from the root
 configuration — with a green build and no warning.
 
-Non-.NET folders (`infrastructure/`, `ui/`, `docs/`, `agentics/`) are unaffected: MSBuild
-files only apply to MSBuild projects.
+Non-.NET folders (`infrastructure/`, `ui/`, `docs/`, `agentics/`) are
+unaffected: MSBuild files only apply to MSBuild projects.
 
 ## Choices made here
 
@@ -188,22 +156,23 @@ Everything a test project needs lives in `Tests.props` at the repository root.
 It is imported from `Directory.Build.targets` under one condition:
 
     <Import Project="$(MSBuildThisFileDirectory)Tests.props"
-            Condition="($(MSBuildProjectName.EndsWith('.Tests')) or $(MSBuildProjectName.EndsWith('.Tests.Integration'))) and '$(ManagePackageVersionsCentrally)' != 'false'" />
+            Condition="($(MSBuildProjectName.EndsWith('.Tests')) or
+            $(MSBuildProjectName.EndsWith('.Tests.Integration'))) and
+            '$(ManagePackageVersionsCentrally)' != 'false'" />
 
-So any project named `*.Tests` or `*.Tests.Integration`, at any depth, picks
-up the whole stack and nothing else does. The second name is for tests that
-need a live dependency: `Tests.props` leaves such a project an ordinary
-executable, `IsTestingPlatformApplication=false`, unless the run passes
-`-p:RunIntegrationTests=true`, so a plain `dotnet test` builds it and runs
-none of it. Verified on a real repository: `IsTestProject=false` alone does
-not stop the platform's `dotnet test`, and xunit v3 refuses
-`OutputType=Library`; the platform flag is the one lever that skips the
-project while it still compiles. Verified: a `src/` project resolves 2 package references
-(the StyleCop and banned-API analyzers), a `.Tests` project resolves 13. The
-second half of the condition is the escape hatch: a test project that opts out
-of central package management in its own `.csproj` is left alone and carries
-its own stack — [`csharp-new-project.md`](../coding/csharp/csharp-new-project.md),
-step 4.
+So any project named `*.Tests` or `*.Tests.Integration`, at any depth, picks up
+the whole stack and nothing else does. The second name is for tests that need a
+live dependency: `Tests.props` leaves such a project an ordinary executable,
+`IsTestingPlatformApplication=false`, unless the run passes
+`-p:RunIntegrationTests=true`, so a plain `dotnet test` builds it and runs none
+of it. Verified on a real repository: `IsTestProject=false` alone does not stop
+the platform's `dotnet test`, and xunit v3 refuses `OutputType=Library`; the
+platform flag is the one lever that skips the project while it still compiles.
+Verified: a `src/` project resolves 2 package references (the StyleCop and
+banned-API analyzers), a `.Tests` project resolves 13. The second half of the
+condition is the escape hatch: a test project that opts out of central package
+management in its own `.csproj` is left alone and carries its own stack —
+[`csharp-new-project.md`](../coding/csharp/csharp-new-project.md), step 4.
 
 **Why it is imported from the targets file**, not `Directory.Build.props`: the
 props file is evaluated before the project body, so a property the project
@@ -221,15 +190,9 @@ accident.
 
 ### What is included
 
-| Package | Role |
-|---|---|
-| `xunit.v3` | the framework, and with it Microsoft.Testing.Platform — every test project is an executable |
-| `coverlet.MTP` | coverage, cobertura out, asked for on the command line |
-| `FakeItEasy` | faking |
-| `FakeItEasy.Analyzer.CSharp` | catches FakeItEasy misuse at compile time |
-| `AutoFixture` | test data generation |
-| `Shouldly` | assertions |
-| `DeepEqual` | structural comparison |
+`Tests.props` is the list: each package it references, with its role beside
+it, and those it holds commented out until production code needs them. What
+follows is what holds the list together.
 
 `FakeItEasy.Analyzer.CSharp` carries `PrivateAssets=all` plus the analyzer
 asset list — it is build-time tooling and must not flow anywhere. There is no
@@ -243,23 +206,15 @@ low: a redundant reference costs a restore entry and nothing else. Still confirm
 the convenience libraries (`AutoFixture`, `Shouldly`, `DeepEqual`) with the user
 at initialization rather than assuming.
 
-### Enabled only when production code uses them
-
-Commented out in `Tests.props`; uncomment when the corresponding library is
-actually referenced by the application:
-
-- `FluentValidation` — validator test helpers
-- `Serilog.Sinks.TestCorrelator` — asserting on emitted log events
-
 ### Do not bump these piecemeal
 
 `xunit.v3` pairs with `Xunit.Combinatorial` **2.x** (1.x is the xunit 2 line)
 and brings Microsoft.Testing.Platform with it, which is why the coverage
 collector is `coverlet.MTP` and not `coverlet.collector` — a VSTest data
 collector cannot run there, and the extension is built against one platform
-version, so it moves with `xunit.v3`. Taking "latest" for each package independently
-produces exactly those mismatches. Move the whole set together, and run
-`dotnet test` afterwards to confirm.
+version, so it moves with `xunit.v3`. Taking "latest" for each package
+independently produces exactly those mismatches. Move the whole set together,
+and run `dotnet test` afterwards to confirm.
 
 ## Keeping the test stack current
 
@@ -274,8 +229,8 @@ survives verification.
 ### Why not just take latest for each package
 
 Because these packages are not independent, and the failures are compile-time
-ambiguities rather than helpful version errors. Two real examples, both found by
-attempting exactly that:
+ambiguities rather than helpful version errors. Three real examples, each found
+by attempting exactly that:
 
     xunit 2.9.3 + xunit.runner.visualstudio 4.0.0
       -> runner 4.x targets xunit.v3; tests silently fail to discover
@@ -321,15 +276,16 @@ is the goal.
 5. **Keep or revert per family.** If a family fails, fall back to the pinned
    versions for that family and keep the rest. Partial progress is fine.
 
-6. **Update the marker** — `sdk=` and `date=` — so the next initialization knows
-   when the set was last confirmed.
+6. **Update the marker** — `sdk=` and `date=` — so the next initialization
+   knows when the set was last confirmed.
 
 ### If a bump fails
 
-Bisect within the family rather than abandoning the attempt. `Xunit.Combinatorial`
-was pinned at `1.7.31` exactly this way: `2.1.41` and `2.0.24` both failed with
-CS0433, `1.7.31` passed, so `1.7.31` is the newest compatible version — not a
-guess, and not simply "whatever the template said".
+Bisect within the family rather than abandoning the attempt. While the tests
+were on xunit 2, `Xunit.Combinatorial` was pinned at `1.7.31` exactly this way:
+`2.1.41` and `2.0.24` both failed with CS0433, `1.7.31` passed, so `1.7.31` was
+the newest compatible version — not a guess, and not simply "whatever the
+template said". On `xunit.v3` the 2.x line is the one that pairs.
 
 Record any newly discovered coupling in the comment block in
 `Directory.Packages.props`, so the next person does not rediscover it.

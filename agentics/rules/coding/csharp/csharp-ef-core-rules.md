@@ -267,6 +267,19 @@ The test, one per `DbContext`:
 Extend the check when a rule is added here; never loosen it to make a
 violation pass — the fix is the configuration line it names.
 
+## Queries
+
+- **One query for a set, never one for each item.** A loop that queries for
+  each element loads the set before the loop: a join, `Contains` on the
+  keys, or one projection. A query in a loop is a round trip for each row,
+  invisible in a test with three rows.
+- **What is read is loaded in the same query**: by a projection with
+  `Select` where the read changes nothing, which loads only the columns
+  used, or by `Include` where the entity is to be changed. A navigation is
+  never left to lazy loading.
+- **A read that changes nothing is `AsNoTracking`**, so that the context
+  does not track what nobody will save.
+
 ## Migrations
 
 Every migration runs against a live database while the **previous release is

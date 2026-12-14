@@ -25,9 +25,9 @@ memory.
 |---|---|
 | a number, e.g. `42` | *Pull request* |
 | `comments 42` | *Comment triage* - the open review threads on PR 42 |
-| a branch name | *Branch* - its diff against the base branch |
-| one or more paths | *Files* - those files in full (also the mode when there is no git history, as in the toolkit itself) |
-| nothing | *Working tree* - uncommitted plus unpushed changes |
+| a branch name | *Branch or working tree, no pull request* - its diff against the base branch |
+| one or more paths | *Branch or working tree, no pull request*, read as those files in full |
+| nothing | *Branch or working tree, no pull request* - uncommitted plus unpushed changes |
 
 `--report <file>` saves the review there instead of printing.
 

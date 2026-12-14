@@ -6,9 +6,8 @@ The general rules in [csharp-coding-rules.md](csharp-coding-rules.md) still appl
 
 - The contract is its own assembly, `<Prefix>.Protocols.<Stack>` —
   `Protocols.Grpc` — holding the `.proto` files, the generated code and the
-  conversions to the domain types, and referencing the domain assembly and
-  nothing else: the domain carries no wire package, the compiler holds that
-  line, and a second stack is a sibling that never references the first.
+  conversions to the domain types; what it may reference is
+  [`../architecture.md`](../architecture.md)'s.
   The `csharp_namespace` is that assembly's root plus `.V1`; the proto
   package is the versioned API name (`<org>.<product>.v1`), named for the
   API and not the transport, because the package is what goes on the wire.

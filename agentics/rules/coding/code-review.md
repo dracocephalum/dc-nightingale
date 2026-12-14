@@ -110,8 +110,8 @@ push back* / *question, needs the author* — with the proposed reply or change.
 Present the whole set to the user as a summary first, then act only on the
 threads they confirm: apply fixes (as commits on the branch, per the
 pull-request rules), post replies, and resolve threads that are addressed or
-answered. A thread is resolved by the person who raised it or with their
-consent — resolving to empty the list is not a resolution.
+answered. A thread is resolved once its point is addressed, by the person
+who raised it or with their consent — never to empty the list.
 
 Saved reports go where the user says; suggest `docs/reviews/<ticket>-<date>.md`
 — that folder is **git-ignored by default**, so a report is a working note
@@ -124,8 +124,9 @@ The GitHub commands each mode uses are in
 
 ## For an agent
 
-- Read this repository's `AGENTS.md` and the rules under `agentics/rules/` before
-  judging — the standard is *this* repository's rules, not general taste.
+- Read this repository's `AGENTS.md`, the rules under `agentics/rules/`, and
+  its own under `docs/rules/`, before judging — the standard is *this*
+  repository's rules, not general taste.
 - Verify, do not assume: run the build and tests when the change is checked
   out; state which claims were checked and which were not.
 - Report in the Conventional Comments format with `path:line`, most severe
@@ -140,4 +141,5 @@ The GitHub commands each mode uses are in
 After the general pass, apply the checklist for the language of the change:
 
 - C# — [`csharp/csharp-code-review.md`](csharp/csharp-code-review.md)
-- Markdown and agent-facing docs — [`markdown/markdown-review.md`](markdown/markdown-review.md)
+- Markdown and agent-facing docs —
+  [`markdown/markdown-review.md`](markdown/markdown-review.md)

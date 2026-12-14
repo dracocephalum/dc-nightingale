@@ -5,8 +5,7 @@
 
 toolkit:
   url: https://github.com/dracocephalum/dc-agentics
-  commit: "412d891fed0f"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
-  payload-path: "repo/payload"         # where the payload lived AT that commit - the toolkit restructures, and an upgrade diffing the wrong root sees every file as new. Fixed value, not a placeholder
+  commit: "cc73f62135ac"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
   initialized: "2026-09-14"            # yyyy-mm-dd
   by: "Claude Code / claude-fable-5-1" # e.g. Claude Code / claude-fable-5-1
 
@@ -96,3 +95,13 @@ organization:
   # organization has no rules of its own. The rules are read at their address and never copied here.
   name: ""                             # the organization's name on the host
   rules: ""                            # the address of its rules; in the organization's own repository, the path docs/organization.md
+
+scrub:
+  # This repository's own values for the quick scrub, agentics/scripts/scrub.sh - agentics/rules/scrub.md.
+  # Each empty is the script's default; a value in the environment wins over this one. Extended regular
+  # expressions are in single quotes, so that a backslash is the regular expression's.
+  plans: ''                           # check 10: the documents that hold what is planned, separated by spaces
+  built: ''                           # check 10: how a plan says a thing is done
+  notbuilt: ''                        # check 10: how a plan says a thing is not
+  notdone: ''                         # check 10: how another document says something is not done
+  skip: ''                            # check 10: the documents whose own subject that is

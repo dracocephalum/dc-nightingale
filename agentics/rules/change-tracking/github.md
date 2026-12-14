@@ -20,9 +20,9 @@ and stop until it has run.
 
 | Need | Command |
 |---|---|
-| create | `gh issue create --title "<what and why, one line>" --body "<context, links>"` — take the number it returns |
+| create | `gh issue create --title "<what and why, one line>" --body-file <file>`, the body written to a file first — take the number it returns |
 | find | `gh issue list --search "<words>"`; `gh issue view <n>` |
-| the branch linked to it | `gh issue develop <n> --name <n>-<kebab-topic> --base main`, then `git fetch origin <branch>` and `git switch <branch>` |
+| the branch linked to it | `gh issue develop <n> --name <n>-<kebab-topic> --base <default branch>`, then `git fetch origin <branch>` and `git switch <branch>` |
 | what is linked | `gh issue develop --list <n>` |
 
 Create the branch and check it out in two steps rather than with
