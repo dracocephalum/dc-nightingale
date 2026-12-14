@@ -2,14 +2,23 @@
 name: scrub
 description: Sweep this repository for inconsistency and drift - markdown lint, unresolved links, unfilled placeholders, mixed line endings, privacy, settings that no longer match reality, an incomplete AGENTS.md index, stale TODO entries, a pipeline's trigger list that fell behind the tree, a package on the host that is not private, a toolchain's root files that do not match the list, and drift in the files forked from dotnet new templates. Reports; does not fix.
 when_to_use: When asked to scrub, sweep, audit, or health-check a repository; to look for drift, staleness, or inconsistency; or after a move, rename, or restructure.
-argument-hint: "[paths...]"
+argument-hint: "[quick|deep|full] [paths...]"
 ---
 
 A consistency and drift pass. **Not a bug hunt** - that is the built-in
 `/code-review`. **Not a rules review** - that is `/review`. **Not about what
 the documents cost to read** - that is `/optimize`. Building, testing
-and dependency licences are deliberately outside it, so a scrub stays cheap
-enough to run without deciding to.
+and dependency licences are outside the quick and the deep scrub, so the
+quick one stays cheap enough to run without deciding to.
+
+## Which depth
+
+`quick` runs every check that is a command and gives candidates for the two
+that are reading; `deep` reads for those two as well; `full` adds a build
+and the tests. Asked to scrub with no depth said: **ask which**, with what
+each costs here, and do not go deep on a guess. A scrub that is a step of
+something else is `quick`. The standard below has the rest under *Three
+depths*.
 
 ## Find the standard
 

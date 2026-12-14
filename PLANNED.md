@@ -1,4 +1,4 @@
-# Pending
+# Planned
 
 Features that belong to the product but are deliberately not built yet, each
 with the approach already decided so it can be picked up cold. An entry moves

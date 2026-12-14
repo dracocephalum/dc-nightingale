@@ -3,6 +3,8 @@
 Applies when asked to scrub, sweep, audit, or check this repository for
 consistency or drift; and as a matter of routine after a move or rename, before
 a release, and whenever the toolchain has moved underneath the repository.
+It has three depths, *Three depths* below: one that runs as a step of
+something else, with nobody asking for it, is the quick one.
 
 **This finds inconsistency, not bugs and not rule violations.** The bug pass is
 the built-in `/code-review`; the rules pass is
@@ -28,14 +30,81 @@ toolchain's says so where it stands, and is skipped in a repository that
 holds no code of that toolchain.
 
 State `pass`, `fail`, or `skipped` with the reason, and for every failure what
-would close it. Apply fixes only when asked, and then as a separate, reviewable
+would close it. A check of a quick scrub that printed candidates is none of
+the three: it is reported as so many candidates, not judged, as *Three
+depths* has it. Apply fixes only when asked, and then as a separate, reviewable
 change.
+
+## Three depths
+
+The checks do not cost alike. Most are a command and its output; two are
+reading, *No rule stated twice* and *`TODO.md` is still true*, and what they
+cost grows with what there is to read. In a repository of some ninety
+documents, 680 KB, the commands took a few minutes and the reading most of
+half an hour and several hundred thousand tokens. So a scrub has a depth,
+and the cheap one is the one that runs unasked.
+
+| Depth | What runs | What it costs |
+|---|---|---|
+| **quick** | every check that is a command; for the two that are reading, the signals a command can give, reported as candidates | seconds to minutes, whatever the size |
+| **deep** | quick, and the two reading checks in full | the documents read once or more: their bytes over four is the least of it in tokens |
+| **full** | deep, and what needs a build: the build, the tests, the licences, the lock files | a build and a run of the tests besides |
+
+- **A scrub nobody asked for is quick.** After a move or a rename,
+  before a release, as a step of another procedure: quick, always.
+- **Asked to scrub, with nothing that says how deep: ask.** Say what each
+  costs here, from the size of the documents (`optimize.md`, *Measure*)
+  and from the last deep scrub where its cost is known, and take the
+  answer. Do not choose deep, or full, on a guess.
+- **A deep scrub may be given a scope**: a folder, or the documents a
+  branch changed. The reading checks then read those and what they cite,
+  and the report says what was not read.
+- **The report says its depth first**, and names what that depth did not
+  look at. A check that gave candidates says so, with their number: `9
+  candidates, not judged`, and never `pass`. A quick scrub that finds
+  nothing has not found the documents true.
+- **A deep scrub's report ends with what it cost**, the time and the
+  documents read, so that the next one can be asked for knowingly.
+- **Check 5 reads too, and is in the quick scrub with a bound.** Its sweeps
+  print lines, and those are read at any depth. Names, which no command
+  finds, are read in what the range under review changed and in its commit
+  messages; with no range, a quick scrub says that names were not read.
+  The whole of the documents read for names is the deep scrub's.
+- **Candidates are counted by what each signal finds**, and the report
+  gives the number for each, since one finds a sentence, one a section,
+  one a list and one a line: `7 sentences` for check 9, where each is
+  printed with the documents that have it, and `3 sections, 1 list, 9
+  lines` for check 10.
+- **Check 11 is a command and then reading.** Its script is the quick
+  scrub's. What it cannot print is the deep scrub's: a comment in a
+  workflow that its own list has outrun, a file a test reads that no
+  entry names, and what the entries with `!` take away. A quick scrub
+  says of check 11 what the script printed, and never that the lists are
+  true.
+- **Two checks ask the host, 6 in part and 12.** A scrub that was asked
+  for asks it. One that runs as a step of something else does not go to
+  the network: it reports those as skipped, with that reason. The lint of
+  check 1 fetches its tool where the machine has not got it; that is the
+  one fetch such a scrub makes.
+- **A check with no command of its own is still the quick scrub's**
+  where it is a comparison of a few values, as check 6 is and the index
+  of check 7. What takes reading through documents is not.
+- **Full is not written yet.** What it would run is still being settled in
+  the toolkit. Asked for it, run deep, then the build and the tests as
+  `AGENTS.md` gives them under *Building and testing*, and say that the
+  licences and the lock files were not looked at.
 
 ## The checks
 
 ### 1. Markdown lint
 
-    npx --yes markdownlint-cli2@0.23.2 "**/*.md" "#node_modules"
+    npx --yes markdownlint-cli2@0.23.2 "**/*.md" "#node_modules" "#**/bin" "#**/obj"
+
+The last two leave out what a build wrote, a report of a benchmark say,
+which is ignored and nobody's to mend; without them the lint fails on a
+machine that has built and passes on one that has not. `Linting:` is then
+the number of `git ls-files '*.md'`, and more than that is a folder of
+output the command still reads.
 
 **Read the `Summary:` line, not the exit code — and the `Linting:` line above
 it.** `Summary: 0 issues in 0 files` counts the files *with issues*, so it
@@ -49,29 +118,55 @@ every rule left enabled points at a real defect.
 
 Every `](path)` in every markdown file must point at something that exists:
 
-    find . -name '*.md' -not -path './node_modules/*' | while read -r f; do
-      sed -e 's/^    .*$//' -e 's/`[^`]*`//g' "$f" \
-        | grep -oE '\]\([^)#][^)]*\)' | sed 's/^](//;s/)$//' | while read -r l; do
-          case "$l" in http*|mailto*) continue;; esac
-          [ -e "$(dirname "$f")/${l%%#*}" ] || echo "$f -> $l"
-        done
-    done
+    git ls-files -co --exclude-standard '*.md' | grep -v 'agentics/templates/' | perl -ne 'chomp; $f = $_; $index = $f eq "docs/rules/AGENTS.md";
+      open $h, "<", $f or next; { local $/; $t = <$h> } ($d = $f) =~ s![^/]*$!!; $d = "" if $index;
+      $t =~ s/\r//g; $t =~ s/^ *```.*?^ *```[^\n]*//msg; $t =~ s/^    [^\n]*//mg; $t =~ s/`[^`\n]*`//g;
+      for ($t =~ /\]\(([^)#\s][^)\s]*)(?:\s+"[^"\n]*")?\)|^\[[^\]\n^][^\]\n]*\]: +([^ #\n][^ \n]*)/mg) { next unless defined; next if /^(https?:|mailto:)/;
+        ($p = $_) =~ s/#.*//; print "$f -> $_\n" unless -e "$d$p" }'
 
-**The two `sed` expressions are not optional.** They blank indented code blocks
-and strip inline code spans, because a document that *describes* this check
-contains link-shaped text that is not a link — this file does, and without the
-filter it reports itself. Any repository whose documentation quotes a path in
-backticks hits the same thing.
+It is one command and not a loop of the shell's: a loop starts several
+programs for every link, which is a minute where the documents have some
+hundreds of links and the system is slow to start one. It reads the
+documents git tracks and those written and not yet added, and none that
+git ignores, what a build or a package manager left behind: run from the
+repository's root, as the paths it prints are.
+
+**The three substitutions are not optional.** They blank fenced and indented
+code blocks and strip inline code spans, because a document that *describes*
+this check contains link-shaped text that is not a link — this file does, and
+without the filter it reports itself. Any repository whose documentation
+quotes a path in backticks hits the same thing. A link with a title after its
+path is followed, and a footnote, `[^name]: text`, is no link.
 
 Template files are the other exception: `agentics/templates/*` link into the
-repository they are copied into, not the place they sit. Note them and move
-on.
+repository they are copied into, not the place they sit, and the command
+leaves them out.
+
+So is the index of the repository's own rules, `docs/rules/AGENTS.md` by
+default: its links are written from the repository's root, because the sync
+copies its rows into the root `AGENTS.md`. The command resolves that one
+document's links from the root; where `.agentics.yaml` names another folder
+for the rules, its name is given to the command in place of this one. Never
+rewrite those links to resolve from where the index sits: the next sync
+would copy rows that lead nowhere.
+
+So the command prints nothing where every link leads somewhere, and what
+it prints is a finding.
+
+**A link by reference is followed as one in line is**, from the line that
+gives its address, `[name]: path`. **A heading named after `#` is not
+followed**: the check stops at the file.
+A repository that cites its decisions by their headings follows those by a
+test of its own, as [`layout.md`](layout.md), *A root document that has
+outgrown one read*, says.
 
 ### 3. No unfilled placeholders
 
-    for f in $(git ls-files '*.md' '*.yaml' | grep -v 'agentics/templates/\|\.template\.md'); do
-      sed -e 's/^    .*$//' -e 's/`[^`]*`//g' "$f" | grep -n "{{" | sed "s|^|$f:|"
-    done
+    git ls-files '*.md' '*.yaml' | grep -v 'agentics/templates/\|\.template\.md' | perl -ne 'chomp; $f = $_; open $h, "<", $f or next;
+      while (<$h>) { next if /^    /; s/`[^`]*`//g; print "$f:$.:$_" if /\{\{/ } close $h'
+
+A workflow, `*.yml`, is left out on purpose: the host's own expressions
+there are written between the same braces.
 
 A `{{PLACEHOLDER}}` outside a template is a document that shipped half-written.
 The same filtering applies and for the same reason: a document explaining what
@@ -79,10 +174,15 @@ a placeholder looks like has to write one down.
 
 ### 4. No mixed line endings within a file
 
-    for f in $(git ls-files); do
-      cr=$(tr -dc '\r' < "$f" | wc -c); lf=$(tr -dc '\n' < "$f" | wc -c)
-      [ "$cr" = "$lf" ] || [ "$cr" = 0 ] || echo "mixed: $f ($cr CR, $lf LF)"
-    done
+    git ls-files -z | perl -0ne 'chomp; $f = $_; open $h, "<:raw", $f or next; { local $/; $t = <$h> }
+      next if $t =~ /\0/; $cr = () = $t =~ /\r/g; $lf = () = $t =~ /\n/g;
+      print "mixed: $f ($cr CR, $lf LF)\n" unless $cr == $lf || $cr == 0'
+
+It is one command, which reads each file once: a loop of the shell that
+counts with `tr` and `wc` starts four programs a file, and took six minutes
+over a thousand files where one pass took two seconds. A file with a zero
+byte in it is binary, as git tells one, and has no line endings to mix: a
+picture is passed over.
 
 **Whole-file LF and whole-file CRLF are both correct.** `.gitattributes` sets
 `* text=auto`, so the repository stores LF and each platform checks out its
@@ -119,7 +219,13 @@ values included. The standard is
 [`security-reminders.md`](security-reminders.md); read it rather than
 improvising a pattern list. A first sweep:
 
-    grep -rniE '[a-z]:[\](users|dev)|/(home|users)/[a-z]|@(gmail|outlook|hotmail)\.' .
+    git grep -nIiE --untracked '[a-z]:[\](users|dev)|/(home|users)/[a-z]|@(gmail|outlook|hotmail)\.'
+
+`git grep` reads what is tracked, with `--untracked` a new file that is not
+yet added and nothing that is ignored, and with `-I` no binary file. A
+`grep -r` over the folder reads what a build left there too, thousands of lines from
+compiled output that is ignored and never published, among which a real
+finding is not seen.
 
 **Match the backslash with a bracket expression, `[\]`, never `\\`.** Escaping
 a backslash inside an alternation is fragile: `grep -E` reads `\\(` as an
@@ -190,7 +296,12 @@ pointing at nothing teaches an agent to distrust the table.
 **And no row twice.** A table row that appears more than once is a local index
 repeating a toolkit row; nothing else flags it:
 
-    grep '^| ' AGENTS.md | sort | uniq -d
+    perl -e '@l = <>; s/\r?\n// for @l; for $i (0 .. $#l) { $_ = $l[$i]; next unless /^\| /;
+      next if ($l[$i + 1] // "") =~ /^\|[-: |]+$/; print "$_\n" if $n{$_}++ == 1 }' AGENTS.md
+
+The row that heads a table, the one with a line of dashes under it, is
+passed over: two tables of one shape have the same heading, and it is no
+row said twice. What the command prints is a finding.
 
 **The block between the `agentics:guidelines` comments is generated.** A
 finding inside it is fixed at its source — the toolkit's template, or the
@@ -258,6 +369,32 @@ probably behave correctly without the instruction, is
 [`optimize.md`](optimize.md), which says why the second is a different and far
 riskier operation.
 
+**In a quick scrub** this check gives candidates and reads nothing. A
+sentence of twelve words or more that stands in two documents, one of them
+the repository's own, is printed as it is written, with the documents:
+
+    git ls-files '*.md' | grep -v '^agentics/templates/' | perl -ne 'chomp; $f = $_; open $h, "<", $f or next; { local $/; $t = <$h> }
+      $t =~ s/\r//g; $t =~ s/^ *```.*?^ *```[^\n]*|^\|[^\n]*|^#[^\n]*|^\[[^\]\n]+\]: [^\n]*//msg;
+      $t =~ s/\n\n {4,}(?![-*+] |\d+\. )[^\n]*(?:\n {4,}[^\n]*)*//g;
+      for (split /(?<=[.:;?!])\s+|\n\s*\n|\n\s*(?=[-*+] |\d+\. )/, $t) { s/\s+/ /g; s/^ ?(?:[-*+]|\d+\.) //; s/^ | $//g;
+        ($r = $_) =~ s/\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])|`[^`]*`|(?<!\*)\*[^*]+\*(?!\*)//g; next if (() = $r =~ /\w+/g) < 6;
+        $k = lc; $k =~ s/[^a-z0-9 ]//g; $k =~ s/ +/ /g; $k =~ s/^ | $//g;
+        if (($k =~ tr/ //) >= 11) { $w{$k}{$f} = 1; $s{$k} //= $_ } }
+      END { for (sort keys %w) { @f = sort keys %{ $w{$_} }; next unless @f > 1 && grep { !m!^agentics/! } @f;
+        print scalar(@f), " documents: $s{$_}\n", map { "  $_\n" } @f } }'
+
+A sentence is the same whether it stands in a paragraph or heads an item of
+a list, at any depth. Code, tables and headings are not compared, nor is a
+sentence that is a citation and little else, a document's name and the
+title of what it has in italics: two documents that cite one passage have
+said nothing twice. A sentence in bold is compared as any other. It finds
+what was copied, a rule's own words in a second place and a line that three
+pages each carry, and none of what was said again in other words, which is
+the larger part and the deep scrub's. A line that every document of one
+kind has from its template is found too, and is no finding. The two
+mechanical claims above, a heading that is named and a name of the code,
+are a command each and belong to the quick scrub whole.
+
 ### 10. `TODO.md` is still true
 
 Read every entry and ask whether it is still open. An entry that is done, or
@@ -265,7 +402,7 @@ that describes a state the repository has left, is worse than no entry: it is
 the file agents are told to trust for what is unfinished. Report the stale ones
 rather than deleting them — closing an item is the user's call.
 
-The same reading applies to `PENDING.md` where the repository has one: an
+The same reading applies to `PLANNED.md` where the repository has one: an
 entry that describes what has since shipped, or an approach since dropped.
 A plan is read against the code and not against memory, section by
 section, each put in one of four: built, built in part, still open, or
@@ -319,6 +456,78 @@ gets rewritten. They are the other entries that leaned on it: a "close by"
 that names the dropped slice as next, a pending item waiting on work that
 will now never happen.
 
+**In a quick scrub** this check gives candidates and reads nothing. Three
+signals, each tried where the answers were known: together they found the
+two designs that still began "not built yet", the one list whose steps
+were all done, and the three pages that said the product did not do what
+it does. They did not find an entry of `TODO.md` that had gone stale;
+nothing a command can see tells that, and it is the deep scrub's.
+
+**Which documents are plans, and which words say done, are the
+repository's.** Five values, set once before the three commands:
+
+    plans='ROADMAP.md PLANNED.md docs/planned/*.md'                    # the documents that hold what is planned
+    built='\bBuilt\b(?! (?:when|with|once|only|if|after)\b)'           # how a plan says a thing is done; "Built when" is a condition
+    notbuilt='not built yet|come next|are next|is next|not tried'      # how it says a thing is not
+    notdone='does not (translate|support|handle)|not (translated|supported|handled) yet|is not supported'
+    skip='^agentics/|^docs/planned/|TODO\.md|ROADMAP\.md|PLANNED\.md|IDEAS\.md|VARIANCES\.md'   # where "not done" is the document's own subject
+
+These are the words of one repository's documents. A repository whose
+plans have other names, that says "done" and "to do" otherwise, or that
+has a document of what it does not support, gives its own five in a rule
+of its own under `docs/rules/`, and the commands are run as they stand
+with those. Where it has none and the three commands print nothing, the
+report says which words were looked for: silence from the wrong words is
+not a finding of nothing.
+
+First, whether the values fit this repository at all, which costs nothing
+and is printed only where they do not:
+
+    here=; for f in $plans; do [ -f "$f" ] && here="$here $f"; done
+    [ -n "$here" ] || echo "plans: none of these is here: $plans"
+    case "$plans" in *PENDING.md* | *docs/pending*) ;; *) for f in PENDING.md docs/pending; do
+      [ ! -e "$f" ] || echo "plans: $f has the name the plans had, and is not read: PLANNED.md and docs/planned are the names now"; done ;; esac
+    [ -z "$here" ] || cat $here | B="$built" perl -0777 -ne 'print "the word for done, $ENV{B}, stands nowhere in the plans\n" unless /$ENV{B}/'
+
+One of the plans that is not there is nothing to say: a roadmap is
+optional, and a plan is in parts only where it was parted. None of them
+there is. A repository that still has `PENDING.md` or `docs/pending`, the
+names `PLANNED.md` and `docs/planned` had, is told so by a line of its
+own, the third command's: it has a roadmap as a rule, so the line before
+never speaks of it, and its plans would go unread and nothing say so.
+[`layout.md`](layout.md), *What is planned, and what is only an idea*,
+has what it does; one that keeps the old names on purpose names them in
+`plans` and is told nothing. A line from any of the three says that the
+two commands after it are silent for no good reason: the plans are kept
+elsewhere, or say "done" in another word, a heading `Done` or `built` in
+small letters. A plan that holds only
+what is not built never says "done" at all, and the second line is then
+true of it at every scrub and no finding. The word is not simply
+matched in either case by default: `built` in small letters stands in
+"not built yet" too, and would make every section a candidate.
+
+A section of a plan that says both that it is not built and that it is:
+
+    for f in $plans; do B="$built" N="$notbuilt" perl -e '$f = shift; open $h, "<", $f or exit; { local $/; $t = <$h> } $t =~ s/\r//g; $n = 1;
+      for (split /^(?=## )/m, $t) { ($s) = /^## (.*)/; @no = /($ENV{N})/ig; $yes = () = /$ENV{B}/g;
+        print "$f:$n: $s: says @no, and built $yes times\n" if @no && $yes; $n += tr/\n// }' "$f"; done
+
+A list of three steps or more, each of which says it is built:
+
+    for f in $plans; do B="$built" perl -e '$f = shift; open $h, "<", $f or exit; { local $/; $t = <$h> } $t =~ s/\r//g;
+      for (split /^(?=#)/m, $t) { @steps = split /^(?=\d+\. )/m; shift @steps;
+        print "$f: ", (/^#+ (.*)/)[0], ": ", scalar(@steps), " steps, each built\n" if @steps >= 3 && !grep { !/$ENV{B}/ } @steps }' "$f"; done
+
+Outside the plans, a sentence that says something is not done, which is
+few lines and is looked at against what the repository says it does:
+
+    git ls-files '*.md' | grep -v -E "$skip" | xargs grep -n -i -E "$notdone"
+
+Two kinds of line are found with the rest and are no finding: a sentence
+that says another party does not support the work, which a repository made
+from another's work is asked to carry, and the title of a heading that is
+cited, where the heading is of something not done.
+
 ### 11. A pipeline's trigger list is still true
 
 Skipped where the repository tracks no pipeline; one that is tracked while
@@ -337,6 +546,8 @@ last run.
            seen { exit }' "$1"
     }
 
+    reads='\.(cs|csproj|slnx?|props|targets|ruleset)$|(^|/)(packages\.lock\.json|BannedSymbols\.txt|\.editorconfig|\.gitattributes|global\.json|nuget\.config|stylecop\.json)$'
+
     for w in $(git ls-files '.github/workflows/*.yml'); do
       grep -q '^  workflow_call:' "$w" && ! grep -q -E '^  (push|pull_request):' "$w" && continue
       [ -n "$(triggers "$w")" ] || { echo "$w: no list, so every change starts it"; continue; }
@@ -344,9 +555,10 @@ last run.
         [ -n "$(git ls-files -- ":(glob)$p")" ] || echo "$w: matches nothing: $p"
       done
       grep -q '^  pull_request:' "$w" || continue
+      git ls-files -- $(triggers "$w" | grep -v '^!' | sed 's/^/:(glob)/') | grep -q -E "$reads" || continue
       git ls-files -- . $(triggers "$w" | grep -v '^!' | sed 's/^/:(exclude,glob)/') \
         | grep -v '^agentics/' \
-        | grep -E '\.(cs|csproj|slnx?|props|targets|ruleset)$|(^|/)(packages\.lock\.json|BannedSymbols\.txt|\.editorconfig|\.gitattributes|global\.json|nuget\.config|stylecop\.json)$' \
+        | grep -E "$reads" \
         | sed "s|^|$w: read by a build, and no entry matches it: |"
     done
 
@@ -358,10 +570,9 @@ last run.
       done
     fi
 
-The names the script takes for what a build reads, in its long `grep -E`
-line, are .NET's: sources, projects, solutions, the build files and the
-lock files. Another toolchain's are added to that line when the repository
-holds its code.
+The names the script takes for what a build reads, in `reads`, are .NET's:
+sources, projects, solutions, the build files and the lock files. Another
+toolchain's are added to that line when the repository holds its code.
 
 It prints nothing when the lists stand, but for the last line, which it
 prints for whatever is left off the publishing list on purpose. What it
@@ -387,10 +598,13 @@ build reads may be among them.
 **Which workflow is asked what.** One that is only called by others, the
 shared steps, has no list and is passed over. One that a change request
 starts is to name everything a build reads, so `matches nothing` and
-`read by a build` are both asked of it. One that only a push starts, the
-pipeline that publishes, names what a package is built from and leaves
-out tools, samples and tests on purpose, so only `matches nothing` is
-asked of it, and `on dev.yml's list and not on this one` sets its list
+`read by a build` are both asked of it. One that a change request starts
+and whose list names nothing a build reads builds nothing, a workflow
+that lints the documents say, and `read by a build` is not asked of it:
+it would be printed for every source there is. One that only a push
+starts, the pipeline that publishes, names what a package is built from and
+leaves out tools, samples and tests on purpose, so only `matches nothing`
+is asked of it, and `on dev.yml's list and not on this one` sets its list
 beside the change request's.
 
 The entries are matched as git matches a glob, which agrees with the host
@@ -478,7 +692,11 @@ under a licence that does not cover it.
            k == "path" { p = v } k == "terms" { t = v } k == "tag" { g = v } k == "tagged" { s = v }
            END { if (p != "") print p "|" t "|" g "|" s }' .agentics.yaml
     }
-    tags() { sed -n '1,40p' "$1" | tr -d '\r' | sed -n -E 's/^([[:alpha:]]{1,3}[[:space:]]+)?[^[:alnum:]"]*SPDX-License-Identifier: *([^ ]+).*/\2/p' | sort -u; }
+    # The tags of each file named on its input, the names ended by a zero byte: a line a file, its name, a tab, and its tags.
+    tagsof() { perl -0ne 'chomp; $f = $_; open $h, "<", $f or next; %t = (); { local $/ = "\n"; while (<$h>) { last if $. > 40; s/\r//;
+      $t{$2} = 1 if /^([[:alpha:]]{1,3}[[:space:]]+)?[^[:alnum:]"]*SPDX-License-Identifier: *([^ \n]+)/ } } close $h;
+      print "$f\t@{[ sort keys %t ]}\n"'; }
+    tab=$(printf '\t')
     own=$(awk '{ sub(/\r$/, "") } /^  licence:/ { gsub(/"/, ""); print $2; exit }' .agentics.yaml)
 
     set -f
@@ -486,13 +704,12 @@ under a licence that does not cover it.
       if [ ! -f "$terms" ]; then echo "$path: no terms file at $terms"
       elif ! grep -q -F -- "$tag" "$terms"; then echo "$terms: does not name the tag $tag"; fi
       for pattern in $tagged; do
-        git ls-files -co --exclude-standard -- ":(glob)$path/**/$pattern"
-      done | sort -u | while read -r f; do
-        found=$(tags "$f")
+        git ls-files -co --exclude-standard -z -- ":(glob)$path/**/$pattern"
+      done | sort -zu | tagsof | while IFS="$tab" read -r f found; do
         case "$found" in
           '') echo "$f: no tag" ;;
           "$own" | "$tag") ;;
-          *) echo "$f: tagged $(echo $found), and not $own or $tag" ;;
+          *) echo "$f: tagged $found, and not $own or $tag" ;;
         esac
       done
       # .NET: a package of the component names the terms file as its licence.
@@ -503,15 +720,17 @@ under a licence that does not cover it.
       # Outside the component: the same kinds of file, read the same way.
       kinds=
       for pattern in $tagged; do kinds="$kinds :(glob)**/$pattern"; done
-      git grep --untracked -l -F -e "SPDX-License-Identifier: $tag" -- $kinds ":(exclude)$path" \
-        | while read -r f; do
-            if tags "$f" | grep -q -x -F -- "$tag"; then echo "$f: tagged $tag, outside $path"; fi
+      git grep --untracked -l -z -F -e "SPDX-License-Identifier: $tag" -- $kinds ":(exclude)$path" \
+        | tagsof | while IFS="$tab" read -r f found; do
+            case " $found " in *" $tag "*) echo "$f: tagged $tag, outside $path" ;; esac
           done
     done
     set +f
 
 It reads every file git does not ignore, tracked or not, and the first 40
-lines of each. A file that is written as the project builds and is ignored
+lines of each, all in one program: a program started for each file was
+ten minutes over two and a half thousand files, where this is two
+seconds. A file that is written as the project builds and is ignored
 is not read here: the test of the tool that writes it holds it, and the
 day such files are committed this check reads them with nothing changed.
 The line that looks for a project's licence file is .NET's.

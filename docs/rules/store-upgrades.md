@@ -26,7 +26,7 @@ store changes it. This is the order to run them in, and what no test can do.
 5. **The integration suite, then the examples**, one after the other, never
    together. `AppendOrderTests` among them pins what the transaction horizon
    rests on: an append writes its stream row before it takes a position.
-6. **Record what moved** in `VARIANCES.md` and `PENDING.md`.
+6. **Record what moved** in `VARIANCES.md` and `PLANNED.md`.
 
 After the first release, before a release that carries the upgrade: serve a
 database the old version created with the new one, and run the integration

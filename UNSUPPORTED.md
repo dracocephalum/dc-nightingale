@@ -4,7 +4,7 @@ What the gateway deliberately does not do, though someone may come looking
 for it: each entry says why not, and what would make it worth doing.
 Anything this repository neither does nor mentions is unsupported anyway; an
 entry here is one that was weighed and set aside, recorded so it is not
-weighed again from nothing. An entry moves to [`PENDING.md`](PENDING.md)
+weighed again from nothing. An entry moves to [`PLANNED.md`](PLANNED.md)
 when evidence makes it wanted and its approach is decided. Deliberate
 differences in behaviour from the reference event store are in
 [`VARIANCES.md`](VARIANCES.md); what only the store's maintainers can change
@@ -137,7 +137,7 @@ the store's unique index of a stream's versions does not hold.
 **Why not:** `$maxAge` is no first-tier path. An index on the stream and the
 timestamp costs every append to every stream a write, and a timestamp
 included in the unique index is a change to the store's own index. Physical
-removal of what metadata hides (`PENDING.md`, *Stream metadata*) is the
+removal of what metadata hides (`PLANNED.md`, *Stream metadata*) is the
 answer, as the reference's scavenge is.
 
 **Worth doing if:** a store measures the expired rows as a cost; then as an
@@ -185,7 +185,7 @@ later.
 
 **Worth doing if:** a deployment needs a tenant's isolation from the
 database itself, its log, its locks and its backups. The shape that holds it
-and today's layout as its two corners is decided (`PENDING.md`, *A registry
+and today's layout as its two corners is decided (`PLANNED.md`, *A registry
 of stores*).
 
 ## A record's locus
