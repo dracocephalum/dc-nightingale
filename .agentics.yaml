@@ -5,7 +5,7 @@
 
 toolkit:
   url: https://github.com/dracocephalum/dc-agentics
-  commit: "cc73f62135ac"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
+  commit: "8f9499f58d0f"               # the dc-agentics commit, never this repository's: 12-char hash, "-dirty" if that tree was not clean; what an update diffs from
   initialized: "2026-09-14"            # yyyy-mm-dd
   by: "Claude Code / claude-fable-5-1" # e.g. Claude Code / claude-fable-5-1
 
@@ -105,3 +105,5 @@ scrub:
   notbuilt: ''                        # check 10: how a plan says a thing is not
   notdone: ''                         # check 10: how another document says something is not done
   skip: ''                            # check 10: the documents whose own subject that is
+  kept: ''                            # check 15: the paths of files that are binary or large and meant to be tracked, as one expression; pictures need none unless large
+  largest: ''                         # check 15: the most bytes a file has that is not among them; 1048576 where empty
