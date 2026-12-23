@@ -500,6 +500,18 @@ $RECYCLE.BIN/
 # dc-agentics additions - not part of the generated template
 # ---------------------------------------------------------------------------
 
+# What a compiler or a linker makes, wherever it was left: a build's own
+# folders are ignored above, and a program built beside its source by hand
+# or by a tool is not. One that is meant to be kept is added with
+# `git add -f`, and agentics/rules/scrub.md, check 15, then wants it named.
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.o
+
 # Local configuration - never commit machine-specific values
 *.local.json
 *.local.props
