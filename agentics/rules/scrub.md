@@ -67,7 +67,8 @@ scrub has a depth, and the cheap one is the one that runs unasked.
 - **`--gate` is the part fit to run before every push**: the checks that
   print nothing where all is well and need neither a toolchain's SDK nor
   the network, which are the lint, links, placeholders, line endings,
-  paths and addresses, rows twice, root files and derived work. What any
+  paths and addresses, rows twice, root files, derived work, and files
+  that are built or huge. What any
   of them prints is a finding, so the gate fails on it. It takes about as
   long as the lint.
 - **A scrub nobody asked for is quick.** After a move or a rename,
@@ -709,3 +710,55 @@ It prints nothing when the marks stand. What it prints is one of five:
 Not checked here, and read in a review: that the terms and the
 repository's reading of them are recorded, that the original is fetched
 by a hash and held nowhere, and that the package says it is unofficial.
+
+### 15. Nothing built and nothing huge is tracked
+
+A program a compiler made, a library, an archive, or a file of several
+megabytes that a tool wrote beside the code: none is written by hand, few
+are meant, and one that is pushed stays in the history for good. They
+arrive by `git add -A`, from a folder nobody thought of as part of the
+tree. The secret scan says nothing of them, as they hold no secret.
+
+`sh agentics/scripts/scrub.sh 15` runs it, and it is part of the gate.
+
+It reads every tracked file's size as git keeps it, so that the line
+endings of a checkout change nothing, and its first 8000 bytes, and
+prints one of three:
+
+| Line | Means |
+|---|---|
+| `binary: <path>` | the file has a zero byte among those, which is how git tells a binary file from text |
+| `large: <path> (<n> bytes)` | it is over the limit: 1,048,576 bytes unless `scrub.largest` says another |
+| `unreadable name: <path>` | the name has a line break in it, so the file was asked neither; the name is the finding, whatever the file holds |
+
+A picture of a document, `.png`, `.jpg`, `.jpeg`, `.gif`, `.ico` or
+`.webp`, is binary by nature and asked only its size: a screenshot of
+many megabytes is the same accident. **What else is meant, and a large
+picture that is, the repository names**, in `scrub.kept` of
+`.agentics.yaml`: one extended regular expression of paths, whose files
+are asked neither:
+
+    kept: '^test/data/|\.g\.cs$'
+
+- **A finding is a question of whether the file belongs**, before it is
+  one of how to keep it. What a build or a run writes is ignored, and
+  made again where it is wanted; what is fetched is fetched by a hash.
+- **A file that does belong is named by where it is**, a folder of test
+  data, the sources a tool generates: a pattern as wide as the reason
+  and no wider. Raising `largest` instead lets every file grow.
+- **The shipped `.gitignore` ignores what a compiler or a linker makes**
+  wherever it lies, so that the commonest of these is never staged by
+  accident; one that is meant is added with `git add -f` and named here.
+- **A commit hook can ask the same of what a commit adds**, on the
+  machine it is made on and before anything is pushed. The toolkit's
+  guide to a machine has one.
+
+Not checked here: what a file holds. A file of results that is small and
+text passes, and whether it belongs is read in a review.
+
+**The size is the index's and the bytes are the checkout's.** Whether a
+file is binary is read from the file where it lies, so one that is
+tracked and not there is asked only its size: a file deleted and not yet
+committed so, and every file a sparse checkout leaves out. A checkout
+that holds part of the tree has had part of this check, and the check
+does not say so; the pipeline's checkout, or a whole one, has it all.
