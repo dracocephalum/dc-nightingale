@@ -886,8 +886,6 @@ the sequencing's word for a sequence position, so `DESIGN.md` and
 
 **Not decided.**
 
-- An implicit conversion from `long` to an `Any` position, so that a call
-  takes `42`. Left out to begin with.
 - Whether `==` and `!=` are let through again, as `Equals`, once every
   position the library hands back has its kind: the ban is there to find
   the comparisons the kinds would break, and an ordering without an
@@ -943,3 +941,107 @@ changing its number.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on
 top of it, and before a first release, after which a rename costs an alias.
+
+## A client for each stream, in place of the flat calls
+
+The client has one class of two dozen methods, and fifteen of them take the
+stream as a string: `ReadStreamAsync(direction, stream, from)`,
+`AppendToStreamAsync(stream, ...)`, and five calls about a group's parked
+messages that each repeat the stream and the group. That shape is the
+reference client's, taken to build quickly. It is replaced by a client for
+the stream itself, got once and then worked with, as a file is opened and
+then read.
+
+This changes a goal: `VARIANCES.md` opens by saying the client keeps the
+reference client's shape. It no longer has to. Code written against the
+reference client is served by the adapter above, *KurrentDB's own protocol,
+as a second gRPC adapter*, which lets that client reach this server as it
+is; this client is then free to be the better one.
+
+**The shape.**
+
+    var orders = client.GetStream("orders-1");
+    await orders.AppendAsync(StreamState.NoStream, events);
+    await foreach (var e in orders.ReadAsync(Direction.Forwards, 42)) { ... }
+
+    var all = client.GetStream("$all");
+    await using var live = all.SubscribeAsync(StreamPosition.End, filter);
+
+    var billing = orders.GetPersistentSubscription("billing");
+    await billing.CreateAsync(settings);
+
+- **`GetStream(name)` takes any name**, a stream's, `$all` or a virtual
+  stream's, and makes no call: it is a name and the channel.
+- **`StreamClient` is one sealed class with every operation**: read,
+  subscribe, append, the metadata, reset, archive, delete, and its groups.
+  It is the model of `System.IO.Stream`: one type, and what a given stream
+  cannot do is refused when it is asked.
+- **The client refuses nothing itself.** It makes the call and the server
+  answers, as it must for every caller there is, this client being one of
+  several. The client holds no rule about which kind of stream does what, so
+  there is nothing to drift from the server, and a kind the server gains
+  needs no new client. A refusal of an operation a stream does not support
+  reaches the caller as a `NotSupportedException`, as a stream that cannot be
+  written to gives one; a refusal for a permission or a state stays what it
+  is today.
+- **A number is a `StreamPosition`**, and a bare number converts to one of
+  no stated kind, so a call takes `42`; the stream gives it its kind. Only
+  ordinals are stated, `StreamPosition.Ordinal.Start`, as now.
+- **A filter is an argument of a read and a subscription**, kept by `$all`
+  alone, which the server says. The gateway has prefixes by stream name and
+  by event type and nothing else: a virtual stream is a predicate already,
+  so most of what the reference's filters are for is a stream to read.
+
+**What a stream can do: `GetCapabilitiesAsync()`.** For a caller that wants
+to look first. It asks the server each time and keeps nothing: the answer is
+what this stream supports for this caller at that moment, its kind and
+whether it can be appended to, read by ordinal, filtered. Nothing is cached,
+so nothing has to be refreshed or found stale, and the answer may take in
+what only the server knows: the store's features, the sequencer's state,
+and, once there are access lists, what the caller may do. It is a snapshot
+and no promise: the call after it can still be refused, as a write to a
+file that said it could be written. An application that only reads and
+appends never makes this call.
+
+**A group is a client of its own**, got from its stream:
+`GetPersistentSubscription(group)`, with create, update, delete, its
+description, connecting a consumer, and its parked messages and its outbox,
+none of which then repeats the stream and the group. A group over `$all` or
+a virtual stream is got from that stream's client.
+
+**What stays on the client itself**: an append to several streams, the
+listing of groups, and the management of credentials and tenants.
+
+**The wire** gains one call, a stream's capabilities. The rest is as it is,
+and the adapter for the reference's protocol is not touched by any of it.
+
+**Not decided.**
+
+- Whether the flat methods go, or stay as a thin layer over the new ones.
+- The names: `StreamClient`, `PersistentSubscriptionClient`, and the members
+  of what `GetCapabilitiesAsync()` gives.
+- The reason the server gives for an operation a stream does not support, so
+  that the client tells it from a malformed request.
+- A helper a layer above, that folds a stream into an aggregate and appends
+  with the revision it read: a feature of its own, and not what a stream's
+  client is named for, since the store takes no view of what a stream holds.
+
+**Weighed and set aside.**
+
+- **A type for each kind of stream**, with only the operations it has, so
+  that appending to a virtual stream does not compile. One type that takes
+  any name was preferred: uniform, and free to gain a kind. The mistake is
+  found the first time the line runs.
+- **The client checking before it calls**, by rules of its own or by a table
+  the server publishes once. Either is a second copy of what the server
+  decides, to be kept current.
+- **A handle the server keeps open.** The client's is a name: nothing to
+  close, and nothing an instance must remember between calls.
+- **The stream inside `StreamPosition`.** A sequence is the same number in
+  every stream its event is in, so a position bound to one stream would
+  refuse what is right; and whether two names are one stream is the
+  database's collation to say, not the client's.
+
+When: after the numbers that are still bare are positions (*A position that
+carries its kind*, above), which both shapes return alike, and before a
+first release.
