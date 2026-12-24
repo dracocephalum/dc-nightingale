@@ -21,7 +21,7 @@ public sealed record PersistentSubscriptionLiveInfo(
     int InFlightCount,
     int AwaitingRetryCount,
     int ConsumerBufferSize,
-    long? Checkpoint = null,
+    StreamPosition? Checkpoint = null,
     DateTimeOffset? OldestInFlightAt = null,
     string? ConsumerAddress = null,
     DateTimeOffset AsOf = default,

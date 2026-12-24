@@ -200,6 +200,24 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ReplayParked_WhenTheRequestStatesAKindThatIsNotTheGroups_ShouldRefuseItAndTakeTheGroupsOwn()
+    {
+        // Arrange: a group over a stream counts in revisions.
+        A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1));
+        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, 7, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(1);
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+
+        // Act
+        var own = await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", Position = 7, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision }, cancellationToken: TestContext.Current.CancellationToken);
+        var refused = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", Position = 7, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        own.Replayed.ShouldBe(1);
+        refused.StatusCode.ShouldBe(StatusCode.InvalidArgument);
+        refused.Status.Detail.ShouldContain("Revision");
+    }
+
+    [Fact]
     public async Task ReplayParked_ShouldMoveAllOrOneToTheOutboxAndFailWhenTheOneIsMissing()
     {
         // Arrange
@@ -254,7 +272,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Assert
         var message = page.ShouldHaveSingleItem();
-        message.Number.ShouldBe(8);
+        message.Position.ShouldBe(8);
         message.Sequence.ShouldBe(900);
         message.Revision.ShouldBe(3);
         message.EventId.ShouldBe(eventId.ToString("D"));
@@ -282,7 +300,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Assert
         var message = messages.ShouldHaveSingleItem();
-        message.Number.ShouldBe(3);
+        message.Position.ShouldBe(3);
         message.Sequence.ShouldBe(900);
         message.DueAt.ToDateTimeOffset().ShouldBe(Created);
         missing.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("GROUP_NOT_FOUND");
@@ -538,7 +556,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         await call.RequestStream.CompleteAsync();
 
         // Assert
-        messages[0].Confirmed.Checkpoint.ShouldBe(-1);
+        messages[0].Confirmed.HasCheckpoint.ShouldBeFalse();
         messages[0].Confirmed.SubscriptionId.ShouldNotBeNullOrEmpty();
         messages[1].Event.Event.Revision.ShouldBe(0);
         messages[1].Event.RetryCount.ShouldBe(0);

@@ -14,22 +14,22 @@ namespace Dracocephalum.Nightingale;
 /// <param name="Group">The group name, as the group was created with it.</param>
 /// <param name="Settings">The group's settings, its numbering among them.</param>
 /// <param name="CreatedAt">When the group was created.</param>
-/// <param name="Checkpoint">The last number every event up to which is done, in the group's numbering; <see langword="null"/> when none is yet.</param>
+/// <param name="Checkpoint">The last position every event up to which is done, of the group's kind; <see langword="null"/> when none is yet.</param>
 /// <param name="ParkedCount">How many messages are parked.</param>
 /// <param name="OutboxCount">How many messages wait on the outbox, to be delivered ahead of the stream.</param>
 /// <param name="Running">Whether an instance runs the group now, which it does while a consumer is connected.</param>
 /// <param name="OwnerAddress">Where the instance that runs the group is reached; <see langword="null"/> when none runs it or it advertises no address.</param>
-/// <param name="LastKnownPosition">The last number of the group's stream, in the group's numbering; <see langword="null"/> in a listing, and when the stream holds nothing.</param>
+/// <param name="LastKnownPosition">Where the group's stream ends, of the group's kind; <see langword="null"/> in a listing, and when the stream holds nothing.</param>
 /// <param name="Live">How the running group stands; <see langword="null"/> when the group is not running.</param>
 public sealed record PersistentSubscriptionInfo(
     string Stream,
     string Group,
     GroupSettings Settings,
     DateTimeOffset CreatedAt,
-    long? Checkpoint,
+    StreamPosition? Checkpoint,
     long ParkedCount,
     long OutboxCount,
     bool Running,
     Uri? OwnerAddress,
-    long? LastKnownPosition = null,
+    StreamPosition? LastKnownPosition = null,
     PersistentSubscriptionLiveInfo? Live = null);

@@ -33,7 +33,7 @@ public sealed class CatchUpSubscriptionTests(SharedRun.Fixture fixture)
         // shipment's position, the last examined, past the last order; the group's checkpoint
         // stands there too once the orders are acknowledged.
         report.FilteredCaughtUp.ShouldBe(["order_placed", "order_paid", "order_shipped"]);
-        report.FilteredCheckpoint.ShouldNotBeNull().ShouldBe(report.AppendedPosition + 2);
+        report.FilteredCheckpoint.ShouldBe(StreamPosition.Sequence.From(report.AppendedPosition + 2));
         report.GroupDelivered.ShouldBe(["order_placed", "order_paid", "order_shipped"]);
         report.GroupCheckpoint.ShouldBe(report.FilteredCheckpoint);
     }

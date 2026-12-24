@@ -133,7 +133,7 @@ public sealed class StreamSubscriptionTests
         }
 
         // Assert
-        messages[1].ShouldBe(new SubscriptionMessage.Checkpoint(1024, At));
+        messages[1].ShouldBe(new SubscriptionMessage.Checkpoint(StreamPosition.Sequence.From(1024), At));
         messages[2].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Sequence.ShouldBe(1030);
         var sent = request().ShouldNotBeNull();
         sent.Filter.EventType.Prefix.ShouldBe(["Order"]);

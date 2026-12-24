@@ -36,9 +36,9 @@ public static class Scenario
         IReadOnlyList<string> Live,
         IReadOnlyList<string> AllLive,
         IReadOnlyList<string> FilteredCaughtUp,
-        long? FilteredCheckpoint,
+        StreamPosition? FilteredCheckpoint,
         IReadOnlyList<string> GroupDelivered,
-        long? GroupCheckpoint);
+        StreamPosition? GroupCheckpoint);
 
     /// <summary>Runs the scenario.</summary>
     /// <param name="run">The run the scenario is part of: its database, its server, and a tenant for the scenario.</param>
@@ -99,7 +99,7 @@ public static class Scenario
         await using var filteredSubscription = client.SubscribeToAllAsync(StreamPosition.Start, EventTypeFilter.Prefix("order_"), checkpointInterval: 1, cancellationToken: cancellationToken);
         var filteredMessages = filteredSubscription.Messages.GetAsyncEnumerator(cancellationToken);
         var filteredCaughtUp = new List<string>();
-        long? checkpointed = null;
+        StreamPosition? checkpointed = null;
         while (await filteredMessages.MoveNextAsync().ConfigureAwait(false) && filteredMessages.Current is not SubscriptionMessage.CaughtUp)
         {
             switch (filteredMessages.Current)
@@ -135,7 +135,7 @@ public static class Scenario
             await groupMessages.DisposeAsync().ConfigureAwait(false);
         }
 
-        var groupCheckpoint = await WaitForCheckpointAsync(client, group, checkpointed ?? -1, cancellationToken).ConfigureAwait(false);
+        var groupCheckpoint = await WaitForCheckpointAsync(client, group, checkpointed ?? StreamPosition.Sequence.Start, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"10. Created the group {group} over $all with the filter StreamFilter.Prefix(\"orders-\"), consumed and acknowledged {string.Join(", ", groupDelivered)}; its checkpoint stands at {groupCheckpoint}, the shipment's position, which the filter examined and did not keep.").ConfigureAwait(false);
 
         await streamMessages.DisposeAsync().ConfigureAwait(false);
@@ -146,7 +146,7 @@ public static class Scenario
     }
 
     /// <summary>Asks about the group until its checkpoint, written after the acknowledgements, has reached a position.</summary>
-    private static async Task<long?> WaitForCheckpointAsync(NightingaleClient client, string group, long expected, CancellationToken cancellationToken)
+    private static async Task<StreamPosition?> WaitForCheckpointAsync(NightingaleClient client, string group, StreamPosition expected, CancellationToken cancellationToken)
     {
         var deadline = TimeProvider.System.GetUtcNow() + TimeSpan.FromSeconds(10);
         while (true)

@@ -84,16 +84,16 @@ public sealed class StreamSubscription : IAsyncEnumerable<EventRecord>, IAsyncDi
 
     private SubscriptionMessage? ToMessage(ReadResponse message) => message.ContentCase switch
     {
-        ReadResponse.ContentOneofCase.Confirmed => new SubscriptionMessage.Confirmed(message.Confirmed.SubscriptionId, message.Confirmed.HasStreamLast ? ToStreamLast(message.Confirmed.StreamLast) : null),
+        ReadResponse.ContentOneofCase.Confirmed => new SubscriptionMessage.Confirmed(message.Confirmed.SubscriptionId, message.Confirmed.HasStreamLast ? ToPosition(message.Confirmed.StreamLast) : null),
         ReadResponse.ContentOneofCase.Event => new SubscriptionMessage.Recorded(message.Event.ToEventRecord()),
-        ReadResponse.ContentOneofCase.CaughtUp => new SubscriptionMessage.CaughtUp(message.CaughtUp.HasStreamLast ? ToStreamLast(message.CaughtUp.StreamLast) : null, message.CaughtUp.At.ToDateTimeOffset()),
-        ReadResponse.ContentOneofCase.FellBehind => new SubscriptionMessage.FellBehind(ToStreamLast(message.FellBehind.StreamLast), message.FellBehind.EventsBehind, message.FellBehind.At.ToDateTimeOffset()),
-        ReadResponse.ContentOneofCase.Checkpoint => new SubscriptionMessage.Checkpoint(message.Checkpoint.Position, message.Checkpoint.At.ToDateTimeOffset()),
+        ReadResponse.ContentOneofCase.CaughtUp => new SubscriptionMessage.CaughtUp(message.CaughtUp.HasStreamLast ? ToPosition(message.CaughtUp.StreamLast) : null, message.CaughtUp.At.ToDateTimeOffset()),
+        ReadResponse.ContentOneofCase.FellBehind => new SubscriptionMessage.FellBehind(ToPosition(message.FellBehind.StreamLast), message.FellBehind.EventsBehind, message.FellBehind.At.ToDateTimeOffset()),
+        ReadResponse.ContentOneofCase.Checkpoint => new SubscriptionMessage.Checkpoint(ToPosition(message.Checkpoint.Position), message.Checkpoint.At.ToDateTimeOffset()),
         _ => null,
     };
 
-    // The wire carries a number; its kind is the one the subscription reads in.
-    private StreamPosition ToStreamLast(long streamLast) => StreamPosition.From(streamLast).ToKind(_kind);
+    // The wire carries a number; its kind is the one the subscription reads in: a stream's last, a checkpoint.
+    private StreamPosition ToPosition(long number) => StreamPosition.From(number).ToKind(_kind);
 
     private async IAsyncEnumerable<SubscriptionMessage> ReadMessages([EnumeratorCancellation] CancellationToken cancellationToken)
     {

@@ -149,7 +149,20 @@ public sealed class StreamPositionTests
     {
         // Act & Assert
         Should.Throw<ArgumentException>(() => StreamPosition.Revision.From(5).CompareTo(StreamPosition.Sequence.From(5)));
-        Should.Throw<ArgumentException>(() => StreamPosition.From(5) < StreamPosition.Ordinal.From(9));
+        Should.Throw<ArgumentException>(() => StreamPosition.Revision.From(5) < StreamPosition.Ordinal.From(9));
+    }
+
+    [Fact]
+    public void CompareTo_WithAPositionOfNoStatedKind_ShouldTakeTheOthersKindAndABareNumberIsOne()
+    {
+        // Arrange
+        StreamPosition? checkpoint = StreamPosition.Sequence.From(40);
+
+        // Act & Assert
+        (StreamPosition.From(5) < StreamPosition.Ordinal.From(9)).ShouldBeTrue();
+        (checkpoint >= 40).ShouldBeTrue();
+        (checkpoint > 40).ShouldBeFalse();
+        ((StreamPosition)42).Equals(StreamPosition.From(42)).ShouldBeTrue();
     }
 
     [Theory]
