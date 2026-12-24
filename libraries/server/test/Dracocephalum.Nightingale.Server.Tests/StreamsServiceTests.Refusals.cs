@@ -73,7 +73,7 @@ public sealed partial class StreamsServiceTests
     {
         // Arrange
         A.CallTo(() => _store.ReadEventualAsync("orders-1", Direction.Forwards, 3, 5, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 4), [Record("orders-1", 3, 13, "a"), Record("orders-1", 4, 14, "b")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 4), [Record("orders-1", 3, 13, "a"), Record("orders-1", 4, 14, "b")]));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
@@ -105,7 +105,7 @@ public sealed partial class StreamsServiceTests
         // Arrange
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(orders, 20, A<CancellationToken>._)).Returns(new StreamHead(5, 17));
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 5, 17));
         A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Backwards, 17, 20, 10, A<CancellationToken>._))
             .Returns([Record("orders-1", 1, 17, "c"), Record("orders-2", 0, 9, "b")]);
         var client = new Streams.StreamsClient(_channel);
@@ -123,14 +123,14 @@ public sealed partial class StreamsServiceTests
         // Arrange: the strict store proves no page is asked for.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(orders, 20, A<CancellationToken>._)).Returns(new StreamHead(5, 17));
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 5, 17));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
         var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Position = 18, Count = 10 });
 
         // Assert
-        messages.ShouldHaveSingleItem().Head.Last.ShouldBe(17);
+        messages.ShouldHaveSingleItem().Range.Last.ShouldBe(17);
     }
 
     [Fact]
@@ -139,14 +139,14 @@ public sealed partial class StreamsServiceTests
         // Arrange
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns((StreamHead?)null);
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns((StreamRange?)null);
         var client = new Streams.StreamsClient(_channel);
 
         // Act
         var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10, Numbering = Protocols.Grpc.V1.Numbering.Ordinal });
 
         // Assert
-        var head = messages.ShouldHaveSingleItem().Head;
+        var head = messages.ShouldHaveSingleItem().Range;
         (head.First, head.Last).ShouldBe((0L, 0L));
     }
 
@@ -158,7 +158,7 @@ public sealed partial class StreamsServiceTests
         // Arrange: ordinals 0 to 2 are assigned; a read from beyond them asks the store for nothing.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns(new StreamHead(0, 2));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 1, 10, A<CancellationToken>._))
             .Returns([Numbered("orders-2", 0, 9, 1), Numbered("orders-1", 1, 17, 2)]);
         var client = new Streams.StreamsClient(_channel);

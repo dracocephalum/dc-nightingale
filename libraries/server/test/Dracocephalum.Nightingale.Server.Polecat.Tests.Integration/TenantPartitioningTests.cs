@@ -155,7 +155,7 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         mineByOrdinal.Select(record => record.Position).ShouldBe([1L, 2L]);
         theirsByOrdinal.Select(record => record.Ordinal).ShouldBe([0L]);
         theirsByOrdinal.Select(record => record.Position).ShouldBe([1L]);
-        (await acmes.OrdinalHeadAsync(Orders, TestContext.Current.CancellationToken)).ShouldBe(new StreamHead(0, 0));
+        (await acmes.GetOrdinalRangeAsync(Orders, TestContext.Current.CancellationToken)).ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 0));
     }
 
     [Fact]

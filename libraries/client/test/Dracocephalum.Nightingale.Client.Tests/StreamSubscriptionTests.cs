@@ -16,11 +16,11 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", Head = 1 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 1 } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
-            new ReadResponse { CaughtUp = new CaughtUp { Head = 1, At = Timestamp.FromDateTimeOffset(At) } },
-            new ReadResponse { FellBehind = new FellBehind { Head = 9, EventsBehind = 7, At = Timestamp.FromDateTimeOffset(At) } },
+            new ReadResponse { CaughtUp = new CaughtUp { StreamLast = 1, At = Timestamp.FromDateTimeOffset(At) } },
+            new ReadResponse { FellBehind = new FellBehind { StreamLast = 9, EventsBehind = 7, At = Timestamp.FromDateTimeOffset(At) } },
         ]);
         await using var sut = new NightingaleClient(invoker);
 
@@ -33,13 +33,13 @@ public sealed class StreamSubscriptionTests
         }
 
         // Assert
-        (await subscription.Confirmed).ShouldBe(new SubscriptionMessage.Confirmed("s-1", 1));
+        (await subscription.Confirmed).ShouldBe(new SubscriptionMessage.Confirmed("s-1", StreamPosition.Revision.From(1)));
         messages.Count.ShouldBe(5);
         messages[0].ShouldBeOfType<SubscriptionMessage.Confirmed>().SubscriptionId.ShouldBe("s-1");
         messages[1].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Revision.ShouldBe(0);
         messages[2].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Revision.ShouldBe(1);
-        messages[3].ShouldBe(new SubscriptionMessage.CaughtUp(1, At));
-        messages[4].ShouldBe(new SubscriptionMessage.FellBehind(9, 7, At));
+        messages[3].ShouldBe(new SubscriptionMessage.CaughtUp(StreamPosition.Revision.From(1), At));
+        messages[4].ShouldBe(new SubscriptionMessage.FellBehind(StreamPosition.Revision.From(9), 7, At));
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class StreamSubscriptionTests
         numbered.Ordinal = 4;
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", Head = 4 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 4 } },
             new ReadResponse { Event = numbered },
         ]);
         await using var sut = new NightingaleClient(invoker);
@@ -74,9 +74,9 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", Head = 0 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0 } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
-            new ReadResponse { CaughtUp = new CaughtUp { Head = 0, At = Timestamp.FromDateTimeOffset(At) } },
+            new ReadResponse { CaughtUp = new CaughtUp { StreamLast = 0, At = Timestamp.FromDateTimeOffset(At) } },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
         ]);
         await using var sut = new NightingaleClient(invoker);
@@ -97,7 +97,7 @@ public sealed class StreamSubscriptionTests
     public async Task SubscribeToAllAsync_ShouldAskForAllFromTheEndAsASubscription()
     {
         // Arrange
-        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-2", Head = 40 } }]);
+        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-2", StreamLast = 40 } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -105,7 +105,7 @@ public sealed class StreamSubscriptionTests
         var confirmed = await subscription.Confirmed;
 
         // Assert
-        confirmed.Head.ShouldBe(40);
+        confirmed.StreamLast.ShouldBe(StreamPosition.Sequence.From(40));
         var sent = request().ShouldNotBeNull();
         sent.Stream.ShouldBe("$all");
         sent.ModeCase.ShouldBe(ReadRequest.ModeOneofCase.Subscription);
@@ -118,7 +118,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-3", Head = 40 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-3", StreamLast = 40 } },
             new ReadResponse { Checkpoint = new Checkpoint { Position = 1024, At = Timestamp.FromDateTimeOffset(At) } },
             new ReadResponse { Event = Recorded("orders-1", 0, 1030) },
         ]);
@@ -144,12 +144,12 @@ public sealed class StreamSubscriptionTests
     public async Task ReadAllAsync_WithAFilter_ShouldSendIt()
     {
         // Arrange
-        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Head = new StreamBounds { First = 0, Last = 0 } }]);
+        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
         await using var read = sut.ReadAllAsync(Direction.Backwards, StreamPosition.End, 5, StreamFilter.RegularExpression("^orders-"), TestContext.Current.CancellationToken);
-        await read.Head;
+        await read.StreamRange;
 
         // Assert
         var sent = request().ShouldNotBeNull();
@@ -199,7 +199,7 @@ public sealed class StreamSubscriptionTests
         // Arrange: a message with no content this build knows, as a newer server might send.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", Head = 0 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0 } },
             new ReadResponse(),
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
         ]);
@@ -218,7 +218,7 @@ public sealed class StreamSubscriptionTests
     public async Task DisposeAsync_WhenCalledAgain_ShouldDoNothing()
     {
         // Arrange
-        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", Head = 0 } }]);
+        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0 } }]);
         await using var sut = new NightingaleClient(invoker);
         var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await subscription.DisposeAsync();
@@ -233,7 +233,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Head = new StreamBounds { First = 0, Last = 11 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 11 } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-2", 0, 11) },
         ]);
@@ -248,7 +248,7 @@ public sealed class StreamSubscriptionTests
         }
 
         // Assert
-        (await read.Head).ShouldBe(new StreamHead(0, 11));
+        (await read.StreamRange).ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 0, 11));
         positions.ShouldBe([10, 11]);
         request().ShouldNotBeNull().Stream.ShouldBe("$all");
     }
@@ -260,7 +260,7 @@ public sealed class StreamSubscriptionTests
         // go; the consumer looked at the confirmation and stopped reading.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", Head = 1 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 1 } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
         ]);
@@ -278,14 +278,14 @@ public sealed class StreamSubscriptionTests
         // Arrange: the consumer read the head and stopped, with events still coming.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Head = new StreamBounds { First = 0, Last = 2 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 2 } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
             new ReadResponse { Event = Recorded("orders-1", 2, 12) },
         ]);
         await using var sut = new NightingaleClient(invoker);
         var read = sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
-        await read.Head;
+        await read.StreamRange;
 
         // Act & Assert
         await read.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);

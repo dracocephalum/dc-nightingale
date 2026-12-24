@@ -8,7 +8,7 @@ that narrates each step and as a test that asserts the same run.
 Creates a tenant of its own in the run's database and drives the run's
 server, hosted in the program's own process on a loopback port, through the
 client working in that tenant: append three events to a new stream, read them
-forwards with the head and the metadata, read the last two backwards, have a
+forwards with the stream's range and the metadata, read the last two backwards, have a
 stale append refused with the stream's actual revision, retry the first
 append with the same ids and see it succeed without writing again, and read a
 stream that never existed.

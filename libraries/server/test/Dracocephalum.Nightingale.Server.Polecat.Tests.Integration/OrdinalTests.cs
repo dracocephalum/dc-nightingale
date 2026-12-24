@@ -67,8 +67,8 @@ public sealed class OrdinalTests : IAsyncLifetime
         var byCategory = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         var byType = await sut.ReadByOrdinalAsync(Placed, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         var backwards = await sut.ReadByOrdinalAsync(Orders, Direction.Backwards, 2, 2, TestContext.Current.CancellationToken);
-        var bounds = await sut.OrdinalHeadAsync(Orders, TestContext.Current.CancellationToken);
-        var none = await sut.OrdinalHeadAsync(new VirtualStreamName(VirtualStreamKind.Category, "nothing"), TestContext.Current.CancellationToken);
+        var bounds = await sut.GetOrdinalRangeAsync(Orders, TestContext.Current.CancellationToken);
+        var none = await sut.GetOrdinalRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, "nothing"), TestContext.Current.CancellationToken);
 
         // Assert: dense from zero per key, in position order, positions still the global ones.
         sut.OrdinalsEnabled.ShouldBeTrue();
@@ -78,7 +78,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         byType.Select(record => record.Ordinal).ShouldBe([0L, 1L]);
         byType.Select(record => record.Stream).ShouldBe(["orders-1", "orders-2"]);
         backwards.Select(record => record.Ordinal).ShouldBe([2L, 1L]);
-        bounds.ShouldBe(new StreamHead(0, 2));
+        bounds.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         none.ShouldBeNull();
     }
 
@@ -100,7 +100,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         var afterFourth = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         await sut.DeleteAsync("orders-1", StreamState.Any, TestContext.Current.CancellationToken);
         var afterTombstone = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
-        var bounds = await sut.OrdinalHeadAsync(Orders, TestContext.Current.CancellationToken);
+        var bounds = await sut.GetOrdinalRangeAsync(Orders, TestContext.Current.CancellationToken);
 
         // Assert: the deleted event's ordinal is skipped, not reassigned; the bounds still count
         // both holes, the archived one and the tombstoned one, because a link outlives its event,
@@ -108,7 +108,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         withHole.Select(record => record.Ordinal).ShouldBe([0L, 2L]);
         afterFourth.Select(record => record.Ordinal).ShouldBe([0L, 2L, 3L]);
         afterTombstone.Select(record => record.Ordinal).ShouldBe([2L, 3L]);
-        bounds.ShouldBe(new StreamHead(0, 3));
+        bounds.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 3));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed class OrdinalTests : IAsyncLifetime
 
         // Act
         var byWorkflow = await sut.ReadByOrdinalAsync(workflow, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
-        var workflowBounds = await sut.OrdinalHeadAsync(workflow, TestContext.Current.CancellationToken);
+        var workflowBounds = await sut.GetOrdinalRangeAsync(workflow, TestContext.Current.CancellationToken);
         var listed = await sut.ReadByOrdinalAsync(streams, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         var ofOrders = await sut.ReadByOrdinalAsync(orderStreams, Direction.Backwards, 1, 10, TestContext.Current.CancellationToken);
         var after = await IndexUseAsync(LinkReadIndex);
@@ -141,7 +141,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         // streams, each also in its category's listing, and a type link and a category link for
         // each of the five events: nineteen links. Every read sought the links' key and none scanned it or the events.
         byWorkflow.Select(record => (record.Stream, record.Ordinal)).ShouldBe([("orders-1", 0L), ("orders-1", 1L), ("shipments-1", 2L)]);
-        workflowBounds.ShouldBe(new StreamHead(0, 2));
+        workflowBounds.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         listed.Select(record => (record.Stream, record.Revision, record.Ordinal)).ShouldBe([("orders-1", 0L, 0L), ("shipments-1", 0L, 1L), ("orders-2", 0L, 2L)]);
         ofOrders.Select(record => (record.Stream, record.Ordinal)).ShouldBe([("orders-2", 1L), ("orders-1", 0L)]);
         links.ShouldBe(19);
@@ -166,12 +166,12 @@ public sealed class OrdinalTests : IAsyncLifetime
         var again = await sut.AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
         await NumberedAsync(again.Position);
         var listed = await sut.ReadByOrdinalAsync(orderStreams, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
-        var bounds = await sut.OrdinalHeadAsync(orderStreams, TestContext.Current.CancellationToken);
+        var bounds = await sut.GetOrdinalRangeAsync(orderStreams, TestContext.Current.CancellationToken);
 
         // Assert: the deleted stream's link points at nothing and is skipped, never reused; the
         // name begun again is a new stream, listed at the next ordinal.
         listed.Select(record => (record.Stream, record.Ordinal)).ShouldBe([("orders-1", 0L), ("orders-3", 2L), ("orders-2", 3L)]);
-        bounds.ShouldBe(new StreamHead(0, 3));
+        bounds.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 3));
     }
 
     [Fact]

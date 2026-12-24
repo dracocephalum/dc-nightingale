@@ -24,7 +24,7 @@ public sealed class AppendAndReadTests(SharedRun.Fixture fixture)
 
         // Assert
         report.AppendedRevision.ShouldBe(2);
-        report.Head.ShouldBe(new StreamHead(0, 2));
+        report.StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 2));
         report.ReadForwards.ShouldBe(["order_placed", "order_paid", "order_shipped"]);
         report.ReadBackwards.ShouldBe(["order_shipped", "order_paid"]);
         report.CorrelationId.ShouldBe("checkout-1");

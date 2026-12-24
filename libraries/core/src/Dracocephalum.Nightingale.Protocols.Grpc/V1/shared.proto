@@ -8,21 +8,21 @@
 //             event in $all and the "revision" of the virtual streams ($all,
 //             $ce-<category>, $et-<type>): monotonic within the stream, sparse
 //             because other streams' events occupy the numbers in between.
-//   Every read and subscription reports the head of the stream it reads, and
-//   a virtual stream's head is its own last event, never the global head.
+//   Every read and subscription reports where the stream it reads ends, and
+//   a virtual stream ends at its own last event, never at the sequence head.
 //   ordinal   an event's place within its virtual stream, 0-based and dense:
 //             two ordinals subtracted are a count. Only under ordinal
 //             numbering (see Numbering), for every virtual stream but
 //             $de, and only on a store initialized with the feature. Ordinals are assigned
 //             after commit by one sequencer per cluster, so they lag the
-//             global head by its cadence; a removed event leaves a hole the
+//             sequence head by its cadence; a removed event leaves a hole the
 //             reader skips.
 //
 // Numbering
 //   A read or subscription of a virtual stream chooses how it is numbered.
 //   Under GLOBAL, the default, every number in the conversation is a global
 //   position and the recorded events carry no ordinal. Under ORDINAL, every
-//   number in the conversation is an ordinal: the start, the bounds, the head
+//   number in the conversation is an ordinal: the start, the range, the last
 //   in the confirmation and the progress notes, and each recorded event
 //   carries its ordinal beside the position it always carries. A consumer
 //   stores the numbering with its checkpoint and never resumes under the

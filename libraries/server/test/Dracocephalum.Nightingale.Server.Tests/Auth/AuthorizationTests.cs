@@ -138,7 +138,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
     public async Task TenantHeader_ForABoundCredential_ShouldBeOptionalAndRefusedWhenItNamesAnother()
     {
         // Arrange
-        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(new StreamHead(0, -1), []));
+        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), []));
         var client = new Streams.StreamsClient(_channel);
         var request = new ReadRequest { Stream = "orders-1", Start = new(), Count = 1 };
 
@@ -158,7 +158,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
     public async Task TenantHeader_ForAGlobalCredential_ShouldBeRequiredResolvedAndWildcardOnReadsOnly()
     {
         // Arrange
-        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(new StreamHead(0, -1), []));
+        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), []));
         var streams = new Streams.StreamsClient(_channel);
         var groups = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         var read = new ReadRequest { Stream = "orders-1", Start = new(), Count = 1 };

@@ -95,7 +95,7 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
 
         // Assert
         var page = slice.ShouldNotBeNull();
-        page.Head.ShouldBe(new StreamHead(0, 1));
+        page.StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 1));
         page.Events.Count.ShouldBe(2);
         page.Events[0].ShouldSatisfyAllConditions(
             record => record.Id.ShouldBe(placed.Id),
@@ -150,7 +150,7 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
 
         // Assert
         var page = slice.ShouldNotBeNull();
-        page.Head.Last.ShouldBe(2);
+        page.StreamRange.Last.Value.ShouldBe(2);
         page.Events.Select(record => record.Revision).ShouldBe([2, 1]);
     }
 

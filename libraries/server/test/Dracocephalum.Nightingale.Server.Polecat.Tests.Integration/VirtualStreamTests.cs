@@ -28,11 +28,11 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
         var head = await ReachAsync(elsewhere.Position);
 
         // Act
-        var bounds = await sut.VirtualHeadAsync(new VirtualStreamName(VirtualStreamKind.Category, orders), head, TestContext.Current.CancellationToken);
+        var bounds = await sut.GetVirtualStreamRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, orders), head, TestContext.Current.CancellationToken);
 
         // Assert
-        bounds.ShouldBe(new StreamHead(first.Position, last.Position));
-        bounds!.Last.ShouldBeLessThan(head);
+        bounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, first.Position, last.Position));
+        bounds!.Last.Value.ShouldBeLessThan(head);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
         // Act & Assert
         sut.OrdinalsEnabled.ShouldBeFalse();
         (await Should.ThrowAsync<OrdinalsNotEnabledException>(() => sut.ReadByOrdinalAsync(orders, Direction.Forwards, 0, 1, TestContext.Current.CancellationToken))).Stream.ShouldBe("$ce-vso-none");
-        await Should.ThrowAsync<OrdinalsNotEnabledException>(() => sut.OrdinalHeadAsync(orders, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<OrdinalsNotEnabledException>(() => sut.GetOrdinalRangeAsync(orders, TestContext.Current.CancellationToken));
     }
 
     private static (string Orders, string Shipments, string Placed) Names()

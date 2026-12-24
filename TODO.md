@@ -83,9 +83,8 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
   and its protocol first, since their renames reach everything.
   - `Server.Polecat`'s direct project reference to `core` goes: it comes
     through `Server`.
-  - `StreamHead` becomes `StreamRange`, over positions that carry their
-    kind, so that "head" means only the sequence head: the design is
-    `PLANNED.md`, *A position that carries its kind*, and comes first.
+  - Positions that carry their kind, `PLANNED.md`, *A position that carries
+    its kind*, come first: what is built and what is left is said there.
   - `EventSource` becomes `EventFeed`: it is an endless feed of `FeedItem`s,
     and the name clashes with `System.Diagnostics.Tracing.EventSource`.
   - Public Core's `Group…` types take the reference client's

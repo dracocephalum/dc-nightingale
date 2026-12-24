@@ -209,7 +209,7 @@ public sealed class NightingaleClient : IAsyncDisposable
             Numbering = numbering.ToWire(),
         };
         request.SetFrom(from);
-        return new ReadStreamResult(stream, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new ReadStreamResult(stream, GetPositionKind(stream, numbering), _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>Makes a unary call, with the server's failure as the exception the client documents.</summary>
@@ -225,11 +225,16 @@ public sealed class NightingaleClient : IAsyncDisposable
         }
     }
 
+    // The kind of position a read or subscription is in: ordinals where they were asked for, and
+    // otherwise the kind the stream has.
+    private static StreamPositionKind GetPositionKind(string stream, Numbering numbering) =>
+        numbering == Numbering.Ordinal ? StreamPositionKind.Ordinal : StreamNames.GetPositionKind(stream);
+
     private StreamSubscription Subscribe(string stream, StreamPosition from, Numbering numbering, Filter? filter, CancellationToken cancellationToken)
     {
         var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), Numbering = numbering.ToWire(), Filter = filter };
         request.SetFrom(from);
-        return new StreamSubscription(stream, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new StreamSubscription(stream, GetPositionKind(stream, numbering), _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -255,7 +260,7 @@ public sealed class NightingaleClient : IAsyncDisposable
             Filter = filter?.ToWire(),
         };
         request.SetFrom(from);
-        return new ReadStreamResult(StreamNames.All, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new ReadStreamResult(StreamNames.All, StreamPositionKind.Sequence, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>

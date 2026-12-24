@@ -280,8 +280,8 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
     }
 
     /// <inheritdoc/>
-    public Task<StreamHead?> VirtualHeadAsync(VirtualStreamName stream, long head, CancellationToken cancellationToken) =>
-        _virtual.HeadAsync(stream, head, cancellationToken);
+    public Task<StreamRange?> GetVirtualStreamRangeAsync(VirtualStreamName stream, long sequenceHead, CancellationToken cancellationToken) =>
+        _virtual.GetRangeAsync(stream, sequenceHead, cancellationToken);
 
     /// <inheritdoc/>
     public Task<IReadOnlyList<EventRecord>> ReadVirtualAsync(VirtualStreamName stream, Direction direction, long from, long head, int count, CancellationToken cancellationToken)
@@ -304,11 +304,11 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         _virtual.CountAsync(stream, after, head, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<StreamHead?> OrdinalHeadAsync(VirtualStreamName stream, CancellationToken cancellationToken)
+    public Task<StreamRange?> GetOrdinalRangeAsync(VirtualStreamName stream, CancellationToken cancellationToken)
     {
         RequireOrdinals(stream.Name);
         RequireTenant(stream.Name);
-        return _virtual.OrdinalHeadAsync(stream, cancellationToken);
+        return _virtual.GetOrdinalRangeAsync(stream, cancellationToken);
     }
 
     /// <inheritdoc/>

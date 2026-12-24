@@ -61,13 +61,13 @@ public sealed class VirtualStreamReaderTests
     public async Task HeadAsync_ShouldBeTheFirstAndLastLiveEventOfTheTenantAtOrBelowTheHead()
     {
         // Act
-        var all = await _sut.HeadAsync(Orders, 100, TestContext.Current.CancellationToken);
-        var bounded = await _sut.HeadAsync(Orders, 5, TestContext.Current.CancellationToken);
-        var none = await _sut.HeadAsync(new VirtualStreamName(VirtualStreamKind.Category, "invoices"), 100, TestContext.Current.CancellationToken);
+        var all = await _sut.GetRangeAsync(Orders, 100, TestContext.Current.CancellationToken);
+        var bounded = await _sut.GetRangeAsync(Orders, 5, TestContext.Current.CancellationToken);
+        var none = await _sut.GetRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, "invoices"), 100, TestContext.Current.CancellationToken);
 
         // Assert: the deleted stream's event at 4 and the other tenant's at 5 are not this stream's.
-        all.ShouldBe(new StreamHead(1, 8));
-        bounded.ShouldBe(new StreamHead(1, 3));
+        all.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 1, 8));
+        bounded.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 1, 3));
         none.ShouldBeNull();
     }
 
@@ -95,12 +95,12 @@ public sealed class VirtualStreamReaderTests
         // Act
         var own = await _sut.ReadAllAsync(Direction.Forwards, 1, 100, 10, TestContext.Current.CancellationToken);
         var all = await every.ReadAllAsync(Direction.Forwards, 1, 100, 10, TestContext.Current.CancellationToken);
-        var head = await every.HeadAsync(Orders, 100, TestContext.Current.CancellationToken);
+        var head = await every.GetRangeAsync(Orders, 100, TestContext.Current.CancellationToken);
 
         // Assert: the archived event at 4 is in neither; the other tenant's at 5 is in the wildcard's.
         own.Select(record => record.Position).ShouldBe([1, 2, 3, 6, 7, 8]);
         all.Select(record => record.Position).ShouldBe([1, 2, 3, 5, 6, 7, 8]);
-        head.ShouldBe(new StreamHead(1, 8));
+        head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 1, 8));
     }
 
     [Fact]
@@ -222,13 +222,13 @@ public sealed class VirtualStreamReaderTests
     public async Task OrdinalHeadAsync_ShouldCountAHoleAsANumberInTheSequence()
     {
         // Act
-        var category = await _sut.OrdinalHeadAsync(Orders, TestContext.Current.CancellationToken);
-        var type = await _sut.OrdinalHeadAsync(Placed, TestContext.Current.CancellationToken);
-        var none = await _sut.OrdinalHeadAsync(new VirtualStreamName(VirtualStreamKind.Category, "shipments"), TestContext.Current.CancellationToken);
+        var category = await _sut.GetOrdinalRangeAsync(Orders, TestContext.Current.CancellationToken);
+        var type = await _sut.GetOrdinalRangeAsync(Placed, TestContext.Current.CancellationToken);
+        var none = await _sut.GetOrdinalRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, "shipments"), TestContext.Current.CancellationToken);
 
         // Assert: the deleted event keeps its ordinal, 2 in the category; the unnumbered event at 8 has none.
-        category.ShouldBe(new StreamHead(0, 4));
-        type.ShouldBe(new StreamHead(0, 2));
+        category.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 4));
+        type.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         none.ShouldBeNull();
     }
 
@@ -328,14 +328,14 @@ public sealed class VirtualStreamReaderTests
 
         // Act
         var page = await _sut.ReadAsync(data, Direction.Backwards, 100, 100, 3, TestContext.Current.CancellationToken);
-        var head = await _sut.HeadAsync(data, 9, TestContext.Current.CancellationToken);
+        var head = await _sut.GetRangeAsync(data, 9, TestContext.Current.CancellationToken);
         var count = await _sut.CountAsync(data, 7, 100, TestContext.Current.CancellationToken);
         var all = await _sut.ReadAllAsync(Direction.Backwards, 100, 100, 3, TestContext.Current.CancellationToken);
         var metadataEvents = await _sut.ReadAsync(metadata, Direction.Forwards, 1, 100, 10, TestContext.Current.CancellationToken);
 
         // Assert: $all holds the metadata event, the data events do not, $mde holds only it.
         page.Select(record => record.Position).ShouldBe([10, 8, 7]);
-        head.ShouldBe(new StreamHead(1, 8));
+        head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 1, 8));
         count.ShouldBe(2);
         all.Select(record => record.Position).ShouldBe([10, 9, 8]);
         metadataEvents.ShouldHaveSingleItem().Stream.ShouldBe("$$orders-1");
@@ -367,15 +367,15 @@ public sealed class VirtualStreamReaderTests
         // Act
         var forwards = await _sut.ReadByOrdinalAsync(workflow, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         var backwards = await _sut.ReadByOrdinalAsync(workflow, Direction.Backwards, 2, 1, TestContext.Current.CancellationToken);
-        var head = await _sut.OrdinalHeadAsync(workflow, TestContext.Current.CancellationToken);
+        var head = await _sut.GetOrdinalRangeAsync(workflow, TestContext.Current.CancellationToken);
         var listed = await _sut.ReadByOrdinalAsync(streams, Direction.Forwards, 1, 2, TestContext.Current.CancellationToken);
-        var none = await _sut.OrdinalHeadAsync(new VirtualStreamName(VirtualStreamKind.CategoryStreams, "orders"), TestContext.Current.CancellationToken);
+        var none = await _sut.GetOrdinalRangeAsync(new VirtualStreamName(VirtualStreamKind.CategoryStreams, "orders"), TestContext.Current.CancellationToken);
 
         // Assert: ordinal 1 is a hole the page goes past, and the head counts it; the other
         // tenant's link is not this tenant's; each record carries the link's ordinal.
         forwards.Select(record => (record.Position, record.Ordinal)).ShouldBe([(1, 0), (6, 2)]);
         backwards.Select(record => record.Ordinal).ShouldBe([2]);
-        head.ShouldBe(new StreamHead(0, 2));
+        head.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         listed.Select(record => (record.Stream, record.Ordinal)).ShouldBe([("shipments-1", 1), ("orders-4", 3)]);
         none.ShouldBeNull();
     }
@@ -388,7 +388,7 @@ public sealed class VirtualStreamReaderTests
 
         // Act & Assert
         await Should.ThrowAsync<ArgumentException>(() => _sut.ReadByOrdinalAsync(data, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken));
-        await Should.ThrowAsync<ArgumentException>(() => _sut.OrdinalHeadAsync(data, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<ArgumentException>(() => _sut.GetOrdinalRangeAsync(data, TestContext.Current.CancellationToken));
     }
 
     /// <summary>

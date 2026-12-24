@@ -22,10 +22,10 @@ public sealed class CatchUpSubscriptionTests(SharedRun.Fixture fixture)
         var report = await Scenario.RunAsync(run, TextWriter.Null, TestContext.Current.CancellationToken);
 
         // Assert
-        report.ConfirmedHead.ShouldBe(1);
+        report.ConfirmedStreamLast.ShouldBe(StreamPosition.Revision.From(1));
         report.CaughtUp.ShouldBe(["order_placed", "order_paid"]);
-        report.CaughtUpHead.ShouldBe(1);
-        report.AllConfirmedHead.ShouldBe(report.AppendedPosition);
+        report.CaughtUpStreamLast.ShouldBe(StreamPosition.Revision.From(1));
+        report.AllConfirmedStreamLast.ShouldBe(StreamPosition.Sequence.From(report.AppendedPosition));
         report.Live.ShouldBe(["order_shipped"]);
         report.AllLive.ShouldBe([report.Stream + ":order_shipped", "shipments-" + report.Stream["orders-".Length..] + ":shipment_dispatched"]);
 

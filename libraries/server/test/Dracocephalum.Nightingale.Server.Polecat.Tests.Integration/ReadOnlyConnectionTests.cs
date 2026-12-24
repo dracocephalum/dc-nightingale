@@ -119,7 +119,7 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
 
             // Assert
             slice.ShouldNotBeNull().Events.Select(record => record.Revision).ShouldBe([0, 1]);
-            slice.Head.Last.ShouldBe(1);
+            slice.StreamRange.Last.Value.ShouldBe(1);
             missing.ShouldBeNull();
         }
         finally
@@ -142,14 +142,14 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
         // Act: a page, the bounds and a count, each by tenant, category and position.
         var page = await _reader.ReadAsync(stream, Direction.Forwards, 0, appended.Position, 10, TestContext.Current.CancellationToken);
         var afterPage = await IndexUseAsync(Index);
-        var head = await _reader.HeadAsync(stream, appended.Position, TestContext.Current.CancellationToken);
+        var head = await _reader.GetRangeAsync(stream, appended.Position, TestContext.Current.CancellationToken);
         var afterHead = await IndexUseAsync(Index);
         var count = await _reader.CountAsync(stream, 0, appended.Position, TestContext.Current.CancellationToken);
         var after = await IndexUseAsync(Index);
 
         // Assert
         page.Count.ShouldBe(2);
-        head.ShouldBe(new StreamHead(appended.Position - 1, appended.Position));
+        head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, appended.Position - 1, appended.Position));
         count.ShouldBe(2);
 
         // The bounds and the count are answered from the index alone, so they seek it at any size.

@@ -77,7 +77,8 @@ How the tenancy modes fill the levels:
 | **Virtual stream** | A stream with no events of its own, a predicate over `$all` within one tenant: `$ce-`, `$et-`, `$bc-`, `$streams`, `$category-`, `$de`, `$mde`. | |
 | **Category** | A stream name up to its first hyphen after at least one character, otherwise the whole name; never empty. | |
 | **Link** | A row of `OrdinalLink`: an event's ordinal in one virtual stream. Every ordinal is one; an event's type link is the witness that it is numbered. | |
-| **Last revision**, **last event** | Where a stream ends: a stream at its last revision, a virtual stream at its last event, or its last ordinal under ordinal numbering. | never a stream's "head" |
+| **Last revision**, **last event** | Where a stream ends: a stream at its last revision, a virtual stream at its last event, or its last ordinal under ordinal numbering. A subscription reports it as `StreamLast`. | never a stream's "head" |
+| **Stream range** | What a stream holds as it is read, `StreamRange`: the position reading it begins at, `First`, and the one it ends at, `Last`, of one kind. Neither is promised to be an event: a stream whose metadata hides every event begins beyond its end, and `$all` begins at 0 and ends at the sequence head. | not a range a read asks for; never a stream's "head" or "bounds" |
 
 ## Sequencing
 

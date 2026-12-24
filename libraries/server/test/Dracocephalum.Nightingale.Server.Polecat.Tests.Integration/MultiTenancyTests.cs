@@ -35,7 +35,7 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
         other.ShouldBeNull();
         defaults.ShouldBeNull();
         otherAppend.Revision.ShouldBe(1);
-        (await stores.GetStreams(acme).ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken)).ShouldNotBeNull().Head.Last.ShouldBe(0);
+        (await stores.GetStreams(acme).ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken)).ShouldNotBeNull().StreamRange.Last.Value.ShouldBe(0);
     }
 
     [Fact]
@@ -53,9 +53,9 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
         // Act
         var acmeAll = await stores.GetStreams(acme).ReadAllAsync(Direction.Forwards, a.Position, head, 100, TestContext.Current.CancellationToken);
         var everyAll = await stores.GetStreams(TenantScope.AllTenants).ReadAllAsync(Direction.Forwards, a.Position, head, 100, TestContext.Current.CancellationToken);
-        var acmeBounds = await stores.GetStreams(acme).VirtualHeadAsync(virtualStream, head, TestContext.Current.CancellationToken);
-        var globexBounds = await stores.GetStreams(globex).VirtualHeadAsync(virtualStream, head, TestContext.Current.CancellationToken);
-        var everyBounds = await stores.GetStreams(TenantScope.AllTenants).VirtualHeadAsync(virtualStream, head, TestContext.Current.CancellationToken);
+        var acmeBounds = await stores.GetStreams(acme).GetVirtualStreamRangeAsync(virtualStream, head, TestContext.Current.CancellationToken);
+        var globexBounds = await stores.GetStreams(globex).GetVirtualStreamRangeAsync(virtualStream, head, TestContext.Current.CancellationToken);
+        var everyBounds = await stores.GetStreams(TenantScope.AllTenants).GetVirtualStreamRangeAsync(virtualStream, head, TestContext.Current.CancellationToken);
         var everyStream = await Should.ThrowAsync<ArgumentException>(async () => await stores.GetStreams(TenantScope.AllTenants).ReadAsync(category + "-1", Direction.Forwards, null, 1, TestContext.Current.CancellationToken));
 
         // Assert
@@ -63,9 +63,9 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
         acmeAll.Select(record => record.Position).ShouldContain(a.Position);
         everyAll.Select(record => record.Position).ShouldContain(a.Position);
         everyAll.Select(record => record.Position).ShouldContain(b.Position);
-        acmeBounds.ShouldBe(new StreamHead(a.Position, a.Position));
-        globexBounds.ShouldBe(new StreamHead(b.Position, b.Position));
-        everyBounds.ShouldBe(new StreamHead(a.Position, b.Position));
+        acmeBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, a.Position, a.Position));
+        globexBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, b.Position, b.Position));
+        everyBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, a.Position, b.Position));
         everyStream.Message.ShouldContain("wildcard");
     }
 

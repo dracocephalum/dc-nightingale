@@ -25,11 +25,11 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
     internal static readonly Expression<Func<EventRow, Raw>> Plain =
         e => new Raw(e.SeqId, e.Id, e.StreamId, e.Version, e.Data, e.Type, e.Timestamp, e.CorrelationId, e.CausationId, e.Headers, null, e.Bdata);
 
-    /// <summary>The bounds of a virtual stream at or below a head.</summary>
+    /// <summary>The range of a virtual stream at or below a sequence head.</summary>
     /// <param name="stream">The virtual stream.</param>
     /// <param name="head">The highest position to consider.</param>
     /// <returns>The first and last positions, or <see langword="null"/> when there are none.</returns>
-    public async Task<StreamHead?> HeadAsync(VirtualStreamName stream, long head, CancellationToken cancellationToken)
+    public async Task<StreamRange?> GetRangeAsync(VirtualStreamName stream, long head, CancellationToken cancellationToken)
     {
         // Two aggregates, each one row off its end of the index; asked for together under one
         // grouping they would read every row between.
@@ -42,10 +42,10 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
         }
 
         var last = await live.MaxAsync(e => (long?)e.SeqId, cancellationToken).ConfigureAwait(false);
-        return new StreamHead(first.Value, last ?? first.Value);
+        return StreamRange.From(StreamPositionKind.Sequence, first.Value, last ?? first.Value);
     }
 
-    /// <summary>One page of a virtual stream; see the port for the bounds.</summary>
+    /// <summary>One page of a virtual stream; see the port for the range.</summary>
     /// <param name="stream">The virtual stream.</param>
     /// <param name="direction">The direction to read in.</param>
     /// <param name="from">Where to begin, inclusive, in the reading direction.</param>
@@ -58,7 +58,7 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
         return await PageAsync(QueryLive(context, stream).FilterByPosition(direction, from, head), count, Plain, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>One page of <c>$all</c> by position, with the same bounds as <see cref="ReadAsync"/>: every live event of the tenant, or of all tenants.</summary>
+    /// <summary>One page of <c>$all</c> by position, with the same range as <see cref="ReadAsync"/>: every live event of the tenant, or of all tenants.</summary>
     /// <param name="direction">The direction to read in.</param>
     /// <param name="from">Where to begin, inclusive, in the reading direction.</param>
     /// <param name="head">The highest position a forwards page may hold.</param>
@@ -71,7 +71,7 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
     }
 
     /// <summary>
-    /// One scan of a stretch of <c>$all</c> under a filter; see the port for the bounds. A prefix
+    /// One scan of a stretch of <c>$all</c> under a filter; see the port for the range. A prefix
     /// filter is the database's predicate, through the indexes where a prefix is a whole category or
     /// type; a regular expression is matched in process over the names of the stretch, read first
     /// without their bodies, and then the bodies of what it kept are read.
@@ -187,13 +187,13 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
     }
 
     /// <summary>
-    /// The bounds of a virtual stream under ordinal numbering: the lowest and highest ordinal
+    /// The range of a virtual stream under ordinal numbering: the lowest and highest ordinal
     /// assigned, holes included, because a link outlives its event, archived or deleted: a seek
     /// from each end of the stream's links.
     /// </summary>
     /// <param name="stream">The virtual stream.</param>
-    /// <returns>The bounds, or <see langword="null"/> when nothing is numbered.</returns>
-    public async Task<StreamHead?> OrdinalHeadAsync(VirtualStreamName stream, CancellationToken cancellationToken)
+    /// <returns>The range, or <see langword="null"/> when nothing is numbered.</returns>
+    public async Task<StreamRange?> GetOrdinalRangeAsync(VirtualStreamName stream, CancellationToken cancellationToken)
     {
         RequireOrdinals(stream);
         await using var context = OpenContext();
@@ -205,7 +205,7 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
         }
 
         var last = await ordinals.MaxAsync(cancellationToken).ConfigureAwait(false);
-        return new StreamHead(first.Value, last ?? first.Value);
+        return StreamRange.From(StreamPositionKind.Ordinal, first.Value, last ?? first.Value);
     }
 
     /// <summary>

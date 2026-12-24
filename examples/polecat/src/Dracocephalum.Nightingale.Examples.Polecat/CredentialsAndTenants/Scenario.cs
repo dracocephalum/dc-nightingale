@@ -97,7 +97,7 @@ public static class Scenario
         await using (var asReader = server.ConnectAs("reader", "reader-password-13"))
         {
             await using var result = asReader.Client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
-            await result.Head.ConfigureAwait(false);
+            await result.StreamRange.ConfigureAwait(false);
             readerReadAfterChange = true;
         }
 
@@ -111,7 +111,7 @@ public static class Scenario
             try
             {
                 await using var result = asAcme.Client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
-                await result.Head.ConfigureAwait(false);
+                await result.StreamRange.ConfigureAwait(false);
                 boundRefusal = "nothing";
             }
             catch (TenantNotFoundException)
@@ -147,7 +147,7 @@ public static class Scenario
             try
             {
                 await using var result = asAcme.Client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
-                await result.Head.ConfigureAwait(false);
+                await result.StreamRange.ConfigureAwait(false);
                 disabledRefusal = "nothing";
             }
             catch (TenantDisabledException)

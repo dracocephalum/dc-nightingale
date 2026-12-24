@@ -120,6 +120,19 @@ public static class StreamNames
     }
 
     /// <summary>
+    /// The kind of position a stream is read in where the caller states none: revisions for a
+    /// plain stream, sequence positions for <c>$all</c> and for a virtual stream, which is read
+    /// in ordinals only where they are asked for.
+    /// </summary>
+    /// <param name="stream">The stream name.</param>
+    /// <returns><see cref="StreamPositionKind.Revision"/> or <see cref="StreamPositionKind.Sequence"/>.</returns>
+    public static StreamPositionKind GetPositionKind(string stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        return stream == All || TryParseVirtual(stream, out _) ? StreamPositionKind.Sequence : StreamPositionKind.Revision;
+    }
+
+    /// <summary>
     /// Recognises a virtual stream name: <c>$ce-</c>, <c>$et-</c>, <c>$bc-</c> or
     /// <c>$category-</c> followed by a key, <see cref="DataEvents"/>, <see cref="Streams"/>, or
     /// <see cref="MetadataEvents"/>, which is read as the event-type stream of

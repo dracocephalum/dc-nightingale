@@ -25,13 +25,13 @@ public sealed class EventSourceTests
         var tail = new FakeTail();
         await using var router = new StreamRouter(store, tail, StringComparer.Ordinal);
         A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 0, 10, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record(0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 0), [Record(0, 10)]));
         A.CallTo(() => store.ReadPointersAsync(1, 20, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("orders-1", 2, 20, "order_placed")]);
         A.CallTo(() => store.ReadAsStoredAsync("orders-1", 2, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record(2, 20)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(2, 20)]));
         A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 1, 10, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record(1, 22), Record(2, 20)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(1, 22), Record(2, 20)]));
         var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, Numbering.Global, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
@@ -60,11 +60,11 @@ public sealed class EventSourceTests
         var tail = new FakeTail();
         await using var router = new StreamRouter(store, tail, StringComparer.Ordinal);
         A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 0, 10, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(10, 5), []));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 10, 5), []));
         A.CallTo(() => store.ReadPointersAsync(1, 20, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("orders-1", 6, 20, "order_placed")]);
         A.CallTo(() => store.ReadAsStoredAsync("orders-1", 6, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 6), [Record(6, 20)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 6), [Record(6, 20)]));
         var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, Numbering.Global, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act

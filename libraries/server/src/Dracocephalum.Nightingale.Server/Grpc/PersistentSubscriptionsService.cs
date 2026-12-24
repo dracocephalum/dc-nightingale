@@ -521,9 +521,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         if (StreamNames.TryParseVirtual(definition.Stream, out var virtualStream))
         {
             var head = definition.Settings.Numbering == Numbering.Ordinal
-                ? await store.OrdinalHeadAsync(virtualStream, cancellationToken).ConfigureAwait(false)
-                : await store.VirtualHeadAsync(virtualStream, tail.Head, cancellationToken).ConfigureAwait(false);
-            return head?.Last;
+                ? await store.GetOrdinalRangeAsync(virtualStream, cancellationToken).ConfigureAwait(false)
+                : await store.GetVirtualStreamRangeAsync(virtualStream, tail.Head, cancellationToken).ConfigureAwait(false);
+            return head?.Last.Value;
         }
 
         if (definition.Stream == StreamNames.All)
@@ -533,7 +533,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
 
         try
         {
-            return (await store.ReadAsync(definition.Stream, Direction.Backwards, null, 1, cancellationToken).ConfigureAwait(false))?.Head.Last;
+            return (await store.ReadAsync(definition.Stream, Direction.Backwards, null, 1, cancellationToken).ConfigureAwait(false))?.StreamRange.Last.Value;
         }
         catch (StreamDeletedException)
         {

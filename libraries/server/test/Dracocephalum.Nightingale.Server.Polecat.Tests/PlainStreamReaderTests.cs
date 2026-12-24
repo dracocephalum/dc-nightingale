@@ -55,7 +55,7 @@ public sealed class PlainStreamReaderTests
         var backwards = await _sut.ReadAsync(Stream, Direction.Backwards, null, 4, TestContext.Current.CancellationToken);
 
         // Assert: the other tenant's event of the same name is not this stream's.
-        forwards.ShouldNotBeNull().Head.ShouldBe(new StreamHead(0, 5));
+        forwards.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 5));
         forwards.Events.Select(record => record.Revision).ShouldBe([0, 1, 2, 3, 4, 5]);
         backwards.ShouldNotBeNull().Events.Select(record => record.Revision).ShouldBe([5, 4, 3, 2]);
     }
@@ -72,7 +72,7 @@ public sealed class PlainStreamReaderTests
         var below = await _sut.ReadAsync(Stream, Direction.Backwards, 3, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        forwards.ShouldNotBeNull().Head.ShouldBe(new StreamHead(4, 5));
+        forwards.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 4, 5));
         forwards.Events.Select(record => record.Revision).ShouldBe([4, 5]);
         backwards.ShouldNotBeNull().Events.Select(record => record.Revision).ShouldBe([5, 4]);
         below.ShouldNotBeNull().Events.ShouldBeEmpty();
@@ -88,7 +88,7 @@ public sealed class PlainStreamReaderTests
         var page = await _sut.ReadAsync(Stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        page.ShouldNotBeNull().Head.First.ShouldBe(3);
+        page.ShouldNotBeNull().StreamRange.First.Value.ShouldBe(3);
         page.Events.Select(record => record.Revision).ShouldBe([3, 4, 5]);
     }
 
@@ -103,7 +103,7 @@ public sealed class PlainStreamReaderTests
         var backwards = await _sut.ReadAsync(Stream, Direction.Backwards, null, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        forwards.ShouldNotBeNull().Head.ShouldBe(new StreamHead(10, 5));
+        forwards.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 10, 5));
         forwards.Events.ShouldBeEmpty();
         backwards.ShouldNotBeNull().Events.ShouldBeEmpty();
     }
@@ -120,7 +120,7 @@ public sealed class PlainStreamReaderTests
 
         // Assert: a page of one is the first event young enough, not an empty page at revision 0.
         forwards.ShouldNotBeNull().Events.ShouldHaveSingleItem().Revision.ShouldBe(4);
-        forwards.Head.ShouldBe(new StreamHead(0, 5));
+        forwards.StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 5));
         backwards.ShouldNotBeNull().Events.Select(record => record.Revision).ShouldBe([5, 4]);
     }
 
@@ -160,7 +160,7 @@ public sealed class PlainStreamReaderTests
         var page = await _sut.ReadAsync(Metastream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        page.ShouldNotBeNull().Head.ShouldBe(new StreamHead(0, 1));
+        page.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 1));
         page.Events.Select(record => record.Type).ShouldBe([StreamNames.MetadataEventType, StreamNames.MetadataEventType]);
     }
 
@@ -191,7 +191,7 @@ public sealed class PlainStreamReaderTests
         var page = await _sut.ReadAsync(Stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        page.ShouldNotBeNull().Head.ShouldBe(new StreamHead(4, 5));
+        page.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 4, 5));
         page.Events.Select(record => record.Revision).ShouldBe([4, 5]);
     }
 
@@ -225,7 +225,7 @@ public sealed class PlainStreamReaderTests
         var page = await _sut.ReadAsStoredAsync(Stream, 2, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        page.ShouldNotBeNull().Head.ShouldBe(new StreamHead(0, 5));
+        page.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 5));
         page.Events.Select(record => record.Revision).ShouldBe([2, 3, 4, 5]);
     }
 

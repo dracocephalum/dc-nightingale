@@ -117,7 +117,7 @@ public static class Scenario
         }
 
         await numbered.DisposeAsync().ConfigureAwait(false);
-        await output.WriteLineAsync($"9. Subscribed to $category-orders by ordinal from the end, confirmed at ordinal {confirmed.Head}, then began orders-2: the subscription was handed {liveCategoryOrdinal}, the next number in the listing.").ConfigureAwait(false);
+        await output.WriteLineAsync($"9. Subscribed to $category-orders by ordinal from the end, confirmed at ordinal {confirmed.StreamLast?.Value}, then began orders-2: the subscription was handed {liveCategoryOrdinal}, the next number in the listing.").ConfigureAwait(false);
 
         return new Report(workflow, streams, ordersStreams, ordersCategory, byCategory, byPrefix, byType, liveListed, workflowOrdinals, streamsOrdinals, liveCategoryOrdinal);
     }
@@ -134,17 +134,17 @@ public static class Scenario
         {
             // Each read is consumed to its end, so the server completes the call itself.
             var described = new List<string>();
-            StreamHead? head;
+            StreamRange? head;
             await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, numbering: Numbering.Ordinal, cancellationToken: timeout.Token))
             {
-                head = await read.Head.ConfigureAwait(false);
+                head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(timeout.Token).ConfigureAwait(false))
                 {
                     described.Add($"{record.Ordinal}:{record.Stream}");
                 }
             }
 
-            if (head is not null && head.Last >= expectedLast)
+            if (head is not null && head.Last.Value >= expectedLast)
             {
                 return described;
             }

@@ -9,7 +9,7 @@ namespace Dracocephalum.Nightingale.Client;
 /// <summary>
 /// A stream read in progress. The call starts at once and is pumped into a one-slot channel, so a
 /// slow consumer holds the server back rather than the client buffering. The first message decides
-/// <see cref="ReadState"/> and <see cref="Head"/> before any event is enumerated; enumerating a
+/// <see cref="ReadState"/> and <see cref="StreamRange"/> before any event is enumerated; enumerating a
 /// stream that has no events throws <see cref="StreamNotFoundException"/>, and the non-throwing
 /// way to learn the same thing is to await <see cref="ReadState"/> first. Enumerate once.
 /// </summary>
@@ -18,14 +18,16 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
     private readonly AsyncServerStreamingCall<ReadResponse> _call;
     private readonly Channel<EventRecord> _events = Channel.CreateBounded<EventRecord>(new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true });
     private readonly TaskCompletionSource<ReadState> _state = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly TaskCompletionSource<StreamHead?> _head = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource<StreamRange?> _streamRange = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _stopping;
     private readonly Task _pump;
+    private readonly StreamPositionKind _kind;
     private int _disposed;
 
-    internal ReadStreamResult(string stream, AsyncServerStreamingCall<ReadResponse> call, CancellationToken cancellationToken)
+    internal ReadStreamResult(string stream, StreamPositionKind kind, AsyncServerStreamingCall<ReadResponse> call, CancellationToken cancellationToken)
     {
         Stream = stream;
+        _kind = kind;
         _call = call;
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _pump = PumpAsync(_stopping.Token);
@@ -37,8 +39,8 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
     /// <summary>Gets whether the stream exists, known once the first message arrives.</summary>
     public Task<ReadState> ReadState => _state.Task;
 
-    /// <summary>Gets the stream's bounds at the time of the read, or <see langword="null"/> when it has no events.</summary>
-    public Task<StreamHead?> Head => _head.Task;
+    /// <summary>Gets the stream's range at the time of the read, in the kind of position the read is in, or <see langword="null"/> when it has no events.</summary>
+    public Task<StreamRange?> StreamRange => _streamRange.Task;
 
     /// <inheritdoc/>
     public async IAsyncEnumerator<EventRecord> GetAsyncEnumerator(CancellationToken cancellationToken = default)
@@ -88,12 +90,12 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
             {
                 switch (message.ContentCase)
                 {
-                    case ReadResponse.ContentOneofCase.Head:
-                        _head.TrySetResult(new StreamHead(message.Head.First, message.Head.Last));
+                    case ReadResponse.ContentOneofCase.Range:
+                        _streamRange.TrySetResult(Nightingale.StreamRange.From(_kind, message.Range.First, message.Range.Last));
                         _state.TrySetResult(Client.ReadState.Ok);
                         break;
                     case ReadResponse.ContentOneofCase.StreamNotFound:
-                        _head.TrySetResult(null);
+                        _streamRange.TrySetResult(null);
                         _state.TrySetResult(Client.ReadState.StreamNotFound);
                         break;
                     case ReadResponse.ContentOneofCase.Event:
@@ -110,13 +112,13 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
         {
             var mapped = NightingaleErrorMapping.ToException(exception);
             _state.TrySetException(mapped);
-            _head.TrySetException(mapped);
+            _streamRange.TrySetException(mapped);
             _events.Writer.TryComplete(mapped);
         }
         catch (OperationCanceledException exception)
         {
             _state.TrySetCanceled(exception.CancellationToken);
-            _head.TrySetCanceled(exception.CancellationToken);
+            _streamRange.TrySetCanceled(exception.CancellationToken);
             _events.Writer.TryComplete(exception);
         }
         finally
@@ -124,7 +126,7 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
             // A read that ends without a first message is a server that broke the contract; the
             // consumer must not wait on it forever.
             _state.TrySetException(new InvalidOperationException("The read ended before the server reported the stream's state."));
-            _head.TrySetException(new InvalidOperationException("The read ended before the server reported the stream's state."));
+            _streamRange.TrySetException(new InvalidOperationException("The read ended before the server reported the stream's state."));
         }
     }
 }
