@@ -886,8 +886,6 @@ the sequencing's word for a sequence position, so `DESIGN.md` and
 
 **Not decided.**
 
-- Whether `EventRecord.Position` and `AppendResult.Position` are renamed
-  `SequencePosition` with the glossary.
 - An implicit conversion from `long` to an `Any` position, so that a call
   takes `42`. Left out to begin with.
 - Whether `==` and `!=` are let through again, as `Equals`, once every
@@ -914,7 +912,34 @@ position* beside it. `DESIGN.md` and `VARIANCES.md` are left as they read:
 their "position" is the sequencing's, which the glossary says is a sequence
 position.
 
-**Left.** What is not decided, above.
+**A number's name.** Settled after the type was built, and the rule for
+every number since:
+
+1. A member with "Position" in its name is a `StreamPosition`.
+2. A bare number, a `long`, is named for its kind: `Revision`, `Ordinal`,
+   or `Sequence`, the store providers' own name for it on an event, their
+   `seq_id`. "Sequence number" would say it better and "revision number"
+   and "ordinal number" beside it; the store's word was taken because it is
+   the store's, and what the backend reads is then what the client is given.
+3. Where the kind can vary, it is a `StreamPosition`, whatever it is called.
+
+Built of it: `Position` is `Sequence` on `EventRecord`, `AppendResult`,
+`StreamAppendResult`, `ParkedMessageInfo` and `OutboxMessageInfo`, and on
+the wire's messages that carry the same number, `sequence`, no field
+changing its number.
+
+**Left.**
+
+- The numbers whose kind varies and are bare today become positions: a
+  group's `Checkpoint` and `LastKnownPosition`, as its description and its
+  confirmation give them; a parked or an outbox message's `Number`; the
+  numbers a parked message is replayed, skipped or listed by; and
+  `SubscriptionMessage.Checkpoint`'s `Position`, the one member that says
+  "position" and is a bare number.
+- The server's own types and columns under the same rule: a parked
+  message's and a pointer's `Position`, a sequence head's, a group's
+  `CheckpointPosition`.
+- What is not decided, above.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on
 top of it, and before a first release, after which a rename costs an alias.

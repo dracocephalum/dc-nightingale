@@ -62,7 +62,7 @@ public static class Scenario
         var shipments = "shipments-" + suffix;
 
         var appended = await client.AppendToStreamAsync(orders, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"3. Appended two events to {orders} before anyone subscribed; the last sits at position {appended.Position}.").ConfigureAwait(false);
+        await output.WriteLineAsync($"3. Appended two events to {orders} before anyone subscribed; the last sits at position {appended.Sequence}.").ConfigureAwait(false);
 
         await using var streamSubscription = client.SubscribeToStreamAsync(orders, StreamPosition.Start, cancellationToken: cancellationToken);
         var streamMessages = streamSubscription.Messages.GetAsyncEnumerator(cancellationToken);
@@ -71,12 +71,12 @@ public static class Scenario
         var caughtUpNote = await ReadUntil<SubscriptionMessage.CaughtUp>(streamMessages, caughtUp).ConfigureAwait(false);
         await output.WriteLineAsync($"4. Subscribed to {orders} from the start: confirmed with the stream's last, {confirmed.StreamLast?.Value}; caught up after {string.Join(", ", caughtUp)}; the stream's last, {caughtUpNote.StreamLast?.Value}.").ConfigureAwait(false);
 
-        await ExampleMark.WaitUntilCoversAsync(client, appended.Position, cancellationToken).ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         await using var allSubscription = client.SubscribeToAllAsync(StreamPosition.End, cancellationToken: cancellationToken);
         var allMessages = allSubscription.Messages.GetAsyncEnumerator(cancellationToken);
         var allConfirmed = await allSubscription.Confirmed.ConfigureAwait(false);
         await ReadUntil<SubscriptionMessage.CaughtUp>(allMessages, []).ConfigureAwait(false);
-        await output.WriteLineAsync($"5. Once the store's mark covered position {appended.Position}, subscribed to $all from the end: confirmed at position {allConfirmed.StreamLast?.Value}; nothing to catch up on.").ConfigureAwait(false);
+        await output.WriteLineAsync($"5. Once the store's mark covered position {appended.Sequence}, subscribed to $all from the end: confirmed at position {allConfirmed.StreamLast?.Value}; nothing to catch up on.").ConfigureAwait(false);
 
         await client.AppendToStreamAsync(orders, StreamState.StreamRevision(1), [CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync(shipments, StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
@@ -142,7 +142,7 @@ public static class Scenario
         await allMessages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync("11. Disposed the subscriptions.").ConfigureAwait(false);
 
-        return new Report(orders, appended.Position, confirmed.StreamLast, caughtUp, caughtUpNote.StreamLast, allConfirmed.StreamLast, live, allLive, filteredCaughtUp, checkpointed, groupDelivered, groupCheckpoint);
+        return new Report(orders, appended.Sequence, confirmed.StreamLast, caughtUp, caughtUpNote.StreamLast, allConfirmed.StreamLast, live, allLive, filteredCaughtUp, checkpointed, groupDelivered, groupCheckpoint);
     }
 
     /// <summary>Asks about the group until its checkpoint, written after the acknowledgements, has reached a position.</summary>

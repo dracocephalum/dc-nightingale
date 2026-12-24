@@ -48,8 +48,8 @@ public static class Scenario
         await client.AppendToStreamAsync("orders-1", StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync("shipments-1", StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
         var appended = await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
-        await ExampleMark.WaitUntilCoversAsync(client, appended.Position, cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"3. Appended to orders-1, shipments-1 and orders-2: four events, two categories, three types; the store's mark covers them, at position {appended.Position}, which a read of a virtual stream stops at.").ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"3. Appended to orders-1, shipments-1 and orders-2: four events, two categories, three types; the store's mark covers them, at position {appended.Sequence}, which a read of a virtual stream stops at.").ConfigureAwait(false);
 
         var category = new List<string>();
         StreamRange? categoryRange;

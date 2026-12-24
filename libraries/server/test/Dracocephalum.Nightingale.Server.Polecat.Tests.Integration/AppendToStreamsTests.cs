@@ -36,10 +36,10 @@ public sealed class AppendToStreamsTests(SqlServerTestDatabase database)
         // after the other, the first given first. Another append committing at the same moment may
         // take a position between them, so the order is what is held, not the gap.
         results.Select(result => (result.Stream, result.Revision)).ShouldBe([(payments, 1L), (orders, 1L)]);
-        results[0].Position.ShouldBe(paid[1].Position);
-        results[1].Position.ShouldBe(ordered[1].Position);
-        paid[0].Position.ShouldBeLessThan(paid[1].Position);
-        paid[1].Position.ShouldBeLessThan(ordered[1].Position);
+        results[0].Sequence.ShouldBe(paid[1].Sequence);
+        results[1].Sequence.ShouldBe(ordered[1].Sequence);
+        paid[0].Sequence.ShouldBeLessThan(paid[1].Sequence);
+        paid[1].Sequence.ShouldBeLessThan(ordered[1].Sequence);
     }
 
     [Fact]

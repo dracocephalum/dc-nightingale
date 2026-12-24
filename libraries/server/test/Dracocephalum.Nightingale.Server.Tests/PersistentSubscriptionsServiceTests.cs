@@ -255,7 +255,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Assert
         var message = page.ShouldHaveSingleItem();
         message.Number.ShouldBe(8);
-        message.Position.ShouldBe(900);
+        message.Sequence.ShouldBe(900);
         message.Revision.ShouldBe(3);
         message.EventId.ShouldBe(eventId.ToString("D"));
         message.Reason.ShouldBe("poison");
@@ -283,7 +283,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Assert
         var message = messages.ShouldHaveSingleItem();
         message.Number.ShouldBe(3);
-        message.Position.ShouldBe(900);
+        message.Sequence.ShouldBe(900);
         message.DueAt.ToDateTimeOffset().ShouldBe(Created);
         missing.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("GROUP_NOT_FOUND");
     }

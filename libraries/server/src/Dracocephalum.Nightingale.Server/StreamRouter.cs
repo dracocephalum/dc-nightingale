@@ -189,7 +189,7 @@ internal sealed class StreamRouter : IAsyncDisposable
                 }
 
                 count = page.Count;
-                last = count > 0 ? page[^1].Position : head;
+                last = count > 0 ? page[^1].Sequence : head;
             }
             else
             {

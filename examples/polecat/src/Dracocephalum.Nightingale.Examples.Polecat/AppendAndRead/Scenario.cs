@@ -58,7 +58,7 @@ public static class Scenario
         var paid = CreateEvent("order_paid", "{\"orderId\":1,\"amount\":42.5}");
         var shipped = CreateEvent("order_shipped", "{\"orderId\":1,\"carrier\":\"sample\"}");
         var appended = await client.AppendToStreamAsync(stream, StreamState.NoStream, [placed, paid, shipped], cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"3. Appended three events to {stream}; last revision {appended.Revision}, position {appended.Position}.").ConfigureAwait(false);
+        await output.WriteLineAsync($"3. Appended three events to {stream}; last revision {appended.Revision}, position {appended.Sequence}.").ConfigureAwait(false);
 
         var forwards = new List<string>();
         string? correlation = null;

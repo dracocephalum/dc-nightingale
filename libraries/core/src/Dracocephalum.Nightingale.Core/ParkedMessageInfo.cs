@@ -9,6 +9,6 @@ namespace Dracocephalum.Nightingale;
 /// <param name="Reason">Why it was parked: the consumer's reason, or that its retries were spent.</param>
 /// <param name="RetryCount">Its retry count when it was parked: how many times it had been delivered again. A replay delivers it with this count.</param>
 /// <param name="ParkedAt">When it was parked.</param>
-/// <param name="Position">The event's global position.</param>
+/// <param name="Sequence">The event's sequence: its number in its store partition's sequence.</param>
 /// <param name="Revision">The event's revision within its own stream.</param>
-public sealed record ParkedMessageInfo(long Number, Guid EventId, string Reason, int RetryCount, DateTimeOffset ParkedAt, long Position, long Revision);
+public sealed record ParkedMessageInfo(long Number, Guid EventId, string Reason, int RetryCount, DateTimeOffset ParkedAt, long Sequence, long Revision);

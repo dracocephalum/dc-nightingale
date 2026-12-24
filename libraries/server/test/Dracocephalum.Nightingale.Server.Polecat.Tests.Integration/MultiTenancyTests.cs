@@ -47,25 +47,25 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
         var placed = "placed_" + Guid.NewGuid().ToString("N");
         var a = await stores.GetStreams(acme).AppendAsync(category + "-1", StreamState.NoStream, [Event(placed)], TestContext.Current.CancellationToken);
         var b = await stores.GetStreams(globex).AppendAsync(category + "-1", StreamState.NoStream, [Event(placed)], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(b.Position);
+        var head = await ReachAsync(b.Sequence);
         var virtualStream = new VirtualStreamName(VirtualStreamKind.Category, category);
 
         // Act
-        var acmeAll = await stores.GetStreams(acme).ReadAllAsync(Direction.Forwards, a.Position, head, 100, TestContext.Current.CancellationToken);
-        var everyAll = await stores.GetStreams(TenantScope.AllTenants).ReadAllAsync(Direction.Forwards, a.Position, head, 100, TestContext.Current.CancellationToken);
+        var acmeAll = await stores.GetStreams(acme).ReadAllAsync(Direction.Forwards, a.Sequence, head, 100, TestContext.Current.CancellationToken);
+        var everyAll = await stores.GetStreams(TenantScope.AllTenants).ReadAllAsync(Direction.Forwards, a.Sequence, head, 100, TestContext.Current.CancellationToken);
         var acmeBounds = await stores.GetStreams(acme).GetVirtualStreamRangeAsync(virtualStream, head, TestContext.Current.CancellationToken);
         var globexBounds = await stores.GetStreams(globex).GetVirtualStreamRangeAsync(virtualStream, head, TestContext.Current.CancellationToken);
         var everyBounds = await stores.GetStreams(TenantScope.AllTenants).GetVirtualStreamRangeAsync(virtualStream, head, TestContext.Current.CancellationToken);
         var everyStream = await Should.ThrowAsync<ArgumentException>(async () => await stores.GetStreams(TenantScope.AllTenants).ReadAsync(category + "-1", Direction.Forwards, null, 1, TestContext.Current.CancellationToken));
 
         // Assert
-        acmeAll.Select(record => record.Position).ShouldNotContain(b.Position);
-        acmeAll.Select(record => record.Position).ShouldContain(a.Position);
-        everyAll.Select(record => record.Position).ShouldContain(a.Position);
-        everyAll.Select(record => record.Position).ShouldContain(b.Position);
-        acmeBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, a.Position, a.Position));
-        globexBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, b.Position, b.Position));
-        everyBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, a.Position, b.Position));
+        acmeAll.Select(record => record.Sequence).ShouldNotContain(b.Sequence);
+        acmeAll.Select(record => record.Sequence).ShouldContain(a.Sequence);
+        everyAll.Select(record => record.Sequence).ShouldContain(a.Sequence);
+        everyAll.Select(record => record.Sequence).ShouldContain(b.Sequence);
+        acmeBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, a.Sequence, a.Sequence));
+        globexBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, b.Sequence, b.Sequence));
+        everyBounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, a.Sequence, b.Sequence));
         everyStream.Message.ShouldContain("wildcard");
     }
 

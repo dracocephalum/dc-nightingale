@@ -62,7 +62,7 @@ public static class Scenario
         await client.AppendToStreamAsync("payments-1", StreamState.NoStream, [CreateEvent("payment_taken", "checkout-1")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync("orders", StreamState.NoStream, [CreateEvent("orders_counted")], cancellationToken).ConfigureAwait(false);
         var appended = await client.AppendToStreamAsync("orders-1", StreamState.Any, [CreateEvent("order_shipped", "checkout-1")], cancellationToken).ConfigureAwait(false);
-        await ExampleMark.WaitUntilCoversAsync(client, appended.Position, cancellationToken).ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("2. Appended to orders-1, payments-1, a stream named just orders, and orders-1 again; three of the events carry the correlation id checkout-1.").ConfigureAwait(false);
 
         var workflow = await ReadAsync(client, "$bc-checkout-1", record => record.Stream + ":" + record.Type, cancellationToken).ConfigureAwait(false);

@@ -112,7 +112,7 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
             }
         }
 
-        var through = events.Count == count ? events[^1].Position : forwards ? high : low;
+        var through = events.Count == count ? events[^1].Sequence : forwards ? high : low;
         return new ScannedSlice(events, through);
     }
 

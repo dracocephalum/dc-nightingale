@@ -148,7 +148,7 @@ public sealed class WireConversionsTests
             Id = Guid.NewGuid().ToString("D"),
             Stream = "orders-1",
             Revision = 3,
-            Position = 40,
+            Sequence = 40,
             EventType = "OrderPlaced",
             Created = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(Created),
             Data = ByteString.CopyFromUtf8("{\"OrderId\":1}"),

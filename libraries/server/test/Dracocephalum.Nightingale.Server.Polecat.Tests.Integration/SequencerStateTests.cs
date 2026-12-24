@@ -30,7 +30,7 @@ public sealed class SequencerStateTests
             }))
             {
                 // Act
-                appended = (await disabled.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken)).Position;
+                appended = (await disabled.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken)).Sequence;
                 await disabled.Tail().RefreshAsync(TestContext.Current.CancellationToken);
                 var stopped = disabled.Tail().NumberingStopped;
                 var waited = await Should.ThrowAsync<OrdinalSequencerDisabledException>(() => disabled.Tail().WaitForNumberedAsync(appended, TestContext.Current.CancellationToken).AsTask());
@@ -69,7 +69,7 @@ public sealed class SequencerStateTests
             });
             var tail = host.Tail();
             var first = await host.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
-            await NumberedAsync(tail, first.Position);
+            await NumberedAsync(tail, first.Sequence);
 
             // Act: the links' table goes away, so every batch fails; then it comes back.
             await TestDatabases.ExecuteAsync(name, "EXEC sp_rename 'nightingale.OrdinalLink', 'OrdinalLinkAway';");
@@ -79,14 +79,14 @@ public sealed class SequencerStateTests
             await UntilAsync(async () => await TestDatabases.ScalarAsync<int>(name, "SELECT COUNT(*) FROM nightingale.OrdinalSequencingProgress WHERE [TenantId] IS NULL AND [Fault] IS NOT NULL") == 1);
             var recorded = await TestDatabases.ScalarAsync<string>(name, "SELECT [Fault] FROM nightingale.OrdinalSequencingProgress WHERE [TenantId] IS NULL");
             await TestDatabases.ExecuteAsync(name, "EXEC sp_rename 'nightingale.OrdinalLinkAway', 'OrdinalLink';");
-            var numbered = await NumberedAsync(tail, second.Position);
+            var numbered = await NumberedAsync(tail, second.Sequence);
             await UntilAsync(async () => await TestDatabases.ScalarAsync<int>(name, "SELECT COUNT(*) FROM nightingale.OrdinalSequencingProgress WHERE [Fault] IS NOT NULL") == 0);
             await host.StopAsync(TestContext.Current.CancellationToken);
 
             // Assert
             stopped.ShouldBeOfType<OrdinalSequencerFaultedException>();
             recorded.ShouldNotBeNullOrWhiteSpace();
-            numbered.ShouldBeGreaterThanOrEqualTo(second.Position);
+            numbered.ShouldBeGreaterThanOrEqualTo(second.Sequence);
             tail.NumberingStopped.ShouldBeNull();
         }
         finally

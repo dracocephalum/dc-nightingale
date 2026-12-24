@@ -241,10 +241,10 @@ message AppendOptions {
 }
 
 message AppendResponse {
-  // Revision and position of the last event written. A client's next append
+  // Revision and sequence of the last event written. A client's next append
   // to this stream expects `revision`.
   sint64 revision = 1;
-  sint64 position = 2;
+  sint64 sequence = 2;
 }
 
 // One message of an append to several streams. The appends come in the
@@ -293,9 +293,9 @@ message AppendToStreamsResponse {
 message AppendedStream {
   // The stream written: the stream, or for a metadata set $$<stream>.
   string stream = 1;
-  // Revision and position of the last event written to it.
+  // Revision and sequence of the last event written to it.
   sint64 revision = 2;
-  sint64 position = 3;
+  sint64 sequence = 3;
 }
 
 message ResetRequest {
@@ -305,9 +305,9 @@ message ResetRequest {
 }
 
 message ResetResponse {
-  // Revision of the metadata event in the metadata stream, and its position.
+  // Revision of the metadata event in the metadata stream, and its sequence.
   sint64 revision = 1;
-  sint64 position = 2;
+  sint64 sequence = 2;
 }
 
 message ArchiveRequest {
@@ -378,7 +378,7 @@ message SetStreamMetadataRequest {
 }
 
 message SetStreamMetadataResponse {
-  // Revision of the metadata event in the metadata stream, and its position.
+  // Revision of the metadata event in the metadata stream, and its sequence.
   sint64 revision = 1;
-  sint64 position = 2;
+  sint64 sequence = 2;
 }

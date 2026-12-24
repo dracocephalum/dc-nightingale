@@ -89,18 +89,18 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         StreamNames.TryParseVirtual(StreamNames.MetadataEvents, out var metadata).ShouldBeTrue();
 
         // Act
-        var all = await sut.ReadAllAsync(Direction.Forwards, appended.Position, set.Position, 10, TestContext.Current.CancellationToken);
-        var dataEvents = await sut.ReadVirtualAsync(data, Direction.Forwards, appended.Position, set.Position, 10, TestContext.Current.CancellationToken);
-        var metadataEvents = await sut.ReadVirtualAsync(metadata, Direction.Backwards, set.Position, set.Position, 1, TestContext.Current.CancellationToken);
-        var dataHead = await sut.GetVirtualStreamRangeAsync(data, set.Position, TestContext.Current.CancellationToken);
+        var all = await sut.ReadAllAsync(Direction.Forwards, appended.Sequence, set.Sequence, 10, TestContext.Current.CancellationToken);
+        var dataEvents = await sut.ReadVirtualAsync(data, Direction.Forwards, appended.Sequence, set.Sequence, 10, TestContext.Current.CancellationToken);
+        var metadataEvents = await sut.ReadVirtualAsync(metadata, Direction.Backwards, set.Sequence, set.Sequence, 1, TestContext.Current.CancellationToken);
+        var dataHead = await sut.GetVirtualStreamRangeAsync(data, set.Sequence, TestContext.Current.CancellationToken);
 
         // Assert: other tests' events may sit between the two positions, so only these two are looked for.
-        all.Select(record => record.Position).ShouldContain(appended.Position);
-        all.Select(record => record.Position).ShouldContain(set.Position);
-        dataEvents.Select(record => record.Position).ShouldContain(appended.Position);
+        all.Select(record => record.Sequence).ShouldContain(appended.Sequence);
+        all.Select(record => record.Sequence).ShouldContain(set.Sequence);
+        dataEvents.Select(record => record.Sequence).ShouldContain(appended.Sequence);
         dataEvents.ShouldAllBe(record => !record.Type.StartsWith('$'));
         metadataEvents.ShouldHaveSingleItem().Stream.ShouldBe(StreamNames.ToMetadataStream(stream));
-        dataHead.ShouldNotBeNull().Last.Value.ShouldBeLessThan(set.Position);
+        dataHead.ShouldNotBeNull().Last.Value.ShouldBeLessThan(set.Sequence);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         var backwards = await sut.ReadAsync(stream, Direction.Backwards, null, 10, TestContext.Current.CancellationToken);
         var eventual = await sut.ReadEventualAsync(stream, Direction.Forwards, 0, 1, TestContext.Current.CancellationToken);
         var stored = await sut.ReadAsStoredAsync(stream, 0, 10, TestContext.Current.CancellationToken);
-        var virtualRead = await sut.ReadVirtualAsync(category, Direction.Forwards, 1, appended.Position, 10, TestContext.Current.CancellationToken);
+        var virtualRead = await sut.ReadVirtualAsync(category, Direction.Forwards, 1, appended.Sequence, 10, TestContext.Current.CancellationToken);
 
         // Assert: metadata is the stream's reads' business, never a virtual stream's or the router's.
         forwards.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 3, 5));

@@ -22,7 +22,7 @@ public sealed class ParkedMessagesTests
         var asked = new List<ListMessagesRequest>();
         var invoker = Answering(asked, new ListParkedResponse
         {
-            Messages = { new ParkedMessage { Number = 8, EventId = EventId.ToString("D"), Reason = "poison", RetryCount = 2, ParkedAt = Timestamp.FromDateTimeOffset(At), Position = 900, Revision = 3 } },
+            Messages = { new ParkedMessage { Number = 8, EventId = EventId.ToString("D"), Reason = "poison", RetryCount = 2, ParkedAt = Timestamp.FromDateTimeOffset(At), Sequence = 900, Revision = 3 } },
         });
         await using var sut = new NightingaleClient(invoker);
 
@@ -43,7 +43,7 @@ public sealed class ParkedMessagesTests
         // Arrange
         var invoker = Answering(new List<ListMessagesRequest>(), new ListOutboxResponse
         {
-            Messages = { new OutboxMessage { Number = 3, EventId = EventId.ToString("D"), Reason = "poison", RetryCount = 2, DueAt = Timestamp.FromDateTimeOffset(At), Position = 900, Revision = 3 } },
+            Messages = { new OutboxMessage { Number = 3, EventId = EventId.ToString("D"), Reason = "poison", RetryCount = 2, DueAt = Timestamp.FromDateTimeOffset(At), Sequence = 900, Revision = 3 } },
         });
         await using var sut = new NightingaleClient(invoker);
 

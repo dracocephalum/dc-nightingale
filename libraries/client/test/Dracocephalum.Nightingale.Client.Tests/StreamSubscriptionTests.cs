@@ -134,7 +134,7 @@ public sealed class StreamSubscriptionTests
 
         // Assert
         messages[1].ShouldBe(new SubscriptionMessage.Checkpoint(1024, At));
-        messages[2].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Position.ShouldBe(1030);
+        messages[2].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Sequence.ShouldBe(1030);
         var sent = request().ShouldNotBeNull();
         sent.Filter.EventType.Prefix.ShouldBe(["Order"]);
         sent.Filter.CheckpointInterval.ShouldBe(7u);
@@ -211,7 +211,7 @@ public sealed class StreamSubscriptionTests
 
         // Assert
         messages.Count.ShouldBe(2);
-        messages[1].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Position.ShouldBe(10);
+        messages[1].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Sequence.ShouldBe(10);
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class StreamSubscriptionTests
         var positions = new List<long>();
         await foreach (var record in read.WithCancellation(TestContext.Current.CancellationToken))
         {
-            positions.Add(record.Position);
+            positions.Add(record.Sequence);
         }
 
         // Assert
@@ -296,7 +296,7 @@ public sealed class StreamSubscriptionTests
         Id = Guid.NewGuid().ToString("D"),
         Stream = stream,
         Revision = revision,
-        Position = position,
+        Sequence = position,
         EventType = "order_placed",
         Created = Timestamp.FromDateTimeOffset(At),
         Data = ByteString.CopyFromUtf8("{}"),

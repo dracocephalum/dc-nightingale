@@ -77,7 +77,7 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
 
         // Assert
         result.Revision.ShouldBe(1);
-        result.Position.ShouldBeGreaterThan(0);
+        result.Sequence.ShouldBeGreaterThan(0);
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
             record => record.Metadata["attempt"].ShouldNotBeNull().GetValue<int>().ShouldBe(2));
         page.Events[1].ShouldSatisfyAllConditions(
             record => record.Revision.ShouldBe(1),
-            record => record.Position.ShouldBe(appended.Position),
+            record => record.Sequence.ShouldBe(appended.Sequence),
             record => record.Type.ShouldBe("order_paid"),
             record => record.Metadata.Count.ShouldBe(0));
     }
@@ -331,8 +331,8 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
         // Act
         var appended = await sut.AppendAsync(stream, StreamState.NoStream, [both, binaryOnly, jsonOnly], TestContext.Current.CancellationToken);
         var byStream = (await sut.ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events;
-        var byCategory = await sut.ReadVirtualAsync(new VirtualStreamName(VirtualStreamKind.Category, category), Direction.Forwards, 1, appended.Position, 10, TestContext.Current.CancellationToken);
-        var byAll = (await sut.ReadAllAsync(Direction.Backwards, appended.Position, appended.Position, 100, TestContext.Current.CancellationToken)).Where(e => e.Stream == stream).Reverse().ToList();
+        var byCategory = await sut.ReadVirtualAsync(new VirtualStreamName(VirtualStreamKind.Category, category), Direction.Forwards, 1, appended.Sequence, 10, TestContext.Current.CancellationToken);
+        var byAll = (await sut.ReadAllAsync(Direction.Backwards, appended.Sequence, appended.Sequence, 100, TestContext.Current.CancellationToken)).Where(e => e.Stream == stream).Reverse().ToList();
 
         // Assert: every read carries the same three; the content type is an ordinary key on the way back.
         foreach (var events in new[] { byStream, byCategory, byAll })

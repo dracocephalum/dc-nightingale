@@ -22,7 +22,7 @@ public sealed class StreamMetadataCallsTests
             .ReturnsLazily(call =>
             {
                 asked = call.GetArgument<SetStreamMetadataRequest>(3);
-                return Unary(Task.FromResult(new SetStreamMetadataResponse { Revision = 0, Position = 41 }));
+                return Unary(Task.FromResult(new SetStreamMetadataResponse { Revision = 0, Sequence = 41 }));
             });
         await using var sut = new NightingaleClient(invoker);
         var metadata = new Dracocephalum.Nightingale.StreamMetadata { MaxAge = TimeSpan.FromHours(1), Custom = new JsonObject { ["owner"] = "billing" } };
@@ -91,7 +91,7 @@ public sealed class StreamMetadataCallsTests
         ResetRequest? sent = null;
         A.CallTo(() => invoker.AsyncUnaryCall(A<Method<ResetRequest, ResetResponse>>._, A<string?>._, A<CallOptions>._, A<ResetRequest>._))
             .Invokes((Method<ResetRequest, ResetResponse> _, string? _, CallOptions _, ResetRequest request) => sent = request)
-            .Returns(Unary(Task.FromResult(new ResetResponse { Revision = 2, Position = 40 })));
+            .Returns(Unary(Task.FromResult(new ResetResponse { Revision = 2, Sequence = 40 })));
         await using var sut = new NightingaleClient(invoker);
 
         // Act

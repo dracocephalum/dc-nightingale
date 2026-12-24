@@ -28,7 +28,7 @@ public sealed class ResetTests(SqlServerTestDatabase database)
         // Act
         await sut.ResetAsync(stream, StreamState.StreamRevision(2), TestContext.Current.CancellationToken);
         var whileReset = await sut.ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
-        var kept = await sut.ReadVirtualAsync(category, Direction.Forwards, 1, appended.Position, 10, TestContext.Current.CancellationToken);
+        var kept = await sut.ReadVirtualAsync(category, Direction.Forwards, 1, appended.Sequence, 10, TestContext.Current.CancellationToken);
         var recreated = await sut.AppendAsync(stream, StreamState.Any, [TestEvents.Event()], TestContext.Current.CancellationToken);
         var afterwards = await sut.ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
         var metadata = await sut.GetStreamMetadataAsync(stream, TestContext.Current.CancellationToken);

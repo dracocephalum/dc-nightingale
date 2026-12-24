@@ -292,7 +292,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         var first = await Next(sut);
 
         // Assert
-        first.Record.Position.ShouldBe(9);
+        first.Record.Sequence.ShouldBe(9);
     }
 
     [Fact]
@@ -325,7 +325,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Assert: the acknowledgement moves the checkpoint to 40 and is one thing done; the
         // stretch, with nothing undone below it, moves it to 100 and is the second, which makes a
         // write due with no acknowledgement to prompt it, at a position the filter kept nothing at.
-        first.Record.Position.ShouldBe(40);
+        first.Record.Sequence.ShouldBe(40);
         beforeAcknowledging.ShouldBe(-1);
         afterTheEvent.ShouldBe(40);
         sut.Checkpoint.ShouldBe(100);
@@ -362,8 +362,8 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Assert: the stretches wait behind 40, then stop short of 102 while it is in flight, and
         // count for nothing, having moved nothing when they came; the two acknowledgements make
         // the one write due, at 102.
-        first.Record.Position.ShouldBe(40);
-        second.Record.Position.ShouldBe(102);
+        first.Record.Sequence.ShouldBe(40);
+        second.Record.Sequence.ShouldBe(102);
         whileBothAreInFlight.ShouldBe(-1);
         afterTheFirst.ShouldBe(101);
         afterTheSecond.ShouldBe(102);

@@ -138,20 +138,20 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                     yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
-                next = page.Count < pageSize ? head + 1 : page[^1].Position + 1;
+                next = page.Count < pageSize ? head + 1 : page[^1].Sequence + 1;
             }
 
             while (await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 while (following.Events.TryRead(out var record))
                 {
-                    if (record.Position < next)
+                    if (record.Sequence < next)
                     {
                         continue;
                     }
 
                     yield return new CatchUpSubscriptionMessage.Recorded(record);
-                    next = record.Position + 1;
+                    next = record.Sequence + 1;
                 }
             }
         }
@@ -179,7 +179,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                     yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
-                if (slice.Events.Count == 0 || slice.Through > slice.Events[^1].Position)
+                if (slice.Events.Count == 0 || slice.Through > slice.Events[^1].Sequence)
                 {
                     yield return new CatchUpSubscriptionMessage.Checkpoint(slice.Through);
                 }
@@ -192,15 +192,15 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                 var skippedThrough = -1L;
                 while (following.Events.TryRead(out var record))
                 {
-                    if (record.Position < next)
+                    if (record.Sequence < next)
                     {
                         continue;
                     }
 
-                    next = record.Position + 1;
+                    next = record.Sequence + 1;
                     if (!kept.Matches(record.Stream, record.Type))
                     {
-                        skippedThrough = record.Position;
+                        skippedThrough = record.Sequence;
                         continue;
                     }
 

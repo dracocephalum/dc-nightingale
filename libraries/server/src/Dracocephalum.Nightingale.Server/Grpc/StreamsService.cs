@@ -223,7 +223,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         try
         {
             var result = await store.AppendAsync(stream, expected, events, context.CancellationToken).ConfigureAwait(false);
-            return new AppendResponse { Revision = result.Revision, Position = result.Position };
+            return new AppendResponse { Revision = result.Revision, Sequence = result.Sequence };
         }
         catch (RevisionConflictException conflict)
         {
@@ -321,7 +321,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         {
             var results = await store.AppendToStreamsAsync(appends, checks, context.CancellationToken).ConfigureAwait(false);
             var response = new AppendToStreamsResponse();
-            response.Appended.AddRange(results.Select(result => new AppendedStream { Stream = result.Stream, Revision = result.Revision, Position = result.Position }));
+            response.Appended.AddRange(results.Select(result => new AppendedStream { Stream = result.Stream, Revision = result.Revision, Sequence = result.Sequence }));
             return response;
         }
         catch (StreamConflictsException conflicts)
@@ -357,7 +357,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
         var stream = RequirePlainStreamName(request.Stream);
         var result = await RunDeletionAsync(stream, () => store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken)).ConfigureAwait(false);
-        return new ResetResponse { Revision = result.Revision, Position = result.Position };
+        return new ResetResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
 
     /// <inheritdoc/>
@@ -431,7 +431,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         try
         {
             var result = await store.SetStreamMetadataAsync(stream, expected, metadata, context.CancellationToken).ConfigureAwait(false);
-            return new SetStreamMetadataResponse { Revision = result.Revision, Position = result.Position };
+            return new SetStreamMetadataResponse { Revision = result.Revision, Sequence = result.Sequence };
         }
         catch (RevisionConflictException conflict)
         {
@@ -737,7 +737,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                 return;
             }
 
-            from = direction == Direction.Forwards ? page[^1].Position + 1 : page[^1].Position - 1;
+            from = direction == Direction.Forwards ? page[^1].Sequence + 1 : page[^1].Sequence - 1;
         }
     }
 
@@ -882,10 +882,10 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                 while (head > 0 && next <= head)
                 {
                     var page = await store.ReadAllAsync(Direction.Forwards, next, head, PageSize, cancellationToken).ConfigureAwait(false);
-                    if (page.Count == PageSize && page[^1].Position < head && !behind)
+                    if (page.Count == PageSize && page[^1].Sequence < head && !behind)
                     {
                         behind = true;
-                        await responseStream.WriteAsync(FellBehindAt(head, head - page[^1].Position, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                        await responseStream.WriteAsync(FellBehindAt(head, head - page[^1].Sequence, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
                     }
 
                     foreach (var record in page)
@@ -893,7 +893,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                         await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
                     }
 
-                    next = page.Count < PageSize ? head + 1 : page[^1].Position + 1;
+                    next = page.Count < PageSize ? head + 1 : page[^1].Sequence + 1;
                 }
 
                 await responseStream.WriteAsync(CaughtUpAt(head, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
@@ -903,14 +903,14 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                     var delivered = false;
                     while (following.Events.TryRead(out var record))
                     {
-                        if (record.Position < next)
+                        if (record.Sequence < next)
                         {
                             continue;
                         }
 
                         await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-                        next = record.Position + 1;
-                        head = record.Position;
+                        next = record.Sequence + 1;
+                        head = record.Sequence;
                         delivered = true;
                     }
 
@@ -962,7 +962,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                         await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
                     }
 
-                    quiet = slice.Events.Count > 0 ? slice.Through - slice.Events[^1].Position : quiet + slice.Through - next + 1;
+                    quiet = slice.Events.Count > 0 ? slice.Through - slice.Events[^1].Sequence : quiet + slice.Through - next + 1;
                     next = slice.Through + 1;
                     if (quiet >= checkpointInterval)
                     {
@@ -978,13 +978,13 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                     var delivered = false;
                     while (following.Events.TryRead(out var record))
                     {
-                        if (record.Position < next)
+                        if (record.Sequence < next)
                         {
                             continue;
                         }
 
-                        next = record.Position + 1;
-                        head = record.Position;
+                        next = record.Sequence + 1;
+                        head = record.Sequence;
                         if (filter.Matches(record.Stream, record.Type))
                         {
                             await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
@@ -993,7 +993,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                         }
                         else if (++quiet >= checkpointInterval)
                         {
-                            await responseStream.WriteAsync(CheckpointAt(record.Position, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                            await responseStream.WriteAsync(CheckpointAt(record.Sequence, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
                             quiet = 0;
                         }
                     }
@@ -1058,7 +1058,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                 return;
             }
 
-            from = direction == Direction.Forwards ? page[^1].Position + 1 : page[^1].Position - 1;
+            from = direction == Direction.Forwards ? page[^1].Sequence + 1 : page[^1].Sequence - 1;
         }
     }
 
@@ -1091,7 +1091,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                     var page = await store.ReadVirtualAsync(stream, Direction.Forwards, next, head, PageSize, cancellationToken).ConfigureAwait(false);
                     if (page.Count == PageSize && !behind)
                     {
-                        var rest = await store.CountVirtualAsync(stream, page[^1].Position, head, cancellationToken).ConfigureAwait(false);
+                        var rest = await store.CountVirtualAsync(stream, page[^1].Sequence, head, cancellationToken).ConfigureAwait(false);
                         if (rest > 0)
                         {
                             behind = true;
@@ -1102,11 +1102,11 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                     foreach (var record in page)
                     {
                         await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-                        own = record.Position;
+                        own = record.Sequence;
                         delivered = true;
                     }
 
-                    next = page.Count < PageSize ? head + 1 : page[^1].Position + 1;
+                    next = page.Count < PageSize ? head + 1 : page[^1].Sequence + 1;
                 }
 
                 if (delivered)
@@ -1119,14 +1119,14 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                     delivered = false;
                     while (following.Events.TryRead(out var record))
                     {
-                        if (record.Position < next)
+                        if (record.Sequence < next)
                         {
                             continue;
                         }
 
                         await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-                        own = record.Position;
-                        next = record.Position + 1;
+                        own = record.Sequence;
+                        next = record.Sequence + 1;
                         delivered = true;
                     }
 

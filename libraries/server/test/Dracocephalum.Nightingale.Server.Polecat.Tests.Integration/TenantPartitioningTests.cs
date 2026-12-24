@@ -55,17 +55,17 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         // Act
         var first = await defaults.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event(), TestEvents.Event()], TestContext.Current.CancellationToken);
         var second = await acmes.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
-        var defaultHead = await ReachAsync(stores.GetTail(TenantScope.Default), first.Position);
-        var acmeHead = await ReachAsync(stores.GetTail(acme), second.Position);
+        var defaultHead = await ReachAsync(stores.GetTail(TenantScope.Default), first.Sequence);
+        var acmeHead = await ReachAsync(stores.GetTail(acme), second.Sequence);
         var acmeAll = await acmes.ReadAllAsync(Direction.Forwards, 1, acmeHead, 10, TestContext.Current.CancellationToken);
         var wildcard = Should.Throw<ArgumentException>(() => stores.GetTail(TenantScope.AllTenants));
 
         // Assert: both tenants start at 1; each tail stops at its own tenant's last event.
-        first.Position.ShouldBe(2);
-        second.Position.ShouldBe(1);
+        first.Sequence.ShouldBe(2);
+        second.Sequence.ShouldBe(1);
         defaultHead.ShouldBe(2);
         acmeHead.ShouldBe(1);
-        acmeAll.Select(record => record.Position).ShouldBe([1L]);
+        acmeAll.Select(record => record.Sequence).ShouldBe([1L]);
         acmeAll.Single().Stream.ShouldBe("orders-1");
         stores.SupportsAllTenants.ShouldBeFalse();
         wildcard.Message.ShouldContain("each tenant on its own");
@@ -90,11 +90,11 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         // Act
         var pastTheGap = await defaults.AppendAsync("orders-1", StreamState.StreamRevision(0), [TestEvents.Event()], TestContext.Current.CancellationToken);
         var theirs = await acmes.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
-        var acmeHead = await ReachAsync(stores.GetTail(acme), theirs.Position, TimeSpan.FromSeconds(5));
-        var defaultHead = await ReachAsync(stores.GetTail(TenantScope.Default), pastTheGap.Position, StaleThresholdHorizon.DefaultThreshold + TimeSpan.FromSeconds(10));
+        var acmeHead = await ReachAsync(stores.GetTail(acme), theirs.Sequence, TimeSpan.FromSeconds(5));
+        var defaultHead = await ReachAsync(stores.GetTail(TenantScope.Default), pastTheGap.Sequence, StaleThresholdHorizon.DefaultThreshold + TimeSpan.FromSeconds(10));
 
         // Assert
-        pastTheGap.Position.ShouldBe(3, "the refused append's number is gone");
+        pastTheGap.Sequence.ShouldBe(3, "the refused append's number is gone");
         acmeHead.ShouldBe(1);
         defaultHead.ShouldBe(3);
     }
@@ -125,11 +125,11 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         var pastTheGap = await defaults.AppendAsync("orders-1", StreamState.StreamRevision(0), [TestEvents.Event()], TestContext.Current.CancellationToken);
 
         // Act: well inside the store's threshold, which the best effort would wait out.
-        var head = await ReachAsync(stores.GetTail(TenantScope.Default), pastTheGap.Position, TimeSpan.FromSeconds(2.5));
+        var head = await ReachAsync(stores.GetTail(TenantScope.Default), pastTheGap.Sequence, TimeSpan.FromSeconds(2.5));
 
         // Assert
         _host!.Services.GetRequiredService<SequenceTails>().Strategy.ShouldNotBeNull().Kind.ShouldBe(HeadStrategyKind.PartitionHorizon);
-        head.ShouldBe(pastTheGap.Position);
+        head.ShouldBe(pastTheGap.Sequence);
         connection.State.ShouldBe(System.Data.ConnectionState.Open, "acme's transaction is still open");
     }
 
@@ -143,8 +143,8 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         var acmes = stores.GetStreams(acme);
         var mine = await defaults.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event(), TestEvents.Event()], TestContext.Current.CancellationToken);
         var theirs = await acmes.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
-        await NumberedAsync(stores.GetTail(TenantScope.Default), mine.Position);
-        await NumberedAsync(stores.GetTail(acme), theirs.Position);
+        await NumberedAsync(stores.GetTail(TenantScope.Default), mine.Sequence);
+        await NumberedAsync(stores.GetTail(acme), theirs.Sequence);
 
         // Act
         var mineByOrdinal = await defaults.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
@@ -152,9 +152,9 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
 
         // Assert: dense from zero in each tenant, over each tenant's own positions.
         mineByOrdinal.Select(record => record.Ordinal).ShouldBe([0L, 1L]);
-        mineByOrdinal.Select(record => record.Position).ShouldBe([1L, 2L]);
+        mineByOrdinal.Select(record => record.Sequence).ShouldBe([1L, 2L]);
         theirsByOrdinal.Select(record => record.Ordinal).ShouldBe([0L]);
-        theirsByOrdinal.Select(record => record.Position).ShouldBe([1L]);
+        theirsByOrdinal.Select(record => record.Sequence).ShouldBe([1L]);
         (await acmes.GetOrdinalRangeAsync(Orders, TestContext.Current.CancellationToken)).ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 0));
     }
 
@@ -171,8 +171,8 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         var workflow = new VirtualStreamName(VirtualStreamKind.Correlation, "checkout-1");
         var mine = await defaults.AppendAsync("orders-1", StreamState.NoStream, [Correlated("checkout-1"), Correlated("checkout-1")], TestContext.Current.CancellationToken);
         var theirs = await acmes.AppendAsync("payments-1", StreamState.NoStream, [Correlated("checkout-1")], TestContext.Current.CancellationToken);
-        await NumberedAsync(stores.GetTail(TenantScope.Default), mine.Position);
-        await NumberedAsync(stores.GetTail(acme), theirs.Position);
+        await NumberedAsync(stores.GetTail(TenantScope.Default), mine.Sequence);
+        await NumberedAsync(stores.GetTail(acme), theirs.Sequence);
 
         // Act
         var mineByOrdinal = await defaults.ReadByOrdinalAsync(workflow, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
@@ -180,8 +180,8 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         var theirListing = await acmes.ReadByOrdinalAsync(new VirtualStreamName(VirtualStreamKind.Streams, string.Empty), Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
 
         // Assert: dense from zero in each tenant, each read its own tenant's events.
-        mineByOrdinal.Select(record => (record.Stream, record.Position, record.Ordinal)).ShouldBe([("orders-1", 1L, (long?)0), ("orders-1", 2L, 1)]);
-        theirsByOrdinal.Select(record => (record.Stream, record.Position, record.Ordinal)).ShouldBe([("payments-1", 1L, (long?)0)]);
+        mineByOrdinal.Select(record => (record.Stream, record.Sequence, record.Ordinal)).ShouldBe([("orders-1", 1L, (long?)0), ("orders-1", 2L, 1)]);
+        theirsByOrdinal.Select(record => (record.Stream, record.Sequence, record.Ordinal)).ShouldBe([("payments-1", 1L, (long?)0)]);
         theirListing.Select(record => record.Stream).ShouldBe(["payments-1"]);
     }
 

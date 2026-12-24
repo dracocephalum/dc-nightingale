@@ -119,8 +119,9 @@ message RecordedEvent {
   string stream = 2;
   // 0-based within the stream.
   sint64 revision = 3;
-  // Global position; the same number in every stream the event appears in.
-  sint64 position = 4;
+  // The event's number in its store partition's sequence, the store's own
+  // name for it; the same number in every stream the event appears in.
+  sint64 sequence = 4;
   // Stored verbatim as the client sent it.
   string event_type = 5;
   // Server clock at commit.

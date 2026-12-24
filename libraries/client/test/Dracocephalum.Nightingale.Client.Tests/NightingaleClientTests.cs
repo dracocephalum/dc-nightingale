@@ -72,7 +72,7 @@ public sealed class NightingaleClientTests
     {
         // Arrange
         var writer = new RecordingWriter<AppendToStreamsRequest>();
-        var response = new AppendToStreamsResponse { Appended = { new AppendedStream { Stream = "orders-1", Revision = 4, Position = 40 }, new AppendedStream { Stream = "$$payments-1", Revision = 0, Position = 41 } } };
+        var response = new AppendToStreamsResponse { Appended = { new AppendedStream { Stream = "orders-1", Revision = 4, Sequence = 40 }, new AppendedStream { Stream = "$$payments-1", Revision = 0, Sequence = 41 } } };
         var invoker = A.Fake<CallInvoker>();
         A.CallTo(() => invoker.AsyncClientStreamingCall(A<Method<AppendToStreamsRequest, AppendToStreamsResponse>>._, A<string>._, A<CallOptions>._))
             .Returns(new AsyncClientStreamingCall<AppendToStreamsRequest, AppendToStreamsResponse>(writer, Task.FromResult(response), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { }));
@@ -110,7 +110,7 @@ public sealed class NightingaleClientTests
         var writer = new RecordingWriter<AppendRequest>();
         var invoker = A.Fake<CallInvoker>();
         A.CallTo(() => invoker.AsyncClientStreamingCall(A<Method<AppendRequest, AppendResponse>>._, A<string>._, A<CallOptions>._))
-            .Returns(new AsyncClientStreamingCall<AppendRequest, AppendResponse>(writer, Task.FromResult(new AppendResponse { Revision = 4, Position = 40 }), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { }));
+            .Returns(new AsyncClientStreamingCall<AppendRequest, AppendResponse>(writer, Task.FromResult(new AppendResponse { Revision = 4, Sequence = 40 }), Task.FromResult(new Metadata()), () => Status.DefaultSuccess, () => [], () => { }));
         await using var sut = new NightingaleClient(invoker);
         EventData[] events = [new(Guid.NewGuid(), "a", "{}"u8.ToArray()), new(Guid.NewGuid(), "b", "{}"u8.ToArray())];
 

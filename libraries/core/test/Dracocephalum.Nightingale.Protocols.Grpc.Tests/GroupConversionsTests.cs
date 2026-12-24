@@ -206,7 +206,7 @@ public sealed class GroupConversionsTests
     public void ToParkedMessageInfo_ShouldCarryEveryField()
     {
         // Arrange
-        var wire = new ParkedMessage { Number = 3, EventId = EventId, Reason = "refused", RetryCount = 10, ParkedAt = Timestamp.FromDateTimeOffset(Created), Position = 40, Revision = 5 };
+        var wire = new ParkedMessage { Number = 3, EventId = EventId, Reason = "refused", RetryCount = 10, ParkedAt = Timestamp.FromDateTimeOffset(Created), Sequence = 40, Revision = 5 };
 
         // Act
         var info = wire.ToParkedMessageInfo();
@@ -219,7 +219,7 @@ public sealed class GroupConversionsTests
     public void ToOutboxMessageInfo_ShouldCarryEveryField()
     {
         // Arrange
-        var wire = new OutboxMessage { Number = 3, EventId = EventId, Reason = "timed out", RetryCount = 2, DueAt = Timestamp.FromDateTimeOffset(Created), Position = 40, Revision = 5 };
+        var wire = new OutboxMessage { Number = 3, EventId = EventId, Reason = "timed out", RetryCount = 2, DueAt = Timestamp.FromDateTimeOffset(Created), Sequence = 40, Revision = 5 };
 
         // Act
         var info = wire.ToOutboxMessageInfo();

@@ -35,7 +35,7 @@ public sealed class GapTests
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
             var head = tail.Head;
-            while (head < after.Position && !timeout.IsCancellationRequested)
+            while (head < after.Sequence && !timeout.IsCancellationRequested)
             {
                 try
                 {
@@ -47,8 +47,8 @@ public sealed class GapTests
             }
 
             // Assert: the numbers were lost, and the head went past them.
-            after.Position.ShouldBeGreaterThan(before.Position + 1);
-            head.ShouldBeGreaterThanOrEqualTo(after.Position, $"the head stayed at {head}, held by the numbers lost after {before.Position}, for 30 s against a stale threshold of 3 s");
+            after.Sequence.ShouldBeGreaterThan(before.Sequence + 1);
+            head.ShouldBeGreaterThanOrEqualTo(after.Sequence, $"the head stayed at {head}, held by the numbers lost after {before.Sequence}, for 30 s against a stale threshold of 3 s");
         }
         finally
         {

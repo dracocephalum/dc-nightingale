@@ -135,7 +135,7 @@ public sealed class ReadStreamResultTests
         var records = await sut.ToListAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        records.ShouldHaveSingleItem().Position.ShouldBe(10);
+        records.ShouldHaveSingleItem().Sequence.ShouldBe(10);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class ReadStreamResultTests
         Id = Guid.NewGuid().ToString("D"),
         Stream = stream,
         Revision = revision,
-        Position = position,
+        Sequence = position,
         EventType = "order_placed",
         Created = Timestamp.FromDateTimeOffset(At),
         Data = ByteString.CopyFromUtf8("{}"),

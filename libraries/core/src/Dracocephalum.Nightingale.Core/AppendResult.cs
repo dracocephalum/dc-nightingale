@@ -5,5 +5,5 @@ namespace Dracocephalum.Nightingale;
 /// stream expects <see cref="Revision"/>.
 /// </summary>
 /// <param name="Revision">Zero-based revision of the last event written.</param>
-/// <param name="Position">Global position of the last event written.</param>
-public sealed record AppendResult(long Revision, long Position);
+/// <param name="Sequence">The sequence of the last event written: its number in its store partition's sequence.</param>
+public sealed record AppendResult(long Revision, long Sequence);

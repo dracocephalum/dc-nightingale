@@ -106,7 +106,7 @@ public sealed class NightingaleClient : IAsyncDisposable
             }
 
             var response = await call.ResponseAsync.ConfigureAwait(false);
-            return new AppendResult(response.Revision, response.Position);
+            return new AppendResult(response.Revision, response.Sequence);
         }
         catch (RpcException exception)
         {
@@ -174,7 +174,7 @@ public sealed class NightingaleClient : IAsyncDisposable
             }
 
             var response = await call.ResponseAsync.ConfigureAwait(false);
-            return response.Appended.Select(appended => new StreamAppendResult(appended.Stream, appended.Revision, appended.Position)).ToList();
+            return response.Appended.Select(appended => new StreamAppendResult(appended.Stream, appended.Revision, appended.Sequence)).ToList();
         }
         catch (RpcException exception)
         {
@@ -317,7 +317,7 @@ public sealed class NightingaleClient : IAsyncDisposable
         return await CallWithErrorMappingAsync(async () =>
         {
             var response = await _streams.ResetAsync(new ResetRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new AppendResult(response.Revision, response.Position);
+            return new AppendResult(response.Revision, response.Sequence);
         }).ConfigureAwait(false);
     }
 
@@ -399,7 +399,7 @@ public sealed class NightingaleClient : IAsyncDisposable
             var response = await _streams.SetStreamMetadataAsync(
                 new SetStreamMetadataRequest { Stream = stream, ExpectedRevision = expected.ToInt64(), Metadata = metadata.ToWire() },
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new AppendResult(response.Revision, response.Position);
+            return new AppendResult(response.Revision, response.Sequence);
         }).ConfigureAwait(false);
     }
 
