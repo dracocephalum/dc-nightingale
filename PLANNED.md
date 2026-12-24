@@ -764,3 +764,136 @@ ships:
 - **Its own types.** Marten's "stream already exists" is not the shared
   JasperFx exception, and an append to an archived stream throws its own; it
   has no hard delete or un-archive, so `Delete` is the gateway's statement.
+
+## A position that carries its kind
+
+A number a caller reads by is a `long` today, and which number it is follows
+from the call: a revision in a plain stream, a sequence position in `$all`
+and in a virtual stream, an ordinal under ordinal numbering. Nothing stops a
+position saved off `$all` from resuming a plain stream. The same looseness
+named a stream's first and last numbers its "head", `StreamHead`, where
+`GLOSSARY.md` keeps that word for the sequence head. One type settles both:
+every stream read, plain or virtual, has positions, and a position says
+which kind it is.
+
+**The type.** `StreamPosition`, in Core, keeps its name and gains a kind,
+`StreamPositionKind { Any = 0, Revision, Sequence, Ordinal }`:
+
+- **`Any` is a position whose kind was not stated**; the call that takes it
+  gives it the kind its stream has. It is what a caller types by hand, and
+  the zero value, so `default` is `Any` at 0, the start.
+- **A stated kind is checked**: one the stream does not have is refused with
+  an `ArgumentException`, by the client before the call, since Core parses a
+  virtual stream's name, and by the server for any other client. A plain
+  stream has revisions, `$all` sequence positions, a virtual stream sequence
+  positions or, where asked for, ordinals.
+- **What the library hands back is never `Any`**: a range, a subscription's
+  last, a checkpoint, a group's start as the server holds it. So a position
+  saved and resumed from is checked, and one typed by hand is trusted.
+
+**Making one.**
+
+| Wanted | Written |
+|---|---|
+| The stream decides | `StreamPosition.Start`, `StreamPosition.End`, `StreamPosition.From(42)` |
+| A stated kind | `StreamPosition.Revision.From(42)`, `StreamPosition.Sequence.Start`, `StreamPosition.Ordinal.End` |
+
+- `StreamPosition.Revision`, `.Sequence` and `.Ordinal` are static
+  properties of a nested type, `StreamPosition.Numbering`, with `Start`,
+  `End` and `From(long)`. A kind's `Start` is its position 0, and `End` is
+  after its last event, never an event.
+- `StreamPosition.Start` and `StreamPosition.End`, with no kind, are of a
+  nested type, `StreamPosition.Boundary`, that converts implicitly to an
+  `Any` position; it is reached only through those two properties, and its
+  default is the start.
+- Ordinal numbering is asked for by the kind, `StreamPosition.Ordinal.End`,
+  and the public `Numbering` enum and every `numbering` parameter go.
+  `GroupSettings.Numbering` goes likewise: the kind of `Start` says it.
+
+**Comparing.**
+
+- **`==` and `!=` do not compile**: the type declares them obsolete as
+  errors, with a message that names what to write. Two positions are asked
+  about by a method, so that which question is asked is on the page.
+- **`Equals` is the strict one**, kind and number, with `GetHashCode` to
+  match: a position is a dictionary key, and a record that holds one keeps
+  its equality. `Any` equals only `Any`.
+- **`Matches(other)` is the lenient one**: the numbers are equal and the
+  kinds are, or either is `Any`. It is not an equality, and is not
+  transitive.
+- **`IsStart` and `IsEnd`** ask whether a position is a kind's start or end,
+  whichever kind.
+- **`CompareTo` and the ordering operators throw across kinds**, and with
+  `Any`; the end sorts after every position of its kind.
+- **`Value` throws on the end**, which has no number: it is kept as the
+  largest `long`, and arithmetic on that is a mistake that should not pass.
+
+**A stream's range.** `StreamHead` becomes `StreamRange`, a record with a
+checked constructor and no `init`, so that `with` cannot get round it:
+`First`, where reading the stream begins, and `Last`, where it ends, of one
+kind, which the range gives as `Kind`; neither is `Any` or an end. Neither
+is promised to be an event, and `First` may be beyond `Last`: a stream whose
+metadata hides every event reports that, and `$all` reports 0 and the
+sequence head. A stream with no events has no range. The names are `First`
+and `Last`, as the wire's, and not `Start` and `End`, which are the
+positions above.
+
+- The client's `ReadStreamResult.Head` becomes `StreamRange`, and the
+  server's `StreamSlice.Head` likewise: a slice is a page of events, and
+  carries the range of the stream it was read from.
+- The subscription messages' `Head`, on `Confirmed`, `CaughtUp` and
+  `FellBehind`, becomes `StreamLast`, a `StreamPosition?`: the same value as
+  a range's `Last`, and `null`, never -1, for a stream with no events.
+- "Head" then means only the sequence head, and "tail" what follows one.
+  The ports `VirtualHeadAsync` and `OrdinalHeadAsync` become
+  `GetVirtualStreamRangeAsync`, whose `head` parameter is the sequence head
+  and is named so, and `GetOrdinalRangeAsync`.
+
+**The wire.** Numbers stay `sint64`, and no field changes its number.
+
+- `enum StreamPositionKind`, with `STREAM_POSITION_KIND_ANY = 0`, so a
+  request that sets none is a caller that stated none; a field
+  `stream_position_kind` beside each `oneof` a position starts from, in
+  `ReadRequest` and in a group's settings, in place of `numbering`.
+- `StreamBounds` becomes `StreamRange` and `ReadResponse.head` `range`; the
+  three `head` fields become `stream_last`, `optional`, so that an empty
+  stream is a field not set.
+- The `oneof` of start, end and position is already the type's shape.
+
+**Where it stops.**
+
+- Core, the client and the wire's conversions take the type. The server's
+  ports keep `long` where a method is already of one kind, the plain
+  reader, the virtual one, the ordinal one; the sequence heads, the tails
+  and the sequencer deal only in sequence positions and keep `long`.
+- `SubscriptionParkedNumber`, the server's own enum of which number a parked
+  message is addressed by, is `StreamPositionKind` under another name, and
+  goes.
+- `EventRecord` keeps `Revision`, `Position` and `Ordinal` as `long`: each
+  name says its kind. Which of them a read resumes by is the locus of
+  `UNSUPPORTED.md`; this type is what it would be made of, as one more
+  property the client sets, and it stays there until asked for.
+- A group's row keeps its start as a nullable number, null for the end, and
+  its `Numbering` column becomes the kind; the migration is generated again.
+- A group's settings do not come back equal to what was sent: `Start` is
+  sent as `Any` and held with its kind.
+
+**The words.** `GLOSSARY.md`'s *Position* becomes the umbrella, a place in
+a stream as read, and today's meaning becomes *sequence position*, beside
+*revision* and *ordinal*; *Stream range* is added. `DESIGN.md` and
+`VARIANCES.md` say "position" for a sequence position throughout, and
+follow.
+
+**Not decided.**
+
+- Whether `EventRecord.Position` and `AppendResult.Position` are renamed
+  `SequencePosition` with the glossary.
+- An implicit conversion from `long` to an `Any` position, so that a call
+  takes `42`. Left out to begin with.
+- `StreamPosition.After(position)`, the next position of the same kind, in
+  place of the caller's own `+ 1` when resuming: a start is inclusive.
+- Whether a null check of a `StreamPosition?` must be `is null`, which the
+  compiler decides where `==` is an error.
+
+When: before the naming review's Core renames (`TODO.md`), which are made on
+top of it, and before a first release, after which a rename costs an alias.
