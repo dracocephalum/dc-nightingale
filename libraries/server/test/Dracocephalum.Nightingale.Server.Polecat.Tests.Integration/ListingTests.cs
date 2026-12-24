@@ -32,7 +32,7 @@ public sealed class ListingTests(SqlServerTestDatabase database)
         var before = await IndexUseAsync(Index);
 
         // Act
-        var head = await sut.VirtualHeadAsync(stream, last.Position, TestContext.Current.CancellationToken);
+        var head = await sut.GetVirtualStreamRangeAsync(stream, last.Position, TestContext.Current.CancellationToken);
         var count = await sut.CountVirtualAsync(stream, 0, last.Position, TestContext.Current.CancellationToken);
         var after = await IndexUseAsync(Index);
         var events = await sut.ReadVirtualAsync(stream, Direction.Forwards, 1, last.Position, 10, TestContext.Current.CancellationToken);
@@ -40,7 +40,7 @@ public sealed class ListingTests(SqlServerTestDatabase database)
         // Assert: the bounds and the count are the index's alone, so they seek it at any size.
         events.Select(e => e.Position).ShouldBe([firstPosition, last.Position]);
         events.ShouldAllBe(e => e.Metadata[MetadataKeys.CorrelationId]!.GetValue<string>() == workflow);
-        head.ShouldBe(new StreamHead(firstPosition, last.Position));
+        head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, firstPosition, last.Position));
         count.ShouldBe(2);
         (after.Seeks - before.Seeks).ShouldBe(3, "the bounds are a seek from each end, the count one more");
         after.Scans.ShouldBe(before.Scans);
@@ -83,7 +83,7 @@ public sealed class ListingTests(SqlServerTestDatabase database)
         var categoryStarts = await IndexUseAsync("ix_pc_events_category_starts");
 
         // Act
-        var categoryHead = await sut.VirtualHeadAsync(ofCategory, last.Position, TestContext.Current.CancellationToken);
+        var categoryHead = await sut.GetVirtualStreamRangeAsync(ofCategory, last.Position, TestContext.Current.CancellationToken);
         var categoryCount = await sut.CountVirtualAsync(ofCategory, 0, last.Position, TestContext.Current.CancellationToken);
         var streamsCount = await sut.CountVirtualAsync(streams, from - 1, last.Position, TestContext.Current.CancellationToken);
         var afterStreamStarts = await IndexUseAsync("ix_pc_events_stream_starts");
@@ -95,7 +95,7 @@ public sealed class ListingTests(SqlServerTestDatabase database)
         listed.Where(e => e.Stream.Contains(category, StringComparison.Ordinal)).Select(e => (e.Stream, e.Revision)).ShouldBe([(category + "-1", 0L), ("other" + category + "-1", 0L), (category, 0L), (category + "-2", 0L)]);
         ofCategoryListed.Select(e => e.Stream).ShouldBe([category + "-1", category, category + "-2"]);
         ofCategoryListed.ShouldAllBe(e => e.Revision == 0);
-        categoryHead.ShouldBe(new StreamHead(from, lastStart));
+        categoryHead.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, from, lastStart));
         categoryCount.ShouldBe(3);
         streamsCount.ShouldBeGreaterThanOrEqualTo(4);
         (afterCategoryStarts.Seeks - categoryStarts.Seeks).ShouldBe(3, "the category's bounds are a seek from each end, its count one more");

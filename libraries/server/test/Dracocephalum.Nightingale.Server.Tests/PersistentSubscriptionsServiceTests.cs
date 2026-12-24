@@ -439,7 +439,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(definition.Id), A<CancellationToken>._)).Returns(new LeaseHolder(me, new Uri("http://localhost")));
         A.CallTo(() => _groups.UpdateSettingsAsync(definition.Id, A<GroupSettings>._, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._))
-            .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(new StreamHead(0, 1), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11)] : [])));
+            .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11)] : [])));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
         await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Group = "billing", BufferSize = 1 } }, TestContext.Current.CancellationToken);
@@ -475,9 +475,9 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _groups.DescribeAsync("orders-1", "billing", A<CancellationToken>._))
             .Returns(new SubscriptionGroupSummary(definition, Created, 0, 0, new LeaseHolder(me, new Uri("http://localhost"))));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._))
-            .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(new StreamHead(0, 2), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)] : [])));
+            .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)] : [])));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Backwards, null, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 2, 12)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 2, 12)]));
         var released = Expect(A.CallTo(() => _groups.ReleaseLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(definition.Id), me, A<CancellationToken>._)), Task.CompletedTask);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var first = client.Read(cancellationToken: TestContext.Current.CancellationToken);
@@ -525,7 +525,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var settings = GroupSettings.Default with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 };
         A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("orders-1", "billing", settings, -1));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, settings.BufferSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
         var saved = Expect(A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)), Task.FromResult(true));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
@@ -555,7 +555,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
         A.CallTo(() => _groups.GetAsync("Orders-1", "Billing", A<CancellationToken>._)).Returns(definition);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, definition.Settings.BufferSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var first = client.Read(cancellationToken: TestContext.Current.CancellationToken);
         await first.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Group = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
@@ -641,7 +641,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _groups.DescribeAsync("orders-1", "billing", A<CancellationToken>._))
             .Returns(new SubscriptionGroupSummary(new SubscriptionGroupDefinition("orders-1", "billing", settings, 4), Created, 2, 1, null));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Backwards, null, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 7), [Record("orders-1", 7, 70)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 7), [Record("orders-1", 7, 70)]));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -668,7 +668,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var settings = GroupSettings.Default with { Numbering = Numbering.Ordinal };
         A.CallTo(() => _groups.DescribeAsync("$ce-orders", "billing", A<CancellationToken>._))
             .Returns(new SubscriptionGroupSummary(new SubscriptionGroupDefinition("$ce-orders", "billing", settings, -1), Created, 0, 0, null));
-        A.CallTo(() => _store.OrdinalHeadAsync(new VirtualStreamName(VirtualStreamKind.Category, "orders"), A<CancellationToken>._)).Returns((StreamHead?)null);
+        A.CallTo(() => _store.GetOrdinalRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, "orders"), A<CancellationToken>._)).Returns((StreamRange?)null);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -757,9 +757,9 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _groups.DescribeAsync("orders-1", "billing", A<CancellationToken>._))
             .Returns(new SubscriptionGroupSummary(definition, Created, 0, 0, new LeaseHolder(me, new Uri("http://localhost"))));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._))
-            .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(new StreamHead(0, 1), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11)] : [])));
+            .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11)] : [])));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Backwards, null, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 1, 11)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 1, 11)]));
 
         // The store's listing has the same group with numbers written a while ago, and another
         // that an instance elsewhere runs.

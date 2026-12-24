@@ -595,14 +595,35 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         return name;
     }
 
-    private static ReadResponse CaughtUpAt(long head, DateTimeOffset at) =>
-        new() { CaughtUp = new CaughtUp { Head = head, At = Timestamp.FromDateTimeOffset(at) } };
+    // Where the stream ends is on the wire as stream_last, left unset for a stream with no events,
+    // which the services count as -1.
+    private static ReadResponse ConfirmedAt(string id, long streamLast)
+    {
+        var confirmed = new SubscriptionConfirmed { SubscriptionId = id };
+        if (streamLast >= 0)
+        {
+            confirmed.StreamLast = streamLast;
+        }
+
+        return new ReadResponse { Confirmed = confirmed };
+    }
+
+    private static ReadResponse CaughtUpAt(long streamLast, DateTimeOffset at)
+    {
+        var caughtUp = new CaughtUp { At = Timestamp.FromDateTimeOffset(at) };
+        if (streamLast >= 0)
+        {
+            caughtUp.StreamLast = streamLast;
+        }
+
+        return new ReadResponse { CaughtUp = caughtUp };
+    }
 
     private static ReadResponse CheckpointAt(long position, DateTimeOffset at) =>
         new() { Checkpoint = new Checkpoint { Position = position, At = Timestamp.FromDateTimeOffset(at) } };
 
-    private static ReadResponse FellBehindAt(long head, long behind, DateTimeOffset at) =>
-        new() { FellBehind = new FellBehind { Head = head, EventsBehind = behind, At = Timestamp.FromDateTimeOffset(at) } };
+    private static ReadResponse FellBehindAt(long streamLast, long behind, DateTimeOffset at) =>
+        new() { FellBehind = new FellBehind { StreamLast = streamLast, EventsBehind = behind, At = Timestamp.FromDateTimeOffset(at) } };
 
     private static async Task ReadStreamBounded(IStreamStore store, string stream, ReadRequest request, Direction direction, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
     {
@@ -628,7 +649,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
 
             if (first)
             {
-                await responseStream.WriteAsync(new ReadResponse { Head = new StreamBounds { First = page.Head.First, Last = page.Head.Last } }, cancellationToken).ConfigureAwait(false);
+                await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = page.StreamRange.First.Value, Last = page.StreamRange.Last.Value } }, cancellationToken).ConfigureAwait(false);
                 first = false;
             }
 
@@ -668,7 +689,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             _ => direction == Direction.Forwards ? 0 : head,
         };
 
-        await responseStream.WriteAsync(new ReadResponse { Head = new StreamBounds { First = 0, Last = head } }, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = head } }, cancellationToken).ConfigureAwait(false);
         var remaining = request.Count;
         if (filter is not null)
         {
@@ -730,8 +751,8 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         try
         {
             var page = await ReadPage(store, stream, Direction.Forwards, liveOnly ? long.MaxValue : next, PageSize, cancellationToken).ConfigureAwait(false);
-            var head = page?.Head.Last ?? -1;
-            await responseStream.WriteAsync(new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = id, Head = head } }, cancellationToken).ConfigureAwait(false);
+            var head = page?.StreamRange.Last.Value ?? -1;
+            await responseStream.WriteAsync(ConfirmedAt(id, head), cancellationToken).ConfigureAwait(false);
             if (liveOnly)
             {
                 next = head + 1;
@@ -743,10 +764,10 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                 var behind = false;
                 while (page is not null)
                 {
-                    if (page.Events.Count == PageSize && page.Head.Last > page.Events[^1].Revision && !behind)
+                    if (page.Events.Count == PageSize && page.StreamRange.Last.Value > page.Events[^1].Revision && !behind)
                     {
                         behind = true;
-                        await responseStream.WriteAsync(FellBehindAt(page.Head.Last, page.Head.Last - Math.Max(next, page.Head.First) + 1, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                        await responseStream.WriteAsync(FellBehindAt(page.StreamRange.Last.Value, page.StreamRange.Last.Value - Math.Max(next, page.StreamRange.First.Value) + 1, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
                     }
 
                     foreach (var record in page.Events)
@@ -759,7 +780,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                         next = page.Events[^1].Revision + 1;
                     }
 
-                    head = page.Head.Last;
+                    head = page.StreamRange.Last.Value;
                     if (page.Events.Count < PageSize)
                     {
                         // Read through the head, whatever the stream's metadata hid after the
@@ -845,7 +866,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             // else the catch-up reads whatever the poller has seen and the router delivers the rest.
             var head = request.FromCase == ReadRequest.FromOneofCase.End ? await tail.RefreshAsync(cancellationToken).ConfigureAwait(false) : tail.Head;
             var next = request.GetStartPosition(head);
-            await responseStream.WriteAsync(new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = id, Head = head } }, cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, head), cancellationToken).ConfigureAwait(false);
 
             while (true)
             {
@@ -919,7 +940,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         {
             var head = request.FromCase == ReadRequest.FromOneofCase.End ? await tail.RefreshAsync(cancellationToken).ConfigureAwait(false) : tail.Head;
             var next = request.GetStartPosition(head);
-            await responseStream.WriteAsync(new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = id, Head = head } }, cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, head), cancellationToken).ConfigureAwait(false);
 
             // Positions examined since the last event delivered or checkpoint sent.
             var quiet = 0L;
@@ -987,16 +1008,16 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     }
 
     /// <summary>
-    /// A bounded read of a virtual stream: a snapshot up to the refreshed global head, whose bounds
+    /// A bounded read of a virtual stream: a snapshot up to the refreshed global head, whose range
     /// are the stream's own first and last events. A virtual stream with no events reads as empty,
-    /// with bounds of zero, never as not found.
+    /// with a range of zero, never as not found.
     /// </summary>
     private static async Task ReadVirtualBounded(IStreamStore store, IStoreTail tail, VirtualStreamName stream, ReadRequest request, Direction direction, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
     {
         var head = await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        var bounds = await store.VirtualHeadAsync(stream, head, cancellationToken).ConfigureAwait(false);
-        await responseStream.WriteAsync(new ReadResponse { Head = new StreamBounds { First = bounds?.First ?? 0, Last = bounds?.Last ?? 0 } }, cancellationToken).ConfigureAwait(false);
-        if (bounds is null)
+        var range = await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = range?.First.Value ?? 0, Last = range?.Last.Value ?? 0 } }, cancellationToken).ConfigureAwait(false);
+        if (range is null)
         {
             return;
         }
@@ -1004,14 +1025,14 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         var from = request.FromCase switch
         {
             ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? bounds.Last : bounds.Last + 1,
-            _ => direction == Direction.Forwards ? bounds.First : bounds.Last,
+            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? range.Last.Value : range.Last.Value + 1,
+            _ => direction == Direction.Forwards ? range.First.Value : range.Last.Value,
         };
 
         var remaining = request.Count;
         while (remaining > 0)
         {
-            if (direction == Direction.Forwards ? from > bounds.Last : from < bounds.First)
+            if (direction == Direction.Forwards ? from > range.Last.Value : from < range.First.Value)
             {
                 return;
             }
@@ -1046,10 +1067,10 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         try
         {
             var head = request.FromCase == ReadRequest.FromOneofCase.End ? await tail.RefreshAsync(cancellationToken).ConfigureAwait(false) : tail.Head;
-            var bounds = await store.VirtualHeadAsync(stream, head, cancellationToken).ConfigureAwait(false);
-            var own = bounds?.Last ?? -1;
+            var range = await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false);
+            var own = range?.Last.Value ?? -1;
             var next = request.GetStartPosition(head);
-            await responseStream.WriteAsync(new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = id, Head = own } }, cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, own), cancellationToken).ConfigureAwait(false);
 
             // The first catch-up always says it is done, even with nothing to deliver; a catch-up
             // after a lapse says so only when it delivered.
@@ -1120,17 +1141,17 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     }
 
     /// <summary>
-    /// A bounded read of a virtual stream by ordinal: a snapshot of what is numbered, whose bounds
+    /// A bounded read of a virtual stream by ordinal: a snapshot of what is numbered, whose range
     /// are the lowest and highest ordinal assigned. No head is refreshed, because ordinals are
     /// assigned in atomic batches after commit and every assigned one is readable; what the
     /// sequencer has not reached yet is not in the snapshot. A stream with nothing numbered reads
-    /// as empty, with bounds of zero.
+    /// as empty, with a range of zero.
     /// </summary>
     private static async Task ReadOrdinalBounded(IStreamStore store, VirtualStreamName stream, ReadRequest request, Direction direction, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
     {
-        var bounds = await store.OrdinalHeadAsync(stream, cancellationToken).ConfigureAwait(false);
-        await responseStream.WriteAsync(new ReadResponse { Head = new StreamBounds { First = bounds?.First ?? 0, Last = bounds?.Last ?? 0 } }, cancellationToken).ConfigureAwait(false);
-        if (bounds is null)
+        var range = await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = range?.First.Value ?? 0, Last = range?.Last.Value ?? 0 } }, cancellationToken).ConfigureAwait(false);
+        if (range is null)
         {
             return;
         }
@@ -1138,14 +1159,14 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         var from = request.FromCase switch
         {
             ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? bounds.Last : bounds.Last + 1,
-            _ => direction == Direction.Forwards ? bounds.First : bounds.Last,
+            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? range.Last.Value : range.Last.Value + 1,
+            _ => direction == Direction.Forwards ? range.First.Value : range.Last.Value,
         };
 
         var remaining = request.Count;
         while (remaining > 0)
         {
-            if (direction == Direction.Forwards ? from > bounds.Last : from < bounds.First)
+            if (direction == Direction.Forwards ? from > range.Last.Value : from < range.First.Value)
             {
                 return;
             }
@@ -1180,15 +1201,15 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         var id = Guid.NewGuid().ToString("D");
         var observed = tail.Head;
-        var bounds = await store.OrdinalHeadAsync(stream, cancellationToken).ConfigureAwait(false);
-        var own = bounds?.Last ?? -1;
+        var range = await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false);
+        var own = range?.Last.Value ?? -1;
         var next = request.FromCase switch
         {
             ReadRequest.FromOneofCase.Position => request.Position,
             ReadRequest.FromOneofCase.End => own + 1,
             _ => 0,
         };
-        await responseStream.WriteAsync(new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = id, Head = own } }, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(ConfirmedAt(id, own), cancellationToken).ConfigureAwait(false);
 
         var delivered = true;
         while (true)
@@ -1207,7 +1228,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                 {
                     // Ordinals are dense, so the distance to the highest assigned one is the count,
                     // holes included.
-                    var head = (await store.OrdinalHeadAsync(stream, cancellationToken).ConfigureAwait(false))?.Last ?? own;
+                    var head = (await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false))?.Last.Value ?? own;
                     if (head > page[^1].RequireOrdinal())
                     {
                         behind = true;

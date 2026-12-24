@@ -92,7 +92,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         var all = await sut.ReadAllAsync(Direction.Forwards, appended.Position, set.Position, 10, TestContext.Current.CancellationToken);
         var dataEvents = await sut.ReadVirtualAsync(data, Direction.Forwards, appended.Position, set.Position, 10, TestContext.Current.CancellationToken);
         var metadataEvents = await sut.ReadVirtualAsync(metadata, Direction.Backwards, set.Position, set.Position, 1, TestContext.Current.CancellationToken);
-        var dataHead = await sut.VirtualHeadAsync(data, set.Position, TestContext.Current.CancellationToken);
+        var dataHead = await sut.GetVirtualStreamRangeAsync(data, set.Position, TestContext.Current.CancellationToken);
 
         // Assert: other tests' events may sit between the two positions, so only these two are looked for.
         all.Select(record => record.Position).ShouldContain(appended.Position);
@@ -100,7 +100,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         dataEvents.Select(record => record.Position).ShouldContain(appended.Position);
         dataEvents.ShouldAllBe(record => !record.Type.StartsWith('$'));
         metadataEvents.ShouldHaveSingleItem().Stream.ShouldBe(StreamNames.ToMetadataStream(stream));
-        dataHead.ShouldNotBeNull().Last.ShouldBeLessThan(set.Position);
+        dataHead.ShouldNotBeNull().Last.Value.ShouldBeLessThan(set.Position);
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         var virtualRead = await sut.ReadVirtualAsync(category, Direction.Forwards, 1, appended.Position, 10, TestContext.Current.CancellationToken);
 
         // Assert: metadata is the stream's reads' business, never a virtual stream's or the router's.
-        forwards.ShouldNotBeNull().Head.ShouldBe(new StreamHead(3, 5));
+        forwards.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 3, 5));
         forwards.Events.Select(record => record.Revision).ShouldBe([3, 4, 5]);
         backwards.ShouldNotBeNull().Events.Select(record => record.Revision).ShouldBe([5, 4, 3]);
         eventual.ShouldNotBeNull().Events.ShouldHaveSingleItem().Revision.ShouldBe(3);
@@ -177,7 +177,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         var page = await sut.ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
 
         // Assert: there and empty, as in the reference, never "no stream".
-        page.ShouldNotBeNull().Head.ShouldBe(new StreamHead(100, 1));
+        page.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 100, 1));
         page.Events.ShouldBeEmpty();
     }
 

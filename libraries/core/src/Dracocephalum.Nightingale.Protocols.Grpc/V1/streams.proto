@@ -125,7 +125,7 @@ message ReadRequest {
   oneof mode {
     // At most this many events, then the call completes. Must be positive.
     uint64 count = 6;
-    // Read to the head, report caught_up, then stay live until the client
+    // Read to the stream's last, report caught_up, then stay live until the client
     // cancels the call. Direction must be forwards.
     SubscriptionOptions subscription = 7;
   }
@@ -136,7 +136,7 @@ message ReadRequest {
   // How the numbers in this conversation are read: global positions, the
   // default, or the dense ordinals of a virtual stream. See "Numbering" in
   // shared.proto. Under ORDINAL, `position` above is an ordinal, and so is
-  // every head, checkpoint and count the responses carry.
+  // every range, last, checkpoint and count the responses carry.
   Numbering numbering = 9;
 }
 
@@ -153,12 +153,12 @@ message SubscriptionOptions {}
 message ReadResponse {
   oneof content {
     // Bounded read of an existing stream: always the first message, so a
-    // client learns the stream's bounds and its head before any event.
-    StreamBounds head = 1;
+    // client learns the stream's range before any event.
+    StreamRange range = 1;
 
     // Bounded read of a stream with no events: the only message, then the
     // call completes. Never sent for $all or a virtual stream, which read as
-    // empty instead, nor for a subscription, which is confirmed with head -1
+    // empty instead, nor for a subscription, which is confirmed with no stream_last
     // and waits for the stream's first event.
     StreamNotFound stream_not_found = 2;
 
@@ -173,13 +173,13 @@ message ReadResponse {
     // subscription.
     Checkpoint checkpoint = 5;
 
-    // Subscription: every event up to the head at that moment has been sent.
+    // Subscription: every event up to the stream's last at that moment has been sent.
     // Sent once when the live phase begins, and again whenever the server
     // catches up after a fell_behind.
     CaughtUp caught_up = 6;
 
     // Subscription: the client is consuming slower than the stream grows.
-    // Carries the head and the number of events between the client and it,
+    // Carries the stream's last and the number of events between the client and it,
     // so a consumer can alert on a count rather than on sparse positions.
     FellBehind fell_behind = 7;
   }
@@ -191,7 +191,7 @@ message ReadResponse {
 // events by age on top of it. For $all, `first` is 0 and `last` is the
 // position every event up to which has been committed, the high-water mark;
 // 0 means there are no events yet.
-message StreamBounds {
+message StreamRange {
   sint64 first = 1;
   sint64 last = 2;
 }
@@ -202,10 +202,11 @@ message StreamNotFound {
 
 message SubscriptionConfirmed {
   string subscription_id = 1;
-  // The head at the moment the subscription was confirmed: the last revision
-  // of a stream, or -1 when it has no events yet; the high-water mark of
-  // $all, 0 when there are no events yet.
-  sint64 head = 2;
+  // Where the stream ended at the moment the subscription was confirmed, as
+  // a StreamRange's last: the last revision of a stream, not set when it has
+  // no events yet; the high-water mark of $all, 0 when there are no events
+  // yet.
+  optional sint64 stream_last = 2;
 }
 
 message Checkpoint {
@@ -214,12 +215,13 @@ message Checkpoint {
 }
 
 message CaughtUp {
-  sint64 head = 1;
+  // Not set for a stream with no events yet.
+  optional sint64 stream_last = 1;
   google.protobuf.Timestamp at = 2;
 }
 
 message FellBehind {
-  sint64 head = 1;
+  sint64 stream_last = 1;
   sint64 events_behind = 2;
   google.protobuf.Timestamp at = 3;
 }

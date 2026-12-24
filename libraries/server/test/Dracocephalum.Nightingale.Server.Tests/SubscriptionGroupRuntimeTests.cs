@@ -46,7 +46,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange: three events, room for two; the checkpoint is written every two acknowledgements.
         var events = new[] { Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12) };
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), events));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), events));
         await using var sut = Group("orders-1", checkpoint: -1, consumerBuffer: 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
@@ -68,7 +68,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
         await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
         var second = await Next(sut);
@@ -88,7 +88,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange: one retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 1 });
         var first = await Next(sut);
 
@@ -109,7 +109,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange: no retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 0 });
         var first = await Next(sut);
 
@@ -126,7 +126,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange: room for two; the third event waits for it.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
         await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
         var held = new[] { await Next(sut), await Next(sut) };
 
@@ -148,7 +148,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
 
@@ -165,7 +165,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MessageTimeout = TimeSpan.FromSeconds(30) });
         var first = await Next(sut);
 
@@ -187,9 +187,9 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .Returns(new List<SubscriptionOutboxMessage> { new(Guid.Empty, 50, 5, null, replayed.Id, "poison", 3, Now) });
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 5, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 8), [replayed]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), [replayed]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 9), [Record("orders-1", 9, 90)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 9), [Record("orders-1", 9, 90)]));
         await using var sut = Group("orders-1", checkpoint: 8, consumerBuffer: 2);
 
         // Act
@@ -213,9 +213,9 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // the replayed message goes out before the second live event, the reference's order.
         var replayed = Record("orders-1", 3, 30);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 10), [Record("orders-1", 9, 90), Record("orders-1", 10, 100)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 10), [Record("orders-1", 9, 90), Record("orders-1", 10, 100)]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 3, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 10), [replayed]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 10), [replayed]));
         A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .ReturnsNextFromSequence(
                 new List<SubscriptionOutboxMessage>(),
@@ -246,9 +246,9 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // still on the outbox and must not deliver it again.
         var replayed = Record("orders-1", 3, 30);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 8), []));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), []));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 3, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 8), [replayed]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), [replayed]));
         A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .ReturnsNextFromSequence(
                 new List<SubscriptionOutboxMessage>(),
@@ -376,7 +376,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
         await sut.AcknowledgeAsync([first.Record.Id]);
@@ -421,7 +421,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
         _tail.Number(20);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns(new StreamHead(0, 4));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 4));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 5, 500, A<CancellationToken>._))
             .Returns([Record("orders-9", 0, 33) with { Ordinal = 5 }]);
         await using var sut = Group("$ce-orders", -1, 1, settings => settings with { Numbering = Numbering.Ordinal });
@@ -438,7 +438,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 3), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12), Record("orders-1", 3, 13)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 3), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12), Record("orders-1", 3, 13)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
 
@@ -521,7 +521,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
         await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.DispatchToSingle });
         var second = sut.Join(2, "two");
 
@@ -544,7 +544,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
         await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1 });
         var first = await Next(sut);
         await Next(sut);
@@ -566,7 +566,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange: the checkpoint is written on every acknowledgement, and the store refuses it:
         // the lease is no longer this instance's, and another holds it.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 0, Me, A<CancellationToken>._)).Returns(false);
         A.CallTo(() => _groups.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns(new LeaseHolder("two", new Uri("http://two:5000")));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 });
@@ -588,7 +588,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
         var cause = new InvalidOperationException("updated");

@@ -15,7 +15,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
         var before = sut.ConsumerCount;
@@ -37,7 +37,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         await Next(sut);
 
@@ -58,7 +58,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
         A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .Returns(new List<SubscriptionOutboxMessage> { new(Guid.Empty, 50, 5, null, replayed.Id, "poison", 3, Now) });
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 5, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 8), [replayed]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), [replayed]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
             .Returns((StreamSlice?)null);
         await using var sut = Group("orders-1", checkpoint: 8, consumerBuffer: 1);
@@ -80,9 +80,9 @@ public sealed partial class SubscriptionGroupRuntimeTests
         A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .Returns(new List<SubscriptionOutboxMessage> { new(Guid.Empty, 50, 5, null, Guid.NewGuid(), "poison", 3, Now) });
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 5, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(6, 9), [Record("orders-1", 6, 60)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 6, 9), [Record("orders-1", 6, 60)]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(6, 9), [Record("orders-1", 9, 90)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 6, 9), [Record("orders-1", 9, 90)]));
         await using var sut = Group("orders-1", checkpoint: 8, consumerBuffer: 2);
 
         // Act
@@ -166,9 +166,9 @@ public sealed partial class SubscriptionGroupRuntimeTests
     {
         // Arrange: the stream's last revision is 4 when the group starts, so the feed begins at 5.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, long.MaxValue, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 4), []));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 4), []));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 5, 500, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 5), [Record("orders-1", 5, 50)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 5), [Record("orders-1", 5, 50)]));
         await using var sut = Group("orders-1", -1, 1);
 
         // Act
@@ -185,7 +185,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
         // room for one. The stream's consumer takes the first event and is full, so the second
         // event waits for it while the other consumer has room.
         var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var slice = new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]);
+        var slice = new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnSliceWhenAsync(joined.Task, slice, call.GetArgument<CancellationToken>(4)));
         await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
@@ -226,7 +226,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
         // retry, which frees the room the third event was waiting for, so the retry waits for
         // its consumer while the other has room.
         var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var slice = new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]);
+        var slice = new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnSliceWhenAsync(joined.Task, slice, call.GetArgument<CancellationToken>(4)));
         await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });

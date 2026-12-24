@@ -111,7 +111,7 @@ internal interface IStreamStore
     /// Scans a stretch of <c>$all</c> for the events a filter keeps: forwards, the positions from
     /// <paramref name="from"/> up to the lower of <paramref name="head"/> and
     /// <paramref name="from"/> plus the window; backwards, from <paramref name="from"/> down through
-    /// the window. The stretch bounds what one call examines, whatever the filter keeps of it, so a
+    /// the window. The stretch range what one call examines, whatever the filter keeps of it, so a
     /// selective filter over a large store answers in bounded time and says how far it looked. A
     /// prefix filter is the database's to evaluate, through the indexes where a prefix is a whole
     /// category or type; a regular expression is evaluated in process over the stretch's names.
@@ -141,18 +141,18 @@ internal interface IStreamStore
     Task<IReadOnlyList<EventPointer>> ReadPointersAsync(long from, long head, int count, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Finds the bounds of a virtual stream: the positions of its first and last live events at or
-    /// below <paramref name="head"/>. Its last event is its head; the global head is never reported
-    /// as a virtual stream's.
+    /// Finds the range of a virtual stream: the positions of its first and last live events at or
+    /// below <paramref name="sequenceHead"/>. A virtual stream ends at its own last event; the
+    /// sequence head is never reported as its end.
     /// </summary>
     /// <param name="stream">The virtual stream.</param>
-    /// <param name="head">The highest position to consider.</param>
+    /// <param name="sequenceHead">The highest position to consider.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The bounds, or <see langword="null"/> when the stream has no events at or below the head.</returns>
-    Task<StreamHead?> VirtualHeadAsync(VirtualStreamName stream, long head, CancellationToken cancellationToken);
+    /// <returns>The range, or <see langword="null"/> when the stream has no events at or below it.</returns>
+    Task<StreamRange?> GetVirtualStreamRangeAsync(VirtualStreamName stream, long sequenceHead, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Reads one page of a virtual stream, with the same bounds as <see cref="ReadAllAsync"/>: forwards
+    /// Reads one page of a virtual stream, with the same range as <see cref="ReadAllAsync"/>: forwards
     /// from <paramref name="from"/> up to <paramref name="head"/>, both inclusive, or backwards from
     /// <paramref name="from"/>.
     /// </summary>
@@ -181,21 +181,21 @@ internal interface IStreamStore
     bool OrdinalsEnabled { get; }
 
     /// <summary>
-    /// Finds the bounds of a virtual stream under ordinal numbering: the lowest and highest ordinal
+    /// Finds the range of a virtual stream under ordinal numbering: the lowest and highest ordinal
     /// assigned so far. Ordinals are assigned after commit, so the last one lags the stream's last
     /// event by the sequencer's cadence; a numbered event that was since removed is still counted
-    /// in the bounds and read as a hole.
+    /// in the range and read as a hole.
     /// </summary>
     /// <param name="stream">The virtual stream.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The bounds, or <see langword="null"/> when nothing is numbered yet.</returns>
+    /// <returns>The range, or <see langword="null"/> when nothing is numbered yet.</returns>
     /// <exception cref="OrdinalsNotEnabledException">The store has no ordinals.</exception>
-    Task<StreamHead?> OrdinalHeadAsync(VirtualStreamName stream, CancellationToken cancellationToken);
+    Task<StreamRange?> GetOrdinalRangeAsync(VirtualStreamName stream, CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads one page of a virtual stream by ordinal, live events only, each record carrying its
     /// ordinal. Forwards from <paramref name="from"/> upwards, backwards from it downwards; no head
-    /// bounds the page, because a batch of ordinals is assigned atomically and every assigned
+    /// range the page, because a batch of ordinals is assigned atomically and every assigned
     /// ordinal is committed.
     /// </summary>
     /// <param name="stream">The virtual stream.</param>

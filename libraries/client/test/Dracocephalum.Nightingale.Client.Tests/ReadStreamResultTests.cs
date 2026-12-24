@@ -17,7 +17,7 @@ public sealed class ReadStreamResultTests
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Head = new StreamBounds { First = 0, Last = 1 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 1 } },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
         ]);
@@ -36,7 +36,7 @@ public sealed class ReadStreamResultTests
         (asked.Stream, asked.Direction, asked.Count).ShouldBe(("orders-1", ReadDirection.Backwards, 2UL));
         sut.Stream.ShouldBe("orders-1");
         (await sut.ReadState).ShouldBe(ReadState.Ok);
-        (await sut.Head).ShouldBe(new StreamHead(0, 1));
+        (await sut.StreamRange).ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 1));
         revisions.ShouldBe([1, 0]);
     }
 
@@ -50,7 +50,7 @@ public sealed class ReadStreamResultTests
         // Act
         await using var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var state = await sut.ReadState;
-        var head = await sut.Head;
+        var head = await sut.StreamRange;
         var thrown = await Should.ThrowAsync<StreamNotFoundException>(async () => await sut.FirstAsync(TestContext.Current.CancellationToken));
 
         // Assert
@@ -71,7 +71,7 @@ public sealed class ReadStreamResultTests
 
         // Assert
         (await Should.ThrowAsync<StreamDeletedException>(() => sut.ReadState)).Stream.ShouldBe("orders-1");
-        await Should.ThrowAsync<StreamDeletedException>(() => sut.Head);
+        await Should.ThrowAsync<StreamDeletedException>(() => sut.StreamRange);
         await Should.ThrowAsync<StreamDeletedException>(async () => await sut.FirstAsync(TestContext.Current.CancellationToken));
     }
 
@@ -81,7 +81,7 @@ public sealed class ReadStreamResultTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
             [
-                new ReadResponse { Head = new StreamBounds { First = 0, Last = 5 } },
+                new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 5 } },
                 new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             ],
             FakeUnaryCall.Failure(StatusCode.FailedPrecondition, "STREAM_DELETED", ("stream", "orders-1")));
@@ -100,7 +100,7 @@ public sealed class ReadStreamResultTests
 
         // Assert: the head was known before the failure, and stays known.
         revisions.ShouldBe([0]);
-        (await sut.Head).ShouldBe(new StreamHead(0, 5));
+        (await sut.StreamRange).ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 5));
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class ReadStreamResultTests
 
         // Assert
         await Should.ThrowAsync<InvalidOperationException>(() => sut.ReadState);
-        await Should.ThrowAsync<InvalidOperationException>(() => sut.Head);
+        await Should.ThrowAsync<InvalidOperationException>(() => sut.StreamRange);
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ReadStreamResultTests
         // Arrange: a message with no content this build knows, as a newer server might send.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Head = new StreamBounds { First = 0, Last = 0 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } },
             new ReadResponse(),
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
         ]);
@@ -142,7 +142,7 @@ public sealed class ReadStreamResultTests
     public async Task DisposeAsync_WhenCalledAgain_ShouldDoNothing()
     {
         // Arrange
-        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Head = new StreamBounds { First = 0, Last = 0 } }]);
+        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } }]);
         await using var client = new NightingaleClient(invoker);
         var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await sut.DisposeAsync();

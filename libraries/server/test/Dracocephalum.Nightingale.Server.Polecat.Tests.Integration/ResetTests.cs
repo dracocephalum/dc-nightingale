@@ -37,7 +37,7 @@ public sealed class ResetTests(SqlServerTestDatabase database)
         whileReset.ShouldBeNull();
         kept.Count.ShouldBe(3);
         recreated.Revision.ShouldBe(3);
-        afterwards.ShouldNotBeNull().Head.ShouldBe(new StreamHead(3, 3));
+        afterwards.ShouldNotBeNull().StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 3, 3));
         afterwards.Events.ShouldHaveSingleItem().Revision.ShouldBe(3);
         metadata.Reset.ShouldBeFalse();
         metadata.Metadata.TruncateBefore.ShouldBe(3);
@@ -111,7 +111,7 @@ public sealed class ResetTests(SqlServerTestDatabase database)
         // stream no longer reset, shows every event again.
         back.Revision.ShouldBe(2);
         brought.ShouldNotBeNull().Events.ShouldBeEmpty();
-        brought.Head.ShouldBe(new StreamHead(3, 2));
+        brought.StreamRange.ShouldBe(StreamRange.From(StreamPositionKind.Revision, 3, 2));
         history.ShouldNotBeNull().Events.Select(record => Encoding.UTF8.GetString(record.Data.Span)).ShouldBe(
             ["{\"$tb\":-3}", "{\"$maxCount\":10,\"$tb\":0}", "{\"$maxCount\":10,\"$tb\":3}"]);
         undone.ShouldNotBeNull().Events.Select(record => record.Revision).ShouldBe([0, 1, 2]);

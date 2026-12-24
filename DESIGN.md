@@ -34,7 +34,7 @@ services connected over gRPC.
 | `server` (Polecat backend) | `PolecatStreamStore`, the SQL Server reads and horizon the server's tails keep the sequence heads by, the statement the ordinal sequencer numbers a batch with, the schema additions, the initializer that owns the database, and the default host | the wire |
 
 The port is deliberately small: append with an expected state, read a bounded
-slice. Everything the contract adds, paging, the head-first read order, error
+slice. Everything the contract adds, paging, the range-first read order, error
 mapping, lives in the service above it, once, for every backend.
 
 ## The seams
@@ -448,7 +448,7 @@ group where it runs*.
 
 `IStoreTail` is the seam for liveness: each subscription waits on the tails
 of seam 4 instead of polling the store, so a thousand subscribers cost the
-store one poll per interval. A subscription confirms with the head, catches
+store one poll per interval. A subscription confirms with the stream's last, catches
 up in pages, says so, then delivers whatever each advance brings, through
 `StreamRouter`, one per tenant's store, which reads each advance once for
 every subscription that follows it. It reads where the advanced range's

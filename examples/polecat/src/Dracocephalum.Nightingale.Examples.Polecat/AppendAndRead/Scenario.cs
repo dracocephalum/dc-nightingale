@@ -17,7 +17,7 @@ public static class Scenario
     /// <summary>What the run observed, in the order the steps happened.</summary>
     /// <param name="Stream">The stream the run used.</param>
     /// <param name="AppendedRevision">The revision the first append reported.</param>
-    /// <param name="Head">The head the first read reported.</param>
+    /// <param name="StreamRange">The stream.s range the first read reported.</param>
     /// <param name="ReadForwards">Event types read forwards from the start.</param>
     /// <param name="ReadBackwards">Event types read backwards from the end, at most two.</param>
     /// <param name="CorrelationId">The correlation id read back from the first event's metadata.</param>
@@ -27,7 +27,7 @@ public static class Scenario
     public sealed record Report(
         string Stream,
         long AppendedRevision,
-        StreamHead Head,
+        StreamRange StreamRange,
         IReadOnlyList<string> ReadForwards,
         IReadOnlyList<string> ReadBackwards,
         string? CorrelationId,
@@ -62,10 +62,10 @@ public static class Scenario
 
         var forwards = new List<string>();
         string? correlation = null;
-        StreamHead? head;
+        StreamRange? head;
         await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken))
         {
-            head = await read.Head.ConfigureAwait(false);
+            head = await read.StreamRange.ConfigureAwait(false);
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 forwards.Add(record.Type);

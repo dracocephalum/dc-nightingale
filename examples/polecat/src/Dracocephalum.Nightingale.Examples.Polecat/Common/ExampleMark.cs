@@ -24,17 +24,17 @@ public static class ExampleMark
         while (true)
         {
             // Consumed to its end, so the server completes the call itself.
-            StreamHead? head;
+            StreamRange? head;
             await using (var read = client.ReadAllAsync(Direction.Backwards, StreamPosition.End, maxCount: 1, cancellationToken: cancellationToken))
             {
-                head = await read.Head.ConfigureAwait(false);
+                head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
                 {
                     _ = record;
                 }
             }
 
-            if (head is { } reached && reached.Last >= position)
+            if (head is { } reached && reached.Last.Value >= position)
             {
                 return;
             }

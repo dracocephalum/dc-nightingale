@@ -143,7 +143,7 @@ public sealed class ManagementTests : IAsyncLifetime
         var credentials = new Protocols.Grpc.V1.Credentials.CredentialsClient(_channel);
         var streams = new Streams.StreamsClient(_channel);
         var admin = Headers("admin", AdminPassword);
-        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(new StreamHead(0, -1), []));
+        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), []));
 
         // Act
         var made = (await tenants.CreateAsync(new CreateTenantRequest { Name = "shipping" }, admin, cancellationToken: TestContext.Current.CancellationToken)).Tenant;

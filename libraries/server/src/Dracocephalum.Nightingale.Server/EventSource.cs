@@ -104,7 +104,7 @@ internal static class EventSource
                 // feed before the first revision, and every live event would be ahead of it.
                 if (page.Events.Count < pageSize)
                 {
-                    next = Math.Max(next, page.Head.Last + 1);
+                    next = Math.Max(next, page.StreamRange.Last.Value + 1);
                     break;
                 }
             }

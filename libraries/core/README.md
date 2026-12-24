@@ -13,7 +13,7 @@ The abstractions and the wire contract every other component builds on.
 
 Two assemblies. `Dracocephalum.Nightingale.Core` holds the value types and
 exceptions every other component shares — `StreamPosition`, `StreamState`,
-`EventData`, `EventRecord`, `StreamHead`, `AppendResult`, the stream, group,
+`EventData`, `EventRecord`, `StreamPosition`, `StreamRange`, `AppendResult`, the stream, group,
 credential and tenant exceptions and `NightingaleJson`, the one set of
 serializer options for JSON that passes through — and references no wire
 package: the domain knows nothing of any transport, and the compiler holds it

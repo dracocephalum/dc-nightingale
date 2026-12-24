@@ -414,7 +414,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var first = Record("orders-1", 0, 10, "order_placed");
         var second = Record("orders-1", 1, 11, "order_paid");
         A.CallTo(() => _store.ReadEventualAsync("orders-1", Direction.Forwards, null, 2, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [first, second]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [first, second]));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
@@ -422,7 +422,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages.Count.ShouldBe(3);
-        messages[0].Head.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(1));
+        messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(1));
         messages[1].Event.ShouldSatisfyAllConditions(
             record => record.Id.ShouldBe(first.Id.ToString("D")),
             record => record.Revision.ShouldBe(0),
@@ -438,7 +438,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _store.ReadEventualAsync("orders-1", Direction.Backwards, null, 5, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 1, 11, "order_paid"), Record("orders-1", 0, 10, "order_placed")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 1, 11, "order_paid"), Record("orders-1", 0, 10, "order_placed")]));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
@@ -446,7 +446,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages.Select(message => message.ContentCase).ShouldBe(
-            [ReadResponse.ContentOneofCase.Head, ReadResponse.ContentOneofCase.Event, ReadResponse.ContentOneofCase.Event]);
+            [ReadResponse.ContentOneofCase.Range, ReadResponse.ContentOneofCase.Event, ReadResponse.ContentOneofCase.Event]);
         messages[1].Event.Revision.ShouldBe(1);
         messages[2].Event.Revision.ShouldBe(0);
     }
@@ -497,7 +497,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$all", Start = new(), Count = 10, Filter = new Filter { EventType = new Expression { Prefix = { "order" } } } });
 
         // Assert
-        messages[0].Head.Last.ShouldBe(5000);
+        messages[0].Range.Last.ShouldBe(5000);
         messages.Skip(1).Select(message => message.Event.Position).ShouldBe([7, 900, 4500]);
     }
 
@@ -524,12 +524,12 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Assert: the quiet stretch is checkpointed at its end before caught up; live, the order is
         // delivered, the two shipments count towards a checkpoint, and caught up names the last
         // position examined.
-        catchUp[0].Confirmed.Head.ShouldBe(3000);
+        catchUp[0].Confirmed.StreamLast.ShouldBe(3000);
         catchUp[1].Checkpoint.Position.ShouldBe(3000);
-        catchUp[2].CaughtUp.Head.ShouldBe(3000);
+        catchUp[2].CaughtUp.StreamLast.ShouldBe(3000);
         live[0].Event.Position.ShouldBe(3001);
         live[1].Checkpoint.Position.ShouldBe(3003);
-        live[2].CaughtUp.Head.ShouldBe(3003);
+        live[2].CaughtUp.StreamLast.ShouldBe(3003);
     }
 
     [Fact]
@@ -545,7 +545,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$all", Start = new(), Count = 3 });
 
         // Assert
-        messages[0].Head.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(20));
+        messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(20));
         messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 7, 9]);
     }
 
@@ -575,7 +575,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$all", Start = new(), Count = 10 });
 
         // Assert
-        messages.ShouldHaveSingleItem().Head.Last.ShouldBe(0);
+        messages.ShouldHaveSingleItem().Range.Last.ShouldBe(0);
     }
 
     [Fact]
@@ -585,11 +585,11 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange: the live event comes through the router, which reads where the advanced range's
         // events are, then the stream's own events from the first revision pointed at.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, StreamsService.PageSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 1), [Record("orders-1", 0, 10, "a"), Record("orders-1", 1, 11, "b")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10, "a"), Record("orders-1", 1, 11, "b")]));
         A.CallTo(() => _store.ReadPointersAsync(1, 15, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("shipments-1", 0, 14, "shipment_sent"), new EventPointer("orders-1", 2, 15, "c")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 2, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 2, 15, "c")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 2, 15, "c")]));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Read(new ReadRequest { Stream = "orders-1", Start = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -599,13 +599,13 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert: the other stream's event was pointed at and never read.
-        catchUp[0].Confirmed.Head.ShouldBe(1);
+        catchUp[0].Confirmed.StreamLast.ShouldBe(1);
         catchUp[0].Confirmed.SubscriptionId.ShouldNotBeNullOrEmpty();
         catchUp[1].Event.Revision.ShouldBe(0);
         catchUp[2].Event.Revision.ShouldBe(1);
-        catchUp[3].CaughtUp.Head.ShouldBe(1);
+        catchUp[3].CaughtUp.StreamLast.ShouldBe(1);
         live[0].Event.Revision.ShouldBe(2);
-        live[1].CaughtUp.Head.ShouldBe(2);
+        live[1].CaughtUp.StreamLast.ShouldBe(2);
         A.CallTo(() => _store.ReadAsStoredAsync("shipments-1", A<long>._, A<int>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
@@ -615,13 +615,13 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange: revision 2 took a number below the mark and revision 1 one above it, which an
         // append whose number landed past a gap does; the router brings 2 first.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, StreamsService.PageSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10, "a")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10, "a")]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 1, StreamsService.PageSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 1, 22, "b"), Record("orders-1", 2, 20, "c")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 1, 22, "b"), Record("orders-1", 2, 20, "c")]));
         A.CallTo(() => _store.ReadPointersAsync(1, 20, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("orders-1", 2, 20, "c")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 2, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 2), [Record("orders-1", 2, 20, "c")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 2, 20, "c")]));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Read(new ReadRequest { Stream = "orders-1", Start = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -631,14 +631,14 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 3);
 
         // Assert: nothing out of order, nothing twice.
-        catchUp[2].CaughtUp.Head.ShouldBe(0);
+        catchUp[2].CaughtUp.StreamLast.ShouldBe(0);
         live[0].Event.Revision.ShouldBe(1);
         live[1].Event.Revision.ShouldBe(2);
-        live[2].CaughtUp.Head.ShouldBe(2);
+        live[2].CaughtUp.StreamLast.ShouldBe(2);
     }
 
     [Fact]
-    public async Task Read_WhenSubscribingToAStreamThatDoesNotExistYet_ShouldConfirmWithMinusOneAndWaitForIt()
+    public async Task Read_WhenSubscribingToAStreamThatDoesNotExistYet_ShouldConfirmWithNoStreamLastAndWaitForIt()
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, StreamsService.PageSize, A<CancellationToken>._))
@@ -646,7 +646,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         A.CallTo(() => _store.ReadPointersAsync(1, 10, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("orders-1", 0, 10, "a")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 0, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-1", 0, 10, "a")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10, "a")]));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Read(new ReadRequest { Stream = "orders-1", Start = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -656,10 +656,10 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert
-        confirmed[0].Confirmed.Head.ShouldBe(-1);
-        confirmed[1].CaughtUp.Head.ShouldBe(-1);
+        confirmed[0].Confirmed.HasStreamLast.ShouldBeFalse();
+        confirmed[1].CaughtUp.HasStreamLast.ShouldBeFalse();
         live[0].Event.Revision.ShouldBe(0);
-        live[1].CaughtUp.Head.ShouldBe(0);
+        live[1].CaughtUp.StreamLast.ShouldBe(0);
     }
 
     [Fact]
@@ -669,11 +669,11 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // read from the start is empty; revision 5 is then the next to deliver, not an event ahead
         // of revision 0 to read the stream again for.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, StreamsService.PageSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(10, 4), []));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 10, 4), []));
         A.CallTo(() => _store.ReadPointersAsync(1, 30, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("orders-1", 5, 30, "f")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 5, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 5), [Record("orders-1", 5, 30, "f")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 5), [Record("orders-1", 5, 30, "f")]));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Read(new ReadRequest { Stream = "orders-1", Start = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -683,10 +683,10 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert
-        confirmed[0].Confirmed.Head.ShouldBe(4);
-        confirmed[1].CaughtUp.Head.ShouldBe(4);
+        confirmed[0].Confirmed.StreamLast.ShouldBe(4);
+        confirmed[1].CaughtUp.StreamLast.ShouldBe(4);
         live[0].Event.Revision.ShouldBe(5);
-        live[1].CaughtUp.Head.ShouldBe(5);
+        live[1].CaughtUp.StreamLast.ShouldBe(5);
         A.CallTo(() => _store.ReadAsync("orders-1", A<Direction>._, A<long?>._, A<int>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
@@ -695,11 +695,11 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, long.MaxValue, StreamsService.PageSize, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 4), []));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 4), []));
         A.CallTo(() => _store.ReadPointersAsync(1, 30, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("orders-1", 5, 30, "f")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 5, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 5), [Record("orders-1", 5, 30, "f")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 5), [Record("orders-1", 5, 30, "f")]));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Read(new ReadRequest { Stream = "orders-1", End = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -709,10 +709,10 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert
-        confirmed[0].Confirmed.Head.ShouldBe(4);
-        confirmed[1].CaughtUp.Head.ShouldBe(4);
+        confirmed[0].Confirmed.StreamLast.ShouldBe(4);
+        confirmed[1].CaughtUp.StreamLast.ShouldBe(4);
         live[0].Event.Revision.ShouldBe(5);
-        live[1].CaughtUp.Head.ShouldBe(5);
+        live[1].CaughtUp.StreamLast.ShouldBe(5);
     }
 
     [Fact]
@@ -733,11 +733,11 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert
-        catchUp[0].Confirmed.Head.ShouldBe(2);
+        catchUp[0].Confirmed.StreamLast.ShouldBe(2);
         catchUp.Skip(1).Take(2).Select(message => message.Event.Position).ShouldBe([1, 2]);
-        catchUp[3].CaughtUp.Head.ShouldBe(2);
+        catchUp[3].CaughtUp.StreamLast.ShouldBe(2);
         live[0].Event.Position.ShouldBe(3);
-        live[1].CaughtUp.Head.ShouldBe(3);
+        live[1].CaughtUp.StreamLast.ShouldBe(3);
     }
 
     [Fact]
@@ -746,7 +746,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange: the global head is 20; the category's own bounds are what the client learns.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(orders, 20, A<CancellationToken>._)).Returns(new StreamHead(5, 17));
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 5, 17));
         A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Forwards, 5, 20, 10, A<CancellationToken>._))
             .Returns([Record("orders-1", 0, 5, "a"), Record("orders-2", 0, 9, "b"), Record("orders-1", 1, 17, "c")]);
         var client = new Streams.StreamsClient(_channel);
@@ -755,7 +755,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10 });
 
         // Assert
-        messages[0].Head.ShouldSatisfyAllConditions(head => head.First.ShouldBe(5), head => head.Last.ShouldBe(17));
+        messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(5), head => head.Last.ShouldBe(17));
         messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 9, 17]);
     }
 
@@ -765,14 +765,14 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange
         var placed = new VirtualStreamName(VirtualStreamKind.EventType, "OrderPlaced");
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(placed, 20, A<CancellationToken>._)).Returns((StreamHead?)null);
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(placed, 20, A<CancellationToken>._)).Returns((StreamRange?)null);
         var client = new Streams.StreamsClient(_channel);
 
         // Act
         var messages = await ReadAll(client, new ReadRequest { Stream = "$et-OrderPlaced", Start = new(), Count = 10 });
 
         // Assert
-        messages.ShouldHaveSingleItem().Head.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(0));
+        messages.ShouldHaveSingleItem().Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(0));
     }
 
     [Fact]
@@ -784,7 +784,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // The router matches the category in process from where the range's events are.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(orders, 20, A<CancellationToken>._)).Returns(new StreamHead(5, 17));
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 5, 17));
         A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Forwards, 0, 20, StreamsService.PageSize, A<CancellationToken>._))
             .Returns([Record("orders-1", 0, 5, "a"), Record("orders-1", 1, 17, "b")]);
         A.CallTo(() => _store.ReadPointersAsync(21, 30, StreamRouter.PointerPage, A<CancellationToken>._))
@@ -794,7 +794,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         A.CallTo(() => _store.ReadPointersAsync(21, 40, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns([new EventPointer("shipments-1", 0, 25, "shipment_sent"), new EventPointer("orders-2", 0, 35, "c")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-2", 0, 1, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("orders-2", 0, 35, "c")]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-2", 0, 35, "c")]));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -805,11 +805,11 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert: never the global head, 20, 30 or 40.
-        catchUp[0].Confirmed.Head.ShouldBe(17);
+        catchUp[0].Confirmed.StreamLast.ShouldBe(17);
         catchUp.Skip(1).Take(2).Select(message => message.Event.Position).ShouldBe([5, 17]);
-        catchUp[3].CaughtUp.Head.ShouldBe(17);
+        catchUp[3].CaughtUp.StreamLast.ShouldBe(17);
         live[0].Event.Position.ShouldBe(35);
-        live[1].CaughtUp.Head.ShouldBe(35);
+        live[1].CaughtUp.StreamLast.ShouldBe(35);
     }
 
     [Fact]
@@ -932,7 +932,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // numbered is committed by construction.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns(new StreamHead(0, 2));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 0, 10, A<CancellationToken>._))
             .Returns([Numbered("orders-1", 0, 5, 0), Numbered("orders-2", 0, 9, 1), Numbered("orders-1", 1, 17, 2)]);
         var client = new Streams.StreamsClient(_channel);
@@ -941,7 +941,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10, Numbering = Protocols.Grpc.V1.Numbering.Ordinal });
 
         // Assert
-        messages[0].Head.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(2));
+        messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(2));
         messages.Skip(1).Select(message => message.Event.Ordinal).ShouldBe([0, 1, 2]);
         messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 9, 17]);
         messages.Skip(1).ShouldAllBe(message => message.Event.HasOrdinal);
@@ -953,7 +953,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange
         var placed = new VirtualStreamName(VirtualStreamKind.EventType, "OrderPlaced");
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(placed, A<CancellationToken>._)).Returns(new StreamHead(0, 7));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(placed, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 7));
         A.CallTo(() => _store.ReadByOrdinalAsync(placed, Direction.Backwards, 7, 2, A<CancellationToken>._))
             .Returns([Numbered("orders-9", 0, 40, 7), Numbered("orders-8", 0, 31, 6)]);
         var client = new Streams.StreamsClient(_channel);
@@ -1034,7 +1034,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         _tail.Number(20);
         var reads = 0;
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns(new StreamHead(0, 1));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 1));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 0, StreamsService.PageSize, A<CancellationToken>._))
             .Returns([Numbered("orders-1", 0, 5, 0), Numbered("orders-1", 1, 17, 1)]);
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 2, StreamsService.PageSize, A<CancellationToken>._))
@@ -1059,12 +1059,12 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var live = await Next(call, 2);
 
         // Assert: every number an ordinal, never a position.
-        catchUp[0].Confirmed.Head.ShouldBe(1);
+        catchUp[0].Confirmed.StreamLast.ShouldBe(1);
         catchUp.Skip(1).Take(2).Select(message => message.Event.Ordinal).ShouldBe([0, 1]);
-        catchUp[3].CaughtUp.Head.ShouldBe(1);
+        catchUp[3].CaughtUp.StreamLast.ShouldBe(1);
         live[0].Event.Ordinal.ShouldBe(2);
         live[0].Event.Position.ShouldBe(25);
-        live[1].CaughtUp.Head.ShouldBe(2);
+        live[1].CaughtUp.StreamLast.ShouldBe(2);
         reads.ShouldBe(2);
     }
 
@@ -1080,7 +1080,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         _tail.Number(19);
         var reads = 0;
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns(new StreamHead(0, 7));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 7));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 8, StreamsService.PageSize, A<CancellationToken>._))
             .ReturnsLazily(_ =>
             {
@@ -1113,7 +1113,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
-        A.CallTo(() => _store.OrdinalHeadAsync(orders, A<CancellationToken>._)).Returns(new StreamHead(0, 7));
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 7));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 8, StreamsService.PageSize, A<CancellationToken>._)).Returns([]);
         _tail.Number(20);
         var client = new Streams.StreamsClient(_channel);
@@ -1123,7 +1123,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var confirmed = await Next(call, 1);
 
         // Assert
-        confirmed.ShouldHaveSingleItem().Confirmed.Head.ShouldBe(7);
+        confirmed.ShouldHaveSingleItem().Confirmed.StreamLast.ShouldBe(7);
     }
 
     [Fact]
@@ -1346,7 +1346,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _store.ReadEventualAsync("$$orders-1", Direction.Forwards, null, 10, A<CancellationToken>._))
-            .Returns(new StreamSlice(new StreamHead(0, 0), [Record("$$orders-1", 0, 12, StreamNames.MetadataEventType)]));
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 0), [Record("$$orders-1", 0, 12, StreamNames.MetadataEventType)]));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
@@ -1378,7 +1378,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange: $mde is $et-$metadata under another name.
         var metadataEvents = new VirtualStreamName(VirtualStreamKind.EventType, StreamNames.MetadataEventType);
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(metadataEvents, 20, A<CancellationToken>._)).Returns(new StreamHead(12, 12));
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(metadataEvents, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 12, 12));
         A.CallTo(() => _store.ReadVirtualAsync(metadataEvents, Direction.Forwards, 12, 20, 10, A<CancellationToken>._))
             .Returns([Record("$$orders-1", 0, 12, StreamNames.MetadataEventType)]);
         var client = new Streams.StreamsClient(_channel);
@@ -1387,7 +1387,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$mde", Start = new(), Count = 10 });
 
         // Assert
-        messages[0].Head.ShouldSatisfyAllConditions(head => head.First.ShouldBe(12), head => head.Last.ShouldBe(12));
+        messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(12), head => head.Last.ShouldBe(12));
         messages.Skip(1).ShouldHaveSingleItem().Event.Stream.ShouldBe("$$orders-1");
     }
 
@@ -1397,7 +1397,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange
         var dataEvents = new VirtualStreamName(VirtualStreamKind.DataEvents, string.Empty);
         _tail.Advance(20);
-        A.CallTo(() => _store.VirtualHeadAsync(dataEvents, 20, A<CancellationToken>._)).Returns(new StreamHead(5, 17));
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(dataEvents, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 5, 17));
         A.CallTo(() => _store.ReadVirtualAsync(dataEvents, Direction.Forwards, 5, 20, 10, A<CancellationToken>._))
             .Returns([Record("orders-1", 0, 5, "a"), Record("orders-1", 1, 17, "b")]);
         var client = new Streams.StreamsClient(_channel);

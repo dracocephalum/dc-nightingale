@@ -582,7 +582,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         try
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
-            var from = _from ?? await HeadAsync(cancellationToken).ConfigureAwait(false) + 1;
+            var from = _from ?? await GetStreamLastAsync(cancellationToken).ConfigureAwait(false) + 1;
             await foreach (var item in EventSource.FollowAsync(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Numbering, _definition.Settings.Filter, cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
@@ -908,17 +908,17 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>The head a group from the end starts after: a plain stream's last revision, or a virtual stream's last ordinal.</summary>
-    private async Task<long> HeadAsync(CancellationToken cancellationToken)
+    /// <summary>Where the stream ends, which a group from the end starts after: a plain stream's last revision, or a virtual stream's last ordinal.</summary>
+    private async Task<long> GetStreamLastAsync(CancellationToken cancellationToken)
     {
         if (_byOrdinal)
         {
-            var bounds = await _store.OrdinalHeadAsync(_virtual, cancellationToken).ConfigureAwait(false);
-            return bounds?.Last ?? -1;
+            var range = await _store.GetOrdinalRangeAsync(_virtual, cancellationToken).ConfigureAwait(false);
+            return range?.Last.Value ?? -1;
         }
 
         var page = await _store.ReadAsync(_definition.Stream, Direction.Forwards, long.MaxValue, 1, cancellationToken).ConfigureAwait(false);
-        return page?.Head.Last ?? -1;
+        return page?.StreamRange.Last.Value ?? -1;
     }
 
     private async Task<EventRecord?> ReadOneAsync(SubscriptionOutboxMessage message, CancellationToken cancellationToken)

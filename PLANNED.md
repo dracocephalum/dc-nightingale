@@ -890,10 +890,24 @@ follow.
   `SequencePosition` with the glossary.
 - An implicit conversion from `long` to an `Any` position, so that a call
   takes `42`. Left out to begin with.
-- `StreamPosition.After(position)`, the next position of the same kind, in
-  place of the caller's own `+ 1` when resuming: a start is inclusive.
+- Whether `==` and `!=` are let through again, as `Equals`, once every
+  position the library hands back has its kind: the ban is there to find
+  the comparisons the kinds would break, and an ordering without an
+  equality reads oddly. The other way is to take the ordering operators
+  away too, and leave every comparison to a method. To be settled when the
+  kinds are in use, by how many comparisons real code makes.
 - Whether a null check of a `StreamPosition?` must be `is null`, which the
   compiler decides where `==` is an error.
+
+**Built so far.** The type, its kinds and its comparisons; `Next()`, which
+the type had, is the next position of the same kind, in place of a
+caller's own `+ 1`. `StreamRange`, `StreamLast`, and the wire's `range` and
+`stream_last`; the client gives them the kind the read is in, by the stream
+and the numbering asked for.
+
+**Left.** A stated kind checked against the stream, on the client and the
+server; `stream_position_kind` on the wire and the `Numbering` enum gone;
+`SubscriptionParkedNumber` gone; the glossary's *Position*.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on
 top of it, and before a first release, after which a rename costs an alias.

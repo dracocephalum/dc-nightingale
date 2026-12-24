@@ -26,9 +26,9 @@ public sealed class CategoryStreamTests(SharedRun.Fixture fixture)
         // so they are asserted from one another. The subscription confirmed at the category's
         // head sees only orders-3's event, never the one shipments-1 took before it.
         report.Category.ShouldBe(["orders-1:order_placed", "orders-1:order_paid", "orders-2:order_placed"]);
-        (report.CategoryHead.Last - report.CategoryHead.First).ShouldBe(3);
+        (report.CategoryRange.Last.Value - report.CategoryRange.First.Value).ShouldBe(3);
         report.ByType.ShouldBe(["orders-1", "orders-2"]);
-        report.ConfirmedHead.ShouldBe(report.CategoryHead.Last);
+        report.ConfirmedStreamLast.ShouldBe(report.CategoryRange.Last);
         report.Live.ShouldBe(["orders-3:order_placed"]);
     }
 }

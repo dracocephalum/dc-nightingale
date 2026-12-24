@@ -16,10 +16,10 @@ public static class Scenario
     /// <summary>What the run observed, in the order the steps happened.</summary>
     /// <param name="Stream">The stream the run subscribed to.</param>
     /// <param name="AppendedPosition">The position of the last event appended before anyone subscribed.</param>
-    /// <param name="ConfirmedHead">The head the stream subscription was confirmed with.</param>
+    /// <param name="ConfirmedStreamLast">Where the stream ended when the stream subscription was confirmed.</param>
     /// <param name="CaughtUp">Event types delivered before the subscription reported it had caught up.</param>
-    /// <param name="CaughtUpHead">The head the caught-up note carried.</param>
-    /// <param name="AllConfirmedHead">The head the <c>$all</c> subscription was confirmed with.</param>
+    /// <param name="CaughtUpStreamLast">Where the stream ended when the caught-up note was sent.</param>
+    /// <param name="AllConfirmedStreamLast">Where the stream ended when the <c>$all</c> subscription was confirmed.</param>
     /// <param name="Live">Event types the stream subscription delivered live.</param>
     /// <param name="AllLive">Stream and type of every event the <c>$all</c> subscription delivered live, in position order.</param>
     /// <param name="FilteredCaughtUp">Event types the filtered <c>$all</c> subscription delivered before it reported it had caught up.</param>
@@ -29,10 +29,10 @@ public static class Scenario
     public sealed record Report(
         string Stream,
         long AppendedPosition,
-        long ConfirmedHead,
+        StreamPosition? ConfirmedStreamLast,
         IReadOnlyList<string> CaughtUp,
-        long CaughtUpHead,
-        long AllConfirmedHead,
+        StreamPosition? CaughtUpStreamLast,
+        StreamPosition? AllConfirmedStreamLast,
         IReadOnlyList<string> Live,
         IReadOnlyList<string> AllLive,
         IReadOnlyList<string> FilteredCaughtUp,
@@ -69,14 +69,14 @@ public static class Scenario
         var confirmed = await streamSubscription.Confirmed.ConfigureAwait(false);
         var caughtUp = new List<string>();
         var caughtUpNote = await ReadUntil<SubscriptionMessage.CaughtUp>(streamMessages, caughtUp).ConfigureAwait(false);
-        await output.WriteLineAsync($"4. Subscribed to {orders} from the start: confirmed at head {confirmed.Head}; caught up after {string.Join(", ", caughtUp)}; head {caughtUpNote.Head}.").ConfigureAwait(false);
+        await output.WriteLineAsync($"4. Subscribed to {orders} from the start: confirmed with the stream's last, {confirmed.StreamLast?.Value}; caught up after {string.Join(", ", caughtUp)}; the stream's last, {caughtUpNote.StreamLast?.Value}.").ConfigureAwait(false);
 
         await ExampleMark.WaitUntilCoversAsync(client, appended.Position, cancellationToken).ConfigureAwait(false);
         await using var allSubscription = client.SubscribeToAllAsync(StreamPosition.End, cancellationToken: cancellationToken);
         var allMessages = allSubscription.Messages.GetAsyncEnumerator(cancellationToken);
         var allConfirmed = await allSubscription.Confirmed.ConfigureAwait(false);
         await ReadUntil<SubscriptionMessage.CaughtUp>(allMessages, []).ConfigureAwait(false);
-        await output.WriteLineAsync($"5. Once the store's mark covered position {appended.Position}, subscribed to $all from the end: confirmed at position {allConfirmed.Head}; nothing to catch up on.").ConfigureAwait(false);
+        await output.WriteLineAsync($"5. Once the store's mark covered position {appended.Position}, subscribed to $all from the end: confirmed at position {allConfirmed.StreamLast?.Value}; nothing to catch up on.").ConfigureAwait(false);
 
         await client.AppendToStreamAsync(orders, StreamState.StreamRevision(1), [CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync(shipments, StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
@@ -142,7 +142,7 @@ public static class Scenario
         await allMessages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync("11. Disposed the subscriptions.").ConfigureAwait(false);
 
-        return new Report(orders, appended.Position, confirmed.Head, caughtUp, caughtUpNote.Head, allConfirmed.Head, live, allLive, filteredCaughtUp, checkpointed, groupDelivered, groupCheckpoint);
+        return new Report(orders, appended.Position, confirmed.StreamLast, caughtUp, caughtUpNote.StreamLast, allConfirmed.StreamLast, live, allLive, filteredCaughtUp, checkpointed, groupDelivered, groupCheckpoint);
     }
 
     /// <summary>Asks about the group until its checkpoint, written after the acknowledgements, has reached a position.</summary>

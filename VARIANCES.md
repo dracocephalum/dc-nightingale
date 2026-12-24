@@ -130,13 +130,13 @@ committed; 0 means no events yet.
 
 **Why:** the store has one sequence; a pair would carry the same number twice.
 
-## Subscriptions report the head and a count when behind
+## Subscriptions report where the stream ends, and a count when behind
 
 **Reference:** caught-up and fell-behind notifications carry a timestamp and
 a position.
 
-**Nightingale:** the subscription confirmation carries the head at that
-moment, caught-up carries the head, and fell-behind carries the head and the
+**Nightingale:** the subscription confirmation carries the stream's last at
+that moment, caught-up carries it, and fell-behind carries it and the
 number of events between the client and it, computed by the server. On `$all`
 that number is the difference of positions, which is the count or more than
 it: a position no event took, and another tenant's event on a sequence
@@ -370,7 +370,7 @@ the stream is a link stream, the link it was reached through.
 
 **Nightingale:** a read yields the event record itself, with its stream,
 revision, position, type, creation time, body and metadata, and the read
-result exposes the stream's state and head before any event. There are no
+result exposes the stream's state and range before any event. There are no
 link events to resolve.
 
 **Why:** virtual streams are predicates, so an event is only ever itself.

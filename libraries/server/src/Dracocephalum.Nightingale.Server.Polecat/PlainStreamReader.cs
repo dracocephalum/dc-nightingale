@@ -18,7 +18,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat;
 /// <param name="partitionedByTenant">Whether the store is partitioned by tenant, so every statement names the tenant's partition key, which the store's indexes lead with there.</param>
 internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, string tenantId, bool partitionedByTenant, ILogger logger)
 {
-    /// <summary>One page of the stream, with its metadata applied unless it is a metadata stream; see the port for the bounds.</summary>
+    /// <summary>One page of the stream, with its metadata applied unless it is a metadata stream; see the port for the range.</summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="direction">The direction to read in.</param>
     /// <param name="from">Where to begin, inclusive, in the reading direction; <see langword="null"/> for the start forwards and the end backwards.</param>
@@ -66,12 +66,13 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
             metadata = metadata with { TruncateBefore = continuesFrom };
         }
 
-        var head = new StreamHead(Math.Max(found.CompactedVersion, metadata.GetFirstRevision(last)), last);
+        var firstHeld = Math.Max(found.CompactedVersion, metadata.GetFirstRevision(last));
+        var head = StreamRange.From(StreamPositionKind.Revision, firstHeld, last);
         var rows = QueryRows(context, stream).FilterByAge(metadata.MaxAge);
         IOrderedQueryable<EventRow> ordered;
         if (direction == Direction.Forwards)
         {
-            var start = Math.Max(from ?? 0, head.First);
+            var start = Math.Max(from ?? 0, firstHeld);
             if (start > last)
             {
                 return new StreamSlice(head, []);
@@ -82,12 +83,12 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
         else
         {
             var end = Math.Min(from ?? last, last);
-            if (end < head.First)
+            if (end < firstHeld)
             {
                 return new StreamSlice(head, []);
             }
 
-            var first = head.First;
+            var first = firstHeld;
             ordered = rows.Where(e => e.Version >= first + 1 && e.Version <= end + 1).OrderByDescending(e => e.Version);
         }
 

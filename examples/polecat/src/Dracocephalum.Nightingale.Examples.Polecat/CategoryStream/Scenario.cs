@@ -16,15 +16,15 @@ public static class Scenario
 {
     /// <summary>What the run observed, in the order the steps happened.</summary>
     /// <param name="Category">Stream and type of every event the category stream returned, in position order.</param>
-    /// <param name="CategoryHead">The bounds the category read reported.</param>
+    /// <param name="CategoryRange">The range the category read reported.</param>
     /// <param name="ByType">Streams of every event the event-type stream returned, in position order.</param>
-    /// <param name="ConfirmedHead">The head the category subscription was confirmed with.</param>
+    /// <param name="ConfirmedStreamLast">Where the stream ended when the category subscription was confirmed.</param>
     /// <param name="Live">Stream and type of every event the category subscription delivered live.</param>
     public sealed record Report(
         IReadOnlyList<string> Category,
-        StreamHead CategoryHead,
+        StreamRange CategoryRange,
         IReadOnlyList<string> ByType,
-        long ConfirmedHead,
+        StreamPosition? ConfirmedStreamLast,
         IReadOnlyList<string> Live);
 
     /// <summary>Runs the scenario.</summary>
@@ -52,17 +52,17 @@ public static class Scenario
         await output.WriteLineAsync($"3. Appended to orders-1, shipments-1 and orders-2: four events, two categories, three types; the store's mark covers them, at position {appended.Position}, which a read of a virtual stream stops at.").ConfigureAwait(false);
 
         var category = new List<string>();
-        StreamHead? categoryHead;
+        StreamRange? categoryRange;
         await using (var read = client.ReadStreamAsync(Direction.Forwards, "$ce-orders", StreamPosition.Start, cancellationToken: cancellationToken))
         {
-            categoryHead = await read.Head.ConfigureAwait(false);
+            categoryRange = await read.StreamRange.ConfigureAwait(false);
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
                 category.Add(record.Stream + ":" + record.Type);
             }
         }
 
-        await output.WriteLineAsync($"4. Read $ce-orders: {string.Join(", ", category)}; bounds {categoryHead?.First}..{categoryHead?.Last}, the category's own, not the store's.").ConfigureAwait(false);
+        await output.WriteLineAsync($"4. Read $ce-orders: {string.Join(", ", category)}; range {categoryRange?.First.Value}..{categoryRange?.Last.Value}, the category's own, not the store's.").ConfigureAwait(false);
 
         var byType = new List<string>();
         await using (var read = client.ReadStreamAsync(Direction.Forwards, "$et-order_placed", StreamPosition.Start, cancellationToken: cancellationToken))
@@ -78,7 +78,7 @@ public static class Scenario
         await using var subscription = client.SubscribeToStreamAsync("$ce-orders", StreamPosition.End, cancellationToken: cancellationToken);
         var messages = subscription.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await subscription.Confirmed.ConfigureAwait(false);
-        await output.WriteLineAsync($"6. Subscribed to $ce-orders from the end: confirmed at the category's head, position {confirmed.Head}.").ConfigureAwait(false);
+        await output.WriteLineAsync($"6. Subscribed to $ce-orders from the end: confirmed at the category's last, position {confirmed.StreamLast?.Value}.").ConfigureAwait(false);
 
         await client.AppendToStreamAsync("shipments-1", StreamState.StreamRevision(0), [CreateEvent("shipment_delivered")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync("orders-3", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
@@ -104,9 +104,9 @@ public static class Scenario
 
         return new Report(
             category,
-            categoryHead ?? throw new InvalidOperationException("The read reported no bounds."),
+            categoryRange ?? throw new InvalidOperationException("The read reported no range."),
             byType,
-            confirmed.Head,
+            confirmed.StreamLast,
             live);
     }
 
