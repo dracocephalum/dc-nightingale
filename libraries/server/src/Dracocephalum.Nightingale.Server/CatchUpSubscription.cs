@@ -1,0 +1,256 @@
+using System.Runtime.CompilerServices;
+
+namespace Dracocephalum.Nightingale.Server;
+
+/// <summary>
+/// The server's own catch-up subscription to a stream, from a position: the pages that catch up
+/// with it, then whatever each advance of the tail brings, in order and without end. It keeps no
+/// position; whoever reads it does. A persistent-subscription group reads its stream through one
+/// and keeps the checkpoint, which is what makes the group's subscription persistent.
+/// </summary>
+/// <remarks>
+/// Not what serves a client's catch-up subscription: the streams service keeps loops of its own,
+/// because they also tell the client where the stream ends, and shares only
+/// <see cref="ScanWindow"/> and the tail's wait for the numbering (<c>TODO.md</c>).
+/// </remarks>
+/// <param name="store">The store the catch-up pages are read from.</param>
+/// <param name="tail">The tail whose head the catch-up reads up to and whose advance is waited for.</param>
+/// <param name="router">The router the stream's events come through once the subscription has caught up.</param>
+/// <param name="stream">The stream name: a stream, <c>$all</c> or a virtual stream.</param>
+/// <param name="from">Where to begin, inclusive: a revision for a stream, a sequence position for <c>$all</c> or a virtual stream, an ordinal where <paramref name="kind"/> says so.</param>
+/// <param name="pageSize">How many events one store call asks for.</param>
+/// <param name="kind">The kind of position <paramref name="from"/> and the subscription's numbers are; ordinals only for a virtual stream.</param>
+/// <param name="filter">What to keep of <c>$all</c>; <see langword="null"/> for everything, and for any other stream.</param>
+internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, StreamRouter router, string stream, long from, int pageSize, StreamPositionKind kind, EventFilter? filter)
+{
+    /// <summary>
+    /// The most positions one scan of <c>$all</c> under a filter examines: what bounds a call over
+    /// a stretch the filter keeps nothing of, and what a checkpoint advances by at most at a time.
+    /// </summary>
+    public const int ScanWindow = 4096;
+
+    /// <summary>Reads the subscription from its start: the stream's events from there, in order, forever.</summary>
+    /// <param name="cancellationToken">The cancellation token, which is what ends the read.</param>
+    /// <returns>The events, in order, without end; under a filter, the stretches examined that held none for it as checkpoints.</returns>
+    public IAsyncEnumerable<CatchUpSubscriptionMessage> ReadAsync(CancellationToken cancellationToken)
+    {
+        if (stream == StreamNames.All)
+        {
+            return filter is null
+                ? FollowBySequencePosition(null, cancellationToken)
+                : FollowAllWithFilter(filter, cancellationToken);
+        }
+
+        if (StreamNames.TryParseVirtual(stream, out var virtualStream))
+        {
+            return kind == StreamPositionKind.Ordinal
+                ? FollowByOrdinal(virtualStream, cancellationToken)
+                : FollowBySequencePosition(virtualStream, cancellationToken);
+        }
+
+        return FollowPlainStream(cancellationToken);
+    }
+
+    /// <summary>
+    /// A plain stream, by revision: followed at the router before the catch-up reads, so an event
+    /// the reads do not see yet is one the router brings; then what the router brings, in revision
+    /// order only. What is behind the next revision was read already; what is ahead of it means
+    /// the stream is read again from the next revision, as it is when the follower has lapsed.
+    /// </summary>
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowPlainStream([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var next = from;
+        while (true)
+        {
+            using var following = router.Follow(stream);
+            while (true)
+            {
+                var page = await store.ReadAsync(stream, Direction.Forwards, next, pageSize, cancellationToken).ConfigureAwait(false);
+                if (page is null)
+                {
+                    break;
+                }
+
+                foreach (var record in page.Events)
+                {
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                }
+
+                if (page.Events.Count > 0)
+                {
+                    next = page.Events[^1].Revision + 1;
+                }
+
+                // A short page has read through the stream's last, whatever the stream's metadata
+                // hid after its last event; without this, a stream it hides entirely would leave
+                // the subscription before the first revision, and every live event would be ahead
+                // of it.
+                if (page.Events.Count < pageSize)
+                {
+                    next = Math.Max(next, page.StreamRange.Last.Value + 1);
+                    break;
+                }
+            }
+
+            var ahead = false;
+            while (!ahead && await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                while (following.Events.TryRead(out var record))
+                {
+                    if (record.Revision < next)
+                    {
+                        continue;
+                    }
+
+                    if (record.Revision > next)
+                    {
+                        ahead = true;
+                        break;
+                    }
+
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                    next = record.Revision + 1;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>$all</c> or a virtual stream, by sequence position: followed at the router before the
+    /// catch-up reads up to the sequence head as it stands, then what the router brings, skipping
+    /// what the catch-up delivered already. A lapse means catching up again from where the
+    /// delivery stands.
+    /// </summary>
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowBySequencePosition(VirtualStreamName? virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var next = from;
+        while (true)
+        {
+            using var following = router.Follow(virtualStream?.Name ?? StreamNames.All);
+            var head = tail.Head;
+            while (head > 0 && next <= head)
+            {
+                var page = virtualStream is { } name
+                    ? await store.ReadVirtualAsync(name, Direction.Forwards, next, head, pageSize, cancellationToken).ConfigureAwait(false)
+                    : await store.ReadAllAsync(Direction.Forwards, next, head, pageSize, cancellationToken).ConfigureAwait(false);
+                foreach (var record in page)
+                {
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                }
+
+                next = page.Count < pageSize ? head + 1 : page[^1].Position + 1;
+            }
+
+            while (await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                while (following.Events.TryRead(out var record))
+                {
+                    if (record.Position < next)
+                    {
+                        continue;
+                    }
+
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                    next = record.Position + 1;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// <c>$all</c> under a filter: the shape of <see cref="FollowBySequencePosition"/>, catching up
+    /// through the store's scan a stretch at a time and keeping, of what the router brings, what
+    /// the filter keeps. A stretch examined past the last event kept, and what the router brought
+    /// that the filter did not keep, are reported as checkpoints, after the events before them, so a
+    /// group's checkpoint can advance over them.
+    /// </summary>
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowAllWithFilter(EventFilter kept, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var next = from;
+        while (true)
+        {
+            using var following = router.Follow(StreamNames.All);
+            var head = tail.Head;
+            while (head > 0 && next <= head)
+            {
+                var slice = await store.ScanAllAsync(kept, Direction.Forwards, next, head, ScanWindow, pageSize, cancellationToken).ConfigureAwait(false);
+                foreach (var record in slice.Events)
+                {
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                }
+
+                if (slice.Events.Count == 0 || slice.Through > slice.Events[^1].Position)
+                {
+                    yield return new CatchUpSubscriptionMessage.Checkpoint(slice.Through);
+                }
+
+                next = slice.Through + 1;
+            }
+
+            while (await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                var skippedThrough = -1L;
+                while (following.Events.TryRead(out var record))
+                {
+                    if (record.Position < next)
+                    {
+                        continue;
+                    }
+
+                    next = record.Position + 1;
+                    if (!kept.Matches(record.Stream, record.Type))
+                    {
+                        skippedThrough = record.Position;
+                        continue;
+                    }
+
+                    // What was skipped before this event is reported first, so a checkpoint can
+                    // stand there while the event is in flight.
+                    if (skippedThrough >= 0)
+                    {
+                        yield return new CatchUpSubscriptionMessage.Checkpoint(skippedThrough);
+                        skippedThrough = -1;
+                    }
+
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                }
+
+                if (skippedThrough >= 0)
+                {
+                    yield return new CatchUpSubscriptionMessage.Checkpoint(skippedThrough);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A virtual stream, by ordinal: every numbered row from the next ordinal, then a wait on the
+    /// tail for more to be numbered. The router is not followed: an event is delivered once the
+    /// sequencer has numbered it, not when it is appended.
+    /// </summary>
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowByOrdinal(VirtualStreamName virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var next = from;
+        var observed = tail.Head;
+        while (true)
+        {
+            var numbered = tail.Numbered;
+            while (true)
+            {
+                var page = await store.ReadByOrdinalAsync(virtualStream, Direction.Forwards, next, pageSize, cancellationToken).ConfigureAwait(false);
+                foreach (var record in page)
+                {
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
+                    next = (record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.")) + 1;
+                }
+
+                if (page.Count < pageSize)
+                {
+                    break;
+                }
+            }
+
+            observed = await tail.WaitForMoreNumberedAsync(numbered, observed, cancellationToken).ConfigureAwait(false);
+        }
+    }
+}

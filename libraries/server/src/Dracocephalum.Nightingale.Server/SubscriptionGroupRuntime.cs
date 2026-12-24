@@ -33,7 +33,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     private readonly Queue<InFlight> _retries = [];
     private readonly HashSet<Guid> _queued = [];
     private readonly List<SubscriptionConsumer> _consumers = [];
-    private readonly Channel<FeedItem> _live = Channel.CreateBounded<FeedItem>(new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true });
+    private readonly Channel<CatchUpSubscriptionMessage> _live = Channel.CreateBounded<CatchUpSubscriptionMessage>(new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true });
     private readonly Channel<bool> _wakes = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly SemaphoreSlim _draining = new(1, 1);
     private readonly DateTimeOffset _startedAt;
@@ -583,7 +583,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
             var from = _from ?? await GetStreamLastAsync(cancellationToken).ConfigureAwait(false) + 1;
-            await foreach (var item in EventSource.FollowAsync(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Start.Kind, _definition.Settings.Filter, cancellationToken).ConfigureAwait(false))
+            await foreach (var item in new CatchUpSubscription(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Start.Kind, _definition.Settings.Filter).ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
             }
@@ -700,16 +700,20 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
 
                 if (_live.Reader.TryRead(out var item))
                 {
-                    if (item.Record is { } record)
+                    if (item is CatchUpSubscriptionMessage.Recorded recorded)
                     {
-                        return (new InFlight(record, 0, default, false, Guid.Empty), false);
+                        return (new InFlight(recorded.Record, 0, default, false, Guid.Empty), false);
                     }
 
-                    // A stretch the feed examined with nothing for the group, read after every
-                    // event before it was taken from the feed: done as a whole, and written when
-                    // that makes a write due, since no acknowledgement may follow for a long time.
-                    MarkScanned(item.ScannedThrough);
-                    scanned = true;
+                    // A checkpoint over a stretch the subscription examined with nothing for the
+                    // group, read after every event before it was taken: done as a whole, and
+                    // written when that makes a write due, since no acknowledgement may follow
+                    // for a long time.
+                    if (item is CatchUpSubscriptionMessage.Checkpoint checkpoint)
+                    {
+                        MarkScanned(checkpoint.Position);
+                        scanned = true;
+                    }
                 }
             }
 

@@ -425,7 +425,8 @@ on the group's policy and when the group stops. A group over a stream counts
 in revisions, one over `$all` or a virtual stream in positions, or in
 ordinals when it was created under ordinal numbering (seam 6). A group over
 `$all` may carry a
-filter, fixed at creation; its feed then comes from the store's scan a
+filter, fixed at creation; what its catch-up subscription delivers, its
+feed, then comes from the store's scan a
 stretch at a time, and a stretch the filter keeps nothing of travels through
 the feed as a marker, after the events before it, so the runtime moves the
 checkpoint over it once everything delivered before it is done. Parked

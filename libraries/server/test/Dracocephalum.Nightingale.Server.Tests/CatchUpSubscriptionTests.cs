@@ -8,11 +8,11 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Tests;
 
 /// <summary>
-/// The feed a persistent-subscription group reads from: on a plain stream, what it does with what
-/// the router brings out of order; under ordinal numbering, what it does when the sequencer
-/// numbers an event at the very moment the feed is looking.
+/// The catch-up subscription a persistent-subscription group reads its stream through: on a plain
+/// stream, what it does with what the router brings out of order; by ordinal, what it does when
+/// the sequencer numbers an event at the very moment it is looking.
 /// </summary>
-public sealed class EventSourceTests
+public sealed class CatchUpSubscriptionTests
 {
     private static readonly DateTimeOffset Created = new(2026, 9, 21, 8, 0, 0, TimeSpan.Zero);
 
@@ -32,16 +32,16 @@ public sealed class EventSourceTests
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(2, 20)]));
         A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 1, 10, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(1, 22), Record(2, 20)]));
-        var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, StreamPositionKind.Any, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        var feed = new CatchUpSubscription(store, tail, router, "orders-1", 0, 10, StreamPositionKind.Any, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
         var delivered = new List<long>();
         await feed.MoveNextAsync();
-        delivered.Add(feed.Current.Record!.Revision);
+        delivered.Add(((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision);
         tail.Advance(20);
         while (delivered.Count < 3 && await feed.MoveNextAsync())
         {
-            delivered.Add(feed.Current.Record!.Revision);
+            delivered.Add(((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision);
         }
 
         await feed.DisposeAsync();
@@ -65,13 +65,13 @@ public sealed class EventSourceTests
             .Returns([new EventPointer("orders-1", 6, 20, "order_placed")]);
         A.CallTo(() => store.ReadAsStoredAsync("orders-1", 6, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 6), [Record(6, 20)]));
-        var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, StreamPositionKind.Any, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        var feed = new CatchUpSubscription(store, tail, router, "orders-1", 0, 10, StreamPositionKind.Any, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
         var next = feed.MoveNextAsync();
         tail.Advance(20);
         (await next).ShouldBeTrue();
-        var delivered = feed.Current.Record!.Revision;
+        var delivered = ((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision;
         await feed.DisposeAsync();
 
         // Assert: delivered from the router; the stream was read once, for the catch-up.
@@ -109,8 +109,8 @@ public sealed class EventSourceTests
 
         // Act: the first event the feed yields. A feed that waits on an advance instead is
         // waiting on something that never comes, and is abandoned.
-        var feed = EventSource.FollowAsync(store, tail, router, "$ce-orders", 8, 10, StreamPositionKind.Ordinal, null, abandon.Token).GetAsyncEnumerator(abandon.Token);
-        var delivered = await feed.MoveNextAsync() ? feed.Current.Record : null;
+        var feed = new CatchUpSubscription(store, tail, router, "$ce-orders", 8, 10, StreamPositionKind.Ordinal, null).ReadAsync(abandon.Token).GetAsyncEnumerator(abandon.Token);
+        var delivered = await feed.MoveNextAsync() ? (feed.Current as CatchUpSubscriptionMessage.Recorded)?.Record : null;
         await feed.DisposeAsync();
 
         // Assert: found on the look the numbering woke, not waited for behind an append that never comes.

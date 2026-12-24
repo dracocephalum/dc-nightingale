@@ -306,9 +306,9 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         var filter = EventTypeFilter.Prefix("order_");
         var rest = new TaskCompletionSource<ScannedSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
         _tail.Advance(100);
-        A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 0, 100, EventSource.ScanWindow, 500, A<CancellationToken>._))
+        A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 0, 100, CatchUpSubscription.ScanWindow, 500, A<CancellationToken>._))
             .Returns(new ScannedSlice([Record("orders-1", 0, 40)], 40));
-        A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 41, 100, EventSource.ScanWindow, 500, A<CancellationToken>._))
+        A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 41, 100, CatchUpSubscription.ScanWindow, 500, A<CancellationToken>._))
             .ReturnsLazily(call => rest.Task.WaitAsync(call.GetArgument<CancellationToken>(6)));
         await using var sut = Group("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
@@ -343,7 +343,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // 40 is still in flight.
         var filter = EventTypeFilter.Prefix("order_");
         _tail.Advance(100);
-        A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 0, 100, EventSource.ScanWindow, 500, A<CancellationToken>._))
+        A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 0, 100, CatchUpSubscription.ScanWindow, 500, A<CancellationToken>._))
             .Returns(new ScannedSlice([Record("orders-1", 0, 40)], 100));
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 101, 102, A<int>._, A<CancellationToken>._))
             .Returns([Shipment("shipments-1", 0, 101), Record("orders-2", 0, 102)]);
