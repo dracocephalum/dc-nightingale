@@ -7,20 +7,20 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
-/// <summary>The tenant store over an in-memory table: the store id a new tenant gets, what a rename or a disable does and where it is applied at once, and the listing.</summary>
-public sealed class TenantStoreTests
+/// <summary>The tenant repository over an in-memory table: the store id a new tenant gets, what a rename or a disable does and where it is applied at once, and the listing.</summary>
+public sealed class TenantRepositoryTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
 
     private readonly InMemoryContexts _contexts = new();
     private readonly ITenantProvisioner _provisioner = A.Fake<ITenantProvisioner>();
     private readonly TenantDirectory _directory;
-    private readonly TenantStore _sut;
+    private readonly TenantRepository _sut;
 
-    public TenantStoreTests()
+    public TenantRepositoryTests()
     {
         _directory = new TenantDirectory(_contexts, new SubscriptionGroupRegistry(), NullLogger<TenantDirectory>.Instance);
-        _sut = new TenantStore(_contexts, _provisioner, _directory, new FakeTimeProvider(Now));
+        _sut = new TenantRepository(_contexts, _provisioner, _directory, new FakeTimeProvider(Now));
     }
 
     [Fact]

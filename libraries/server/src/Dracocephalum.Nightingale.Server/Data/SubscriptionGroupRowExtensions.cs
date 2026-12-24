@@ -1,6 +1,6 @@
 namespace Dracocephalum.Nightingale.Server.Data;
 
-/// <summary>What the group store reads off its rows: a group's row as its definition and its live snapshot, a lease's as its holder.</summary>
+/// <summary>What the group repository reads off its rows: a group's row as its definition and its live snapshot, a lease's as its holder.</summary>
 internal static class SubscriptionGroupRowExtensions
 {
     /// <summary>The group the row defines, under the names it was created with.</summary>

@@ -498,7 +498,7 @@ public sealed class SequenceTailsTests : IAsyncDisposable
     }
 
     /// <summary>The kept heads, in memory: raised, never lowered, as the table keeps them.</summary>
-    private sealed class FakeRows : ISequenceHeadRows
+    private sealed class FakeRows : ISequenceHeadRepository
     {
         public ConcurrentDictionary<SequenceKey, long> Kept { get; } = new();
 

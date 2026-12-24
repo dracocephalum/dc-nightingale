@@ -20,7 +20,7 @@ namespace Dracocephalum.Nightingale.Server.Sequencing;
 /// <param name="faults">Where a sequence is recorded as faulted, and as numbering again, for every instance.</param>
 /// <param name="leaseDuration">How long the lease lasts without renewal; <see cref="OrdinalSequencing.LeaseDuration"/> when not given. The renewal follows from it.</param>
 internal sealed partial class OrdinalSequencerHost(
-    ISubscriptionGroupStore leases,
+    ISubscriptionGroupRepository leases,
     INumberedSequences sequences,
     OrdinalSequencingFollower follower,
     SubscriptionGroupRegistry registry,

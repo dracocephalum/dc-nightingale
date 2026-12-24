@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Dracocephalum.Nightingale.Server.Data;
 
 /// <summary>
-/// The group store over the gateway's own tables through the context: groups with their settings
+/// The group repository over the gateway's own tables through the context: groups with their settings
 /// as columns and their checkpoint, parked messages one row each, the outbox a replay
 /// moves them to, and leases. Every operation is plain reads and writes, so it runs on any
 /// provider and the in-memory one stands in for a test; the races that matter, two instances
@@ -16,7 +16,7 @@ namespace Dracocephalum.Nightingale.Server.Data;
 /// <param name="contexts">Where a context comes from, one per operation.</param>
 /// <param name="tenantId">The tenant every group belongs to.</param>
 /// <param name="timeProvider">The clock leases are measured against.</param>
-internal sealed class SubscriptionGroupStore(IDbContextFactory<NightingaleDbContext> contexts, string tenantId, TimeProvider timeProvider) : ISubscriptionGroupStore
+internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleDbContext> contexts, string tenantId, TimeProvider timeProvider) : ISubscriptionGroupRepository
 {
     /// <summary>How many times a delete is tried while the group's rows change under it.</summary>
     private const int DeleteAttempts = 5;

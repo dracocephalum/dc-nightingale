@@ -9,13 +9,13 @@ using Grpc.Core;
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>
-/// The <c>PersistentSubscriptions</c> service over the group store and the stream store. Create,
-/// update, delete, list and replay go straight to the group store; a group's info does too, with what
+/// The <c>PersistentSubscriptions</c> service over the group repository and the stream store. Create,
+/// update, delete, list and replay go straight to the group repository; a group's info does too, with what
 /// the running group adds when it runs here. A read takes the group's lease for this
 /// instance, refuses a second consumer, runs the group in memory for as long as the consumer
 /// stays, and turns the consumer's acknowledgements into the group's checkpoint.
 /// </summary>
-/// <param name="stores">The backend's stores and tails, one per tenant: a call resolves the group store and the stream store of the tenant it was authorized for, and a running group those of its own tenant, and the tail its stream is numbered against.</param>
+/// <param name="stores">The backend's stores and tails, one per tenant: a call resolves the group repository and the stream store of the tenant it was authorized for, and a running group those of its own tenant, and the tail its stream is numbered against.</param>
 /// <param name="registry">The groups live in this instance.</param>
 /// <param name="routers">The routers a group on a plain stream takes its live events through, one per tenant.</param>
 /// <param name="address">Where this instance is reached, written with every lease it takes.</param>
@@ -502,7 +502,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     };
 
     /// <summary>The group two names find, known from here on by the names in its own row.</summary>
-    private static async Task<SubscriptionGroupDefinition> GroupAsync(ISubscriptionGroupStore groups, string streamName, string groupName, CancellationToken cancellationToken)
+    private static async Task<SubscriptionGroupDefinition> GroupAsync(ISubscriptionGroupRepository groups, string streamName, string groupName, CancellationToken cancellationToken)
     {
         var stream = RequireReadableStreamName(streamName);
         var group = RequireGroupName(groupName);
@@ -712,15 +712,15 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
     }
 
-    /// <summary>Authorizes the caller to write in its tenant under the role the call requires, ops to manage a group and user to consume one, and returns that tenant's group store.</summary>
-    private async Task<ISubscriptionGroupStore> AuthorizeGroupsAsync(ServerCallContext context, CredentialRole role) =>
+    /// <summary>Authorizes the caller to write in its tenant under the role the call requires, ops to manage a group and user to consume one, and returns that tenant's group repository.</summary>
+    private async Task<ISubscriptionGroupRepository> AuthorizeGroupsAsync(ServerCallContext context, CredentialRole role) =>
         stores.GetGroups(await context.AuthorizeAsync(role, TenantAccess.Write).ConfigureAwait(false));
 
     /// <summary>The stream store of a group's own tenant, for its runtime; the call that started it may be another tenant's admin.</summary>
     private IStreamStore GetStreams(SubscriptionGroupDefinition definition) => stores.GetStreams(TenantScope.OfStoreTenant(definition.TenantId));
 
-    /// <summary>The group store of a group's own tenant.</summary>
-    private ISubscriptionGroupStore GetGroups(SubscriptionGroupDefinition definition) => stores.GetGroups(TenantScope.OfStoreTenant(definition.TenantId));
+    /// <summary>The group repository of a group's own tenant.</summary>
+    private ISubscriptionGroupRepository GetGroups(SubscriptionGroupDefinition definition) => stores.GetGroups(TenantScope.OfStoreTenant(definition.TenantId));
 
     /// <summary>The tail of a group's own tenant: the head its stream is numbered against.</summary>
     private IStoreTail GetTail(SubscriptionGroupDefinition definition) => stores.GetTail(TenantScope.OfStoreTenant(definition.TenantId));

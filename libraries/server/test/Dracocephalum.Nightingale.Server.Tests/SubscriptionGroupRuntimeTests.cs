@@ -21,7 +21,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>(options => options.Strict());
-    private readonly ISubscriptionGroupStore _groups = A.Fake<ISubscriptionGroupStore>();
+    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
     private readonly FakeTail _tail = new();
     private readonly FakeTimeProvider _time = new(Now);
     private StreamRouter? _router;
@@ -319,7 +319,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         var afterTheEvent = sut.Checkpoint;
         rest.SetResult(new ScannedSlice([], 100));
         await WaitUntilAsync(
-            () => Fake.GetCalls(_groups).Any(call => call.Method.Name == nameof(ISubscriptionGroupStore.SaveCheckpointAsync)),
+            () => Fake.GetCalls(_groups).Any(call => call.Method.Name == nameof(ISubscriptionGroupRepository.SaveCheckpointAsync)),
             () => $"no checkpoint written, checkpoint {sut.Checkpoint}");
 
         // Assert: the acknowledgement moves the checkpoint to 40 and is one thing done; the

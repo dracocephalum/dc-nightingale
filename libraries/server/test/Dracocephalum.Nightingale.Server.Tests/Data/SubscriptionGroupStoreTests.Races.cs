@@ -4,7 +4,7 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
 /// <content>Who holds a lease, the listings by ordinal, and what the store answers when a row changes between its read and its write.</content>
-public sealed partial class SubscriptionGroupStoreTests
+public sealed partial class SubscriptionGroupRepositoryTests
 {
     [Fact]
     public async Task LeaseHolder_ShouldNameTheHolderWhileTheLeaseLastsAndNoOneAfter()

@@ -27,7 +27,7 @@ public sealed class ManagementTests : IAsyncLifetime
     private const string AdminPassword = "admin-password-12";
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>();
-    private readonly ISubscriptionGroupStore _groups = A.Fake<ISubscriptionGroupStore>();
+    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
     private readonly FakeTail _tail = new();
     private readonly string _database = Guid.NewGuid().ToString("N");
     private WebApplication? _app;
@@ -39,7 +39,7 @@ public sealed class ManagementTests : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Services.AddNightingaleServer();
         builder.Services.AddNightingaleOptions(new TestOptions { Auth = { AdminPassword = AdminPassword, AllowInsecureTransport = true, Iterations = 10_000 } });
-        builder.Services.AddNightingaleSubscriptionGroupStore("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
+        builder.Services.AddNightingaleSubscriptionGroupRepository("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
         builder.Services.AddSingleton(_store);
         builder.Services.AddSingleton(_groups);
         builder.Services.AddSingleton<IStoreTail>(_tail);

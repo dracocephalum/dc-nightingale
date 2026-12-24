@@ -3,7 +3,7 @@ using Dracocephalum.Nightingale.Server.Auth;
 namespace Dracocephalum.Nightingale.Server;
 
 /// <summary>
-/// The port a call resolves its stores through: the stream store, the group store and the tail
+/// The port a call resolves its stores through: the stream store, the group repository and the tail
 /// of the tenant the call works in, which <see cref="Authorizer"/> decided. A backend keeps one
 /// of each per tenant it has served, over the one database, so a store is cheap to hand out and
 /// every read and write within it is the tenant's. The tail is the one tail of the process while
@@ -34,11 +34,11 @@ internal interface ITenantStores
     /// <returns>The store.</returns>
     IStreamStore GetStreams(TenantScope scope);
 
-    /// <summary>Gets the group store of a scope.</summary>
+    /// <summary>Gets the group repository of a scope.</summary>
     /// <param name="scope">The tenant the call works in.</param>
     /// <returns>The store.</returns>
     /// <exception cref="ArgumentException">The scope is the wildcard; groups are per tenant.</exception>
-    ISubscriptionGroupStore GetGroups(TenantScope scope);
+    ISubscriptionGroupRepository GetGroups(TenantScope scope);
 
     /// <summary>Gets the tail a scope's reads and subscriptions follow: the head of the sequence the scope's positions are numbered in.</summary>
     /// <param name="scope">The tenant the call works in, or all tenants.</param>

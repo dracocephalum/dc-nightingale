@@ -255,7 +255,7 @@ public sealed class OrdinalTests : IAsyncLifetime
             services.AddNightingalePolecat(TestDatabases.ConnectionStringFor(name), TestAuth.Off(TestDatabases.FastBoot(Ordinals)));
             await using (var provider = services.BuildServiceProvider())
             {
-                var held = await provider.GetRequiredService<ISubscriptionGroupStore>()
+                var held = await provider.GetRequiredService<ISubscriptionGroupRepository>()
                     .AcquireLeaseAsync(OrdinalSequencing.LeaseName, "an-instance-that-died", null, TimeSpan.FromMilliseconds(1500), TestContext.Current.CancellationToken);
                 held.ShouldBeNull();
             }

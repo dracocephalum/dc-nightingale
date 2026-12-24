@@ -10,7 +10,7 @@ public sealed class TenantManagerTests
 {
     private static readonly NightingalePrincipal GlobalAdmin = new("admin", CredentialRole.Admin, null, "Basic");
 
-    private readonly ITenantStore _tenants = A.Fake<ITenantStore>();
+    private readonly ITenantRepository _tenants = A.Fake<ITenantRepository>();
     private readonly TenantManager _sut;
 
     public TenantManagerTests()

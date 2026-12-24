@@ -10,17 +10,17 @@ namespace Dracocephalum.Nightingale.Server.Tests.Sequencing;
 /// apart, made on the first write, raised and never lowered, stamped at every write, and refused
 /// and taken again when another writer raised it in between.
 /// </summary>
-public sealed class SequenceHeadRowsTests
+public sealed class SequenceHeadRepositoryTests
 {
     private static readonly SequenceKey Tenant = new("7");
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
 
     private readonly DbContextOptions<NightingaleDbContext> _options = new DbContextOptionsBuilder<NightingaleDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-    private readonly SequenceHeadRows _sut;
+    private readonly SequenceHeadRepository _sut;
 
-    public SequenceHeadRowsTests()
+    public SequenceHeadRepositoryTests()
     {
-        _sut = new SequenceHeadRows(new Contexts(_options));
+        _sut = new SequenceHeadRepository(new Contexts(_options));
     }
 
     [Fact]

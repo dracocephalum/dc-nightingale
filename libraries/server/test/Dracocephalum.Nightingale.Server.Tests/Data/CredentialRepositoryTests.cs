@@ -5,17 +5,17 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
-/// <summary>The credential store over an in-memory table: what a failed and a successful login record, and what creating, changing, deleting and listing do.</summary>
-public sealed class CredentialStoreTests
+/// <summary>The credential repository over an in-memory table: what a failed and a successful login record, and what creating, changing, deleting and listing do.</summary>
+public sealed class CredentialRepositoryTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
     private static readonly Guid Billing = Guid.Parse("11111111-1111-1111-1111-111111111111");
 
     private readonly InMemoryContexts _contexts = new();
     private readonly FakeTimeProvider _time = new(Now);
-    private readonly CredentialStore _sut;
+    private readonly CredentialRepository _sut;
 
-    public CredentialStoreTests() => _sut = new CredentialStore(_contexts, _time);
+    public CredentialRepositoryTests() => _sut = new CredentialRepository(_contexts, _time);
 
     [Fact]
     public async Task FindAsync_ShouldGiveTheCredentialOfThatNameOrNothing()

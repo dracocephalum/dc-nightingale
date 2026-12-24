@@ -23,7 +23,7 @@ internal static class OrdinalSequencing
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
 
     /// <summary>Registers the sequencer's host, sequencing each batch through the backend's sequencer.</summary>
-    /// <param name="services">The service collection, holding the tails, the group store and the gateway's context.</param>
+    /// <param name="services">The service collection, holding the tails, the group repository and the gateway's context.</param>
     /// <param name="sequencer">Makes the backend's sequencer.</param>
     /// <param name="sequencePerTenant">Whether the store has a sequence per tenant rather than one shared sequence.</param>
     /// <param name="followInterval">How long the follower waits between reads of the progress while a sequence is behind.</param>
@@ -48,7 +48,7 @@ internal static class OrdinalSequencing
             ? new TenantSequences(provider.GetRequiredService<SequenceTails>(), provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>())
             : new SharedSequence(provider.GetRequiredService<IStoreTail>(), provider.GetRequiredService<SequenceTails>().NumberingOf(SequenceKey.Shared)));
         services.AddSingleton<IHostedService>(provider => new OrdinalSequencerHost(
-            provider.GetRequiredService<ISubscriptionGroupStore>(),
+            provider.GetRequiredService<ISubscriptionGroupRepository>(),
             provider.GetRequiredService<INumberedSequences>(),
             new OrdinalSequencingFollower(
                 provider.GetRequiredService<INumberedSequences>(),

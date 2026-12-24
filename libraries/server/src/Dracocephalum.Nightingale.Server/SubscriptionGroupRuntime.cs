@@ -19,7 +19,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     private readonly IStreamStore _store;
     private readonly IStoreTail _tail;
     private readonly StreamRouter _router;
-    private readonly ISubscriptionGroupStore _groups;
+    private readonly ISubscriptionGroupRepository _groups;
     private readonly string _owner;
     private readonly TimeProvider _time;
     private readonly SubscriptionGroupDefinition _definition;
@@ -55,10 +55,10 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
 
     /// <summary>Initializes a new instance of the <see cref="SubscriptionGroupRuntime"/> class and starts reading; delivery begins when a consumer joins.</summary>
     /// <param name="router">The router a plain stream's events come through once the group has caught up.</param>
-    /// <param name="groups">The group store.</param>
+    /// <param name="groups">The group repository.</param>
     /// <param name="owner">This instance, the one holding the group's lease, which every write names.</param>
     /// <param name="definition">The group as read from the store.</param>
-    public SubscriptionGroupRuntime(IStreamStore store, IStoreTail tail, StreamRouter router, ISubscriptionGroupStore groups, string owner, TimeProvider time, SubscriptionGroupDefinition definition)
+    public SubscriptionGroupRuntime(IStreamStore store, IStoreTail tail, StreamRouter router, ISubscriptionGroupRepository groups, string owner, TimeProvider time, SubscriptionGroupDefinition definition)
     {
         _store = store;
         _tail = tail;

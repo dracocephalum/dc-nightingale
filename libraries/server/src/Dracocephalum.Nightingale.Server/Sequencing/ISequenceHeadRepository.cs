@@ -2,9 +2,9 @@ namespace Dracocephalum.Nightingale.Server.Sequencing;
 
 /// <summary>
 /// Where the tails keep their sequence heads between looks and between processes:
-/// <see cref="SequenceHeadRows"/> in the gateway's own table; a unit test of the tails stands it in.
+/// <see cref="SequenceHeadRepository"/> in the gateway's own table; a unit test of the tails stands it in.
 /// </summary>
-internal interface ISequenceHeadRows
+internal interface ISequenceHeadRepository
 {
     /// <summary>Reads the heads kept for some sequences.</summary>
     /// <returns>The head by sequence; a sequence with no row yet is absent.</returns>

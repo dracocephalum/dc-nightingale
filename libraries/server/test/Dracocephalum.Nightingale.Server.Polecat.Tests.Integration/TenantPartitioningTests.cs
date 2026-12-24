@@ -219,7 +219,7 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
 
     private async Task<TenantScope> CreateTenantAsync(string name)
     {
-        var tenant = await _host!.Services.GetRequiredService<ITenantStore>().CreateAsync(name, TestContext.Current.CancellationToken);
+        var tenant = await _host!.Services.GetRequiredService<ITenantRepository>().CreateAsync(name, TestContext.Current.CancellationToken);
         return TenantScope.OfStoreTenant(tenant.StoreTenantId);
     }
 

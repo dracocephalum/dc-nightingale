@@ -18,7 +18,7 @@ public sealed class CredentialManagerTests
     private static readonly NightingalePrincipal GlobalAdmin = new("admin", CredentialRole.Admin, null, "Basic");
     private static readonly NightingalePrincipal BillingAdmin = new("billing-admin", CredentialRole.Admin, Billing, "Basic");
 
-    private readonly ICredentialStore _credentials = A.Fake<ICredentialStore>();
+    private readonly ICredentialRepository _credentials = A.Fake<ICredentialRepository>();
     private readonly PasswordHasher _hasher = new(new NightingaleOptionsBase.AuthSettings { Iterations = 10_000 });
     private readonly CredentialManager _sut;
 
