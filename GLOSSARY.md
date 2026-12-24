@@ -56,6 +56,7 @@ How the tenancy modes fill the levels:
 | **Client target** (protocol target) | A product whose clients the gateway means to serve through a protocol layer compatible with its own: KurrentDB. The older documents call it *the reference event store*, from when it was the only one. | not a store provider; the gateway never runs on it |
 | **Gateway** | The server's role: the protocol, the subscriptions, and what it adds to a store provider. | |
 | **Backend** | The gateway's implementation of its ports over one store provider, `Dracocephalum.Nightingale.Server.Polecat`. | |
+| **Repository** | A port over one aggregate of the gateway's own tables, a root row and its children: `ITenantRepository`, `ISubscriptionGroupRepository`. Each call is one read or one write, with no retry and nothing done beyond its tables; what an operation takes besides, a store readied or a directory told, is the service's above it. | never the store, whose events are the store provider's |
 
 ## Numbers
 

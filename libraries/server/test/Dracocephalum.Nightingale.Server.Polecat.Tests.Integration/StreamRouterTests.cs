@@ -26,7 +26,7 @@ public sealed class StreamRouterTests
             // Arrange: the same stream name followed in two tenants.
             using var host = await TestDatabases.StartProvisionedHostAsync(name, options => options.Store.Partitioning = partitioning);
             var stores = host.Services.GetRequiredService<ITenantStores>();
-            var tenant = await host.Services.GetRequiredService<ITenantRepository>().CreateAsync("acme", TestContext.Current.CancellationToken);
+            var tenant = await host.CreateTenantAsync("acme");
             var acme = TenantScope.OfStoreTenant(tenant.StoreTenantId);
             await using var routers = new StreamRouters(stores);
             using var mine = routers.For(TenantScope.Default).Follow("orders-1");

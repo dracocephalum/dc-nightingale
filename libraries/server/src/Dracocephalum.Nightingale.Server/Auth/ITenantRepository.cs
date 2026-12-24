@@ -2,15 +2,37 @@ using Dracocephalum.Nightingale.Server.Data;
 
 namespace Dracocephalum.Nightingale.Server.Auth;
 
-/// <summary>The tenants table, for management: the directory reads it on its own.</summary>
+/// <summary>
+/// The tenants table, for management: each call one read or one write, with no retry and nothing
+/// done beyond the table. What making a tenant takes besides its row is
+/// <see cref="TenantManager"/>'s; the directory reads the table on its own.
+/// </summary>
 internal interface ITenantRepository
 {
-    /// <summary>Creates a tenant under a name, with a store id of its own.</summary>
+    /// <summary>Tells whether a tenant has the name.</summary>
     /// <param name="name">The name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The row.</returns>
-    /// <exception cref="TenantExistsException">The name is taken.</exception>
-    Task<Tenant> CreateAsync(string name, CancellationToken cancellationToken);
+    /// <returns><see langword="true"/> when a tenant has it.</returns>
+    Task<bool> IsNameTakenAsync(string name, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gets the store id the next tenant takes: the number after the highest in use, as invariant
+    /// decimal text, so the key the store repeats on every row is a few bytes. An id that is not
+    /// a number, the default tenant's, counts as none.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The id.</returns>
+    Task<string> GetNextStoreTenantIdAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds a tenant's row, enabled. Refused when another write took the name or the store id
+    /// first, which the table's unique indexes tell.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <param name="storeTenantId">The store id.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The row, or <see langword="null"/> when it was refused.</returns>
+    Task<Tenant?> TryAddAsync(string name, string storeTenantId, CancellationToken cancellationToken);
 
     /// <summary>Renames a tenant, or disables or enables it.</summary>
     /// <param name="id">The tenant's id.</param>

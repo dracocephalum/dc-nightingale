@@ -5,22 +5,53 @@ namespace Dracocephalum.Nightingale.Server.Auth;
 /// <summary>
 /// Manages tenants, for whichever transport carries the request; a global admin's call, every
 /// one of them. A refusal is one of the shared exceptions; a request that is not well formed is
-/// an <see cref="ArgumentException"/> that says what is wrong with it.
+/// an <see cref="ArgumentException"/> that says what is wrong with it. Making a tenant is more
+/// than its row: the store is readied for it first, so a row never names a tenant the store does
+/// not have, and this instance knows it at once after; the other instances read it on their
+/// cadence.
 /// </summary>
 /// <param name="tenants">The tenants table.</param>
+/// <param name="provisioner">Readies the store for a new tenant.</param>
+/// <param name="directory">Where a change made here is applied at once.</param>
 /// <param name="authorizer">Checks the caller's role.</param>
-internal sealed class TenantManager(ITenantRepository tenants, Authorizer authorizer)
+internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisioner provisioner, TenantDirectory directory, Authorizer authorizer)
 {
+    /// <summary>
+    /// How many times a create takes the next store id when another instance's create keeps
+    /// taking it first.
+    /// </summary>
+    public const int CreateAttempts = 5;
+
     /// <summary>Creates a tenant.</summary>
     /// <param name="caller">The caller, a global admin.</param>
     /// <param name="name">The name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The row.</returns>
     /// <exception cref="TenantExistsException">The name is taken.</exception>
+    /// <exception cref="InvalidOperationException">Every attempt found its store id taken by another create.</exception>
     public async Task<Tenant> CreateAsync(NightingalePrincipal caller, string name, CancellationToken cancellationToken)
     {
         await RequireGlobalAdminAsync(caller, cancellationToken).ConfigureAwait(false);
-        return await tenants.CreateAsync(RequireName(name), cancellationToken).ConfigureAwait(false);
+        var named = RequireName(name);
+        for (var attempt = 1; attempt <= CreateAttempts; attempt++)
+        {
+            // The name is checked before the store is readied, and again after a refusal, when
+            // it may be the name another create took.
+            if (await tenants.IsNameTakenAsync(named, cancellationToken).ConfigureAwait(false))
+            {
+                throw new TenantExistsException($"A tenant named '{name}' exists.");
+            }
+
+            var storeTenantId = await tenants.GetNextStoreTenantIdAsync(cancellationToken).ConfigureAwait(false);
+            await provisioner.ProvisionAsync(storeTenantId, cancellationToken).ConfigureAwait(false);
+            if (await tenants.TryAddAsync(named, storeTenantId, cancellationToken).ConfigureAwait(false) is { } tenant)
+            {
+                directory.Apply(tenant);
+                return tenant;
+            }
+        }
+
+        throw new InvalidOperationException($"The tenant '{name}' was not made: in {CreateAttempts} attempts, another create took the store id each time.");
     }
 
     /// <summary>Renames a tenant, or disables or enables it.</summary>
@@ -36,8 +67,10 @@ internal sealed class TenantManager(ITenantRepository tenants, Authorizer author
     {
         await RequireGlobalAdminAsync(caller, cancellationToken).ConfigureAwait(false);
         var named = name is null ? null : RequireName(name);
-        return await tenants.UpdateAsync(id, named, disabled, cancellationToken).ConfigureAwait(false)
+        var tenant = await tenants.UpdateAsync(id, named, disabled, cancellationToken).ConfigureAwait(false)
             ?? throw new TenantNotFoundException(id);
+        directory.Apply(tenant);
+        return tenant;
     }
 
     /// <summary>Lists all tenants.</summary>

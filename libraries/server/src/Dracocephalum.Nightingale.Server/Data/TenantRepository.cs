@@ -5,56 +5,53 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dracocephalum.Nightingale.Server.Data;
 
-/// <summary>
-/// The tenants table, through the gateway's own context. A new tenant's store id is the next
-/// number after the highest in use, as invariant decimal text, so the key the store repeats on
-/// every row is a few bytes; two instances creating at once are told apart by the unique index,
-/// and the loser tries the next number.
-/// </summary>
+/// <summary>The tenants table, through the gateway's own context, a context per call.</summary>
 /// <param name="contexts">Makes a context per call.</param>
-/// <param name="provisioner">Readies the store for a new tenant.</param>
-/// <param name="directory">Where a change made here is applied at once.</param>
 /// <param name="time">The clock.</param>
-internal sealed class TenantRepository(IDbContextFactory<NightingaleDbContext> contexts, ITenantProvisioner provisioner, TenantDirectory directory, TimeProvider time) : ITenantRepository
+internal sealed class TenantRepository(IDbContextFactory<NightingaleDbContext> contexts, TimeProvider time) : ITenantRepository
 {
     /// <inheritdoc/>
-    public async Task<Tenant> CreateAsync(string name, CancellationToken cancellationToken)
+    public async Task<bool> IsNameTakenAsync(string name, CancellationToken cancellationToken)
     {
-        for (var attempt = 1; ; attempt++)
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        return await context.Tenants.AnyAsync(row => row.Name == name, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<string> GetNextStoreTenantIdAsync(CancellationToken cancellationToken)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var taken = await context.Tenants.Select(row => row.StoreTenantId).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var next = taken.Select(id => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1;
+        return next.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <inheritdoc/>
+    public async Task<Tenant?> TryAddAsync(string name, string storeTenantId, CancellationToken cancellationToken)
+    {
+        await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var now = time.GetUtcNow();
+        var tenant = new Tenant
         {
-            await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            if (await context.Tenants.AnyAsync(row => row.Name == name, cancellationToken).ConfigureAwait(false))
-            {
-                throw new TenantExistsException($"A tenant named '{name}' exists.");
-            }
-
-            var taken = await context.Tenants.Select(row => row.StoreTenantId).ToListAsync(cancellationToken).ConfigureAwait(false);
-            var next = taken.Select(id => long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1;
-            var now = time.GetUtcNow();
-            var tenant = new Tenant
-            {
-                Id = Guid.NewGuid(),
-                Name = name,
-                StoreTenantId = next.ToString(CultureInfo.InvariantCulture),
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            await provisioner.ProvisionAsync(tenant.StoreTenantId, cancellationToken).ConfigureAwait(false);
-            context.Tenants.Add(tenant);
-            try
-            {
-                await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (DbUpdateException) when (attempt < 5)
-            {
-                // The name or the number was taken under this write; the name is checked again
-                // and the number moves on.
-                continue;
-            }
-
-            directory.Apply(tenant);
-            return tenant;
+            Id = Guid.NewGuid(),
+            Name = name,
+            StoreTenantId = storeTenantId,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        context.Tenants.Add(tenant);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
+        catch (DbUpdateException)
+        {
+            // A unique index refused the row: the name or the store id was taken by another
+            // write since the caller looked.
+            return null;
+        }
+
+        return tenant;
     }
 
     /// <inheritdoc/>
@@ -92,7 +89,6 @@ internal sealed class TenantRepository(IDbContextFactory<NightingaleDbContext> c
             throw new TenantExistsException($"A tenant named '{name}' exists.", exception);
         }
 
-        directory.Apply(tenant);
         return tenant;
     }
 
