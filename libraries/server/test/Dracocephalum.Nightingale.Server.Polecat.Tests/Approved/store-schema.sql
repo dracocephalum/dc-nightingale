@@ -7,7 +7,7 @@ IF NOT EXISTS ( SELECT  *
     EXEC('CREATE SCHEMA [dbo]');
 
 
-IF OBJECT_ID('dbo.pc_streams') IS NULL
+IF OBJECT_ID(N'dbo.pc_streams', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.pc_streams (
     tenant_id            varchar(250)      NOT NULL,
@@ -21,7 +21,7 @@ CREATE TABLE dbo.pc_streams (
 CONSTRAINT pkey_pc_streams_tenant_id_id PRIMARY KEY (tenant_id, id)
 );
 END
-IF OBJECT_ID('dbo.pc_events') IS NULL
+IF OBJECT_ID(N'dbo.pc_events', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.pc_events (
     seq_id            bigint              NOT NULL IDENTITY,
@@ -37,6 +37,7 @@ CREATE TABLE dbo.pc_events (
     correlation_id    varchar(250)        NULL,
     causation_id      varchar(250)        NULL,
     headers           json                NULL,
+    user_name         varchar(250)        NULL,
     is_archived       bit                 NOT NULL DEFAULT 0,
     category AS (CASE WHEN CHARINDEX('-', stream_id) > 1 THEN LEFT(stream_id, CHARINDEX('-', stream_id) - 1) ELSE stream_id END) PERSISTED,
 CONSTRAINT pkey_pc_events_seq_id PRIMARY KEY (seq_id)
@@ -60,16 +61,57 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_pc_events_stream_star
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'ix_pc_events_category_starts' AND object_id = OBJECT_ID(N'dbo.pc_events'))
     CREATE INDEX ix_pc_events_category_starts ON dbo.pc_events (tenant_id, category, seq_id) WHERE (version = 1 AND is_archived = 0);
-IF OBJECT_ID('dbo.pc_event_progression') IS NULL
+IF OBJECT_ID(N'dbo.pc_event_progression', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.pc_event_progression (
-    name            varchar(200)      NOT NULL,
-    last_seq_id     bigint            NOT NULL DEFAULT 0,
-    last_updated    datetimeoffset    NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+    name                         varchar(200)      NOT NULL,
+    last_seq_id                  bigint            NOT NULL DEFAULT 0,
+    last_updated                 datetimeoffset    NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+    heartbeat                    datetimeoffset    NULL,
+    agent_status                 varchar(20)       NULL,
+    pause_reason                 nvarchar(max)     NULL,
+    running_on_node              int               NULL,
+    warning_behind_threshold     bigint            NULL,
+    critical_behind_threshold    bigint            NULL,
+    failure_category             varchar(50)       NULL,
+    failure_event_sequence       bigint            NULL,
+    failure_event_type           varchar(500)      NULL,
+    failure_event_tenant_id      varchar(500)      NULL,
+    parked_count                 int               NULL,
+    mode                         varchar(20)       NULL DEFAULT 'none',
+    rebuild_threshold            bigint            NULL DEFAULT 0,
 CONSTRAINT pkey_pc_event_progression_name PRIMARY KEY (name)
 );
 END
-IF OBJECT_ID('dbo.pc_doc_deadletterevent') IS NULL
+IF OBJECT_ID(N'dbo.pc_rebuild_plan', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.pc_rebuild_plan (
+    shard_name      varchar(200)      NOT NULL,
+    tenant_id       varchar(250)      NOT NULL,
+    ceiling         bigint            NOT NULL,
+    total           bigint            NOT NULL DEFAULT 0,
+    completed       bigint            NOT NULL DEFAULT 0,
+    failed          bigint            NOT NULL DEFAULT 0,
+    status          varchar(20)       NOT NULL,
+    started_at      datetimeoffset    NOT NULL DEFAULT SYSDATETIMEOFFSET(),
+    last_page_at    datetimeoffset    NULL,
+CONSTRAINT pk_pc_rebuild_plan PRIMARY KEY (shard_name, tenant_id)
+);
+END
+IF OBJECT_ID(N'dbo.pc_rebuild_queue', N'U') IS NULL
+BEGIN
+CREATE TABLE dbo.pc_rebuild_queue (
+    shard_name    varchar(200)     NOT NULL,
+    tenant_id     varchar(250)     NOT NULL,
+    ordinal       bigint           NOT NULL,
+    stream_id     varchar(250)     NOT NULL,
+    status        varchar(20)      NOT NULL DEFAULT 'pending',
+    attempts      int              NOT NULL DEFAULT 0,
+    last_error    nvarchar(max)    NULL,
+CONSTRAINT pk_pc_rebuild_queue PRIMARY KEY (shard_name, tenant_id, ordinal)
+);
+END
+IF OBJECT_ID(N'dbo.pc_doc_deadletterevent', N'U') IS NULL
 BEGIN
 CREATE TABLE dbo.pc_doc_deadletterevent (
     tenant_id        varchar(250)        NOT NULL,

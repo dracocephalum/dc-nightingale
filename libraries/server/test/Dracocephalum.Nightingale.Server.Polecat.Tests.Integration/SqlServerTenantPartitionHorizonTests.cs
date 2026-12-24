@@ -3,6 +3,9 @@ using System.Data.Common;
 using Dracocephalum.Nightingale.Server.Sequencing;
 using Dracocephalum.Nightingale.Server.Tests.Contracts;
 using Microsoft.Data.SqlClient;
+using Weasel.SqlServer;
+using Weasel.SqlServer.Tables;
+using Weasel.SqlServer.Tables.Partitioning;
 
 namespace Dracocephalum.Nightingale.Server.Polecat.Tests.Integration;
 
@@ -59,9 +62,12 @@ public sealed class SqlServerTenantPartitionHorizonTests(SqlServerTenantPartitio
             await TestDatabases.CreateStoreTablesAsync(Name, options => options.Store.Partitioning = PartitioningMode.Tenant);
             foreach (var table in new[] { "pc_events", "pc_streams" })
             {
+                var objects = new Table(new SqlServerObjectName("dbo", table));
+                var scheme = SqlServerPartitionObjects.SchemeNameFor(objects, "tenant_ordinal");
+                var function = SqlServerPartitionObjects.FunctionNameFor(objects, "tenant_ordinal");
                 foreach (var key in new[] { 1, 2 })
                 {
-                    await TestDatabases.ExecuteAsync(Name, $"ALTER PARTITION SCHEME ps_{table}_tenant_ordinal NEXT USED [PRIMARY]; ALTER PARTITION FUNCTION pf_{table}_tenant_ordinal() SPLIT RANGE ({key});");
+                    await TestDatabases.ExecuteAsync(Name, $"ALTER PARTITION SCHEME {scheme} NEXT USED [PRIMARY]; ALTER PARTITION FUNCTION {function}() SPLIT RANGE ({key});");
                 }
             }
 

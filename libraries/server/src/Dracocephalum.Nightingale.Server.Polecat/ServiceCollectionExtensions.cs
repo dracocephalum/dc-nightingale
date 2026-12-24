@@ -81,11 +81,6 @@ public static class ServiceCollectionExtensions
                 $"{NightingaleOptionsBase.SectionName}:{nameof(NightingaleOptions.SchemaMode)} {options.SchemaMode} is not one of {string.Join(", ", Enum.GetNames<SchemaMode>())}.");
         }
 
-        if (options.MaxEventsPerAppend > PolecatStreamStore.MaxEventsPerAppend)
-        {
-            throw new InvalidOperationException($"{NightingaleOptionsBase.SectionName}:{nameof(NightingaleOptionsBase.MaxEventsPerAppend)} is {options.MaxEventsPerAppend}; this backend takes at most {PolecatStreamStore.MaxEventsPerAppend} events in one append.");
-        }
-
         if (options.TailPollingInterval <= TimeSpan.Zero)
         {
             throw new InvalidOperationException($"{NightingaleOptionsBase.SectionName}:{nameof(NightingaleOptions.TailPollingInterval)} must be positive. It was {options.TailPollingInterval}.");
@@ -223,6 +218,13 @@ public static class ServiceCollectionExtensions
         store.Events.EnableCorrelationId = true;
         store.Events.EnableCausationId = true;
         store.Events.EnableHeaders = true;
+
+        // The store's async daemon never runs here: the gateway keeps its own sequence heads and
+        // registers no projection. So the tables only the daemon writes are left out of the schema.
+        store.Events.EnableHighWaterSkipTracking = false;
+        store.Events.EnableEventRangeMarks = false;
+        store.Events.EnableProjectionFloors = false;
+        store.Events.EnableParkedIdentities = false;
         store.AutoCreateSchemaObjects = AutoCreate.None;
     }
 }

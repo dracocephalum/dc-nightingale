@@ -4,6 +4,9 @@ using System.Text.Json;
 
 using Dracocephalum.Nightingale.Server.Sequencing;
 using Microsoft.Data.SqlClient;
+using Weasel.SqlServer;
+using Weasel.SqlServer.Tables;
+using Weasel.SqlServer.Tables.Partitioning;
 
 namespace Dracocephalum.Nightingale.Server.Polecat;
 
@@ -20,6 +23,9 @@ internal sealed class SqlServerPartitionHorizon : ITransactionHorizon
 {
     /// <summary>How old a marker is before the locks are read for it rather than the oldest writer taken to hold it.</summary>
     public static readonly TimeSpan LockReadDelay = TimeSpan.FromSeconds(1);
+
+    // The column the store partitions its tables by under partitioning by tenant.
+    private const string TenantOrdinal = "tenant_ordinal";
 
     // The database's writers: its transactions that have logged a change, with when they first did.
     private static readonly string WritersWithStart =
@@ -72,12 +78,22 @@ internal sealed class SqlServerPartitionHorizon : ITransactionHorizon
     public static SqlServerPartitionHorizon OverStore(string connectionString, string schema, bool partitionedByTenant)
     {
         ArgumentException.ThrowIfNullOrEmpty(schema);
-        WatchedTable Watch(string table) => new(SqlIdentifier.Quote(schema) + "." + SqlIdentifier.Quote(table), partitionedByTenant ? "pf_" + table + "_tenant_ordinal" : null);
+        WatchedTable Watch(string table) => new(SqlIdentifier.Quote(schema) + "." + SqlIdentifier.Quote(table), partitionedByTenant ? TenantPartitionFunction(schema, table) : null);
         return new SqlServerPartitionHorizon(
             SqlServerHorizon.Connect(connectionString),
             [Watch("pc_streams"), Watch("pc_events")],
             partitionedByTenant ? SqlIdentifier.Quote(schema) + ".[pc_tenant_partitions]" : null);
     }
+
+    /// <summary>
+    /// The partition function the store puts one of its tables on when it partitions it by tenant,
+    /// by the schema library's own naming, which carries the schema and shortens a long name.
+    /// </summary>
+    /// <param name="schema">The store's schema.</param>
+    /// <param name="table">The table's name.</param>
+    /// <returns>The function's name.</returns>
+    internal static string TenantPartitionFunction(string schema, string table) =>
+        SqlServerPartitionObjects.FunctionNameFor(new Table(new SqlServerObjectName(schema, table)), TenantOrdinal);
 
     /// <inheritdoc/>
     public async ValueTask<HorizonAvailability> CheckAvailabilityAsync(CancellationToken cancellationToken)

@@ -202,10 +202,6 @@ internal sealed partial class PolecatStreamStore
         {
             return null;
         }
-        catch (SqlException exception) when (exception.Number == TooManyParameters)
-        {
-            throw new AppendSizeExceededException(writes[0].Stream, 0, exception);
-        }
         catch (SqlException exception) when (exception.Number is TruncationWithColumn or Truncation)
         {
             throw new ValueTooLongException(exception.DescribeColumn(), exception);
