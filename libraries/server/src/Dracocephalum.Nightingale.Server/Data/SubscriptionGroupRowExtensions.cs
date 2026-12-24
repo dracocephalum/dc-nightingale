@@ -9,7 +9,7 @@ internal static class SubscriptionGroupRowExtensions
         // The start is of the kind the row keeps; a row that states none leaves it to the stream.
         StreamPosition from = row.StartPosition is { } start ? StreamPosition.From(start) : StreamPosition.End;
         var settings = new GroupSettings(
-            row.Numbering == StreamPositionKind.Any ? from : from.ToKind(row.Numbering),
+            row.PositionKind == StreamPositionKind.Any ? from : from.ToKind(row.PositionKind),
             TimeSpan.FromMilliseconds(row.MessageTimeoutMs),
             row.MaxRetryCount,
             row.CheckpointUpperBound,

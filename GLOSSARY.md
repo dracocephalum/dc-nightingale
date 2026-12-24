@@ -63,7 +63,8 @@ How the tenancy modes fill the levels:
 | Term | Means | Not |
 |---|---|---|
 | **Sequence** | The series positions are drawn from, one per store partition: on Polecat the events table's identity column, or a tenant's sequence under partitioning by tenant; on Marten its events sequence. | not necessarily a database sequence object |
-| **Position** | An event's number in its store partition's sequence, `seq_id`: rising, sparse, and unique within the partition. | not an offset in a log, as a client target's; not unique across partitions |
+| **Position** | A place in a stream as it is read, `StreamPosition`, of a kind: a revision, a sequence position or an ordinal. Alone, in the sequencing's own text and types, the tails, the heads, the horizons and the sequencer, where every number is one, it means a sequence position. | not a number without its kind, outside the sequencing |
+| **Sequence position** | An event's number in its store partition's sequence, `seq_id`: rising, sparse, and unique within the partition. What `$all` and a virtual stream are read in. | not an offset in a log, as a client target's; not unique across partitions |
 | **Revision** | An event's place in its own stream, dense from 0. | |
 | **Ordinal** | An event's dense number within a virtual stream, from 0, given after commit by the sequencer. Only these. | never the store provider's `tenant_ordinal`, which is a *partition key* |
 | **Partition key** | The value of the partitioning column a store partitioned by tenant gives each tenant, which places its rows in their table partition (Polecat's `tenant_ordinal`). | not a *partition number*, which is SQL Server's slot the value maps to |

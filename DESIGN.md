@@ -609,7 +609,7 @@ and a lease of its own.
 ### 7. The gateway's own tables are one model, and its own schema
 
 A group's settings are columns of its row, a value each: its start, its
-timeouts in milliseconds, its bounds, and its numbering by name. A group is
+timeouts in milliseconds, its bounds, and its kind of position by name. A group is
 one of many rows of one shape, which is what columns are for; they are read
 and compared in the database, and changing one is a column update. The
 store's properties are the other case, one object with a few facts, and are

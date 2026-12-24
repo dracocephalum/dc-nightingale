@@ -874,15 +874,15 @@ positions above.
   `UNSUPPORTED.md`; this type is what it would be made of, as one more
   property the client sets, and it stays there until asked for.
 - A group's row keeps its start as a nullable number, null for the end, and
-  its `Numbering` column holds the kind, by name; the migration stays.
+  its kind in `PositionKind`, by name; `Initial` is generated again.
 - A group's settings do not come back equal to what was sent: `Start` is
   sent as `Any` and held with its kind.
 
 **The words.** `GLOSSARY.md`'s *Position* becomes the umbrella, a place in
 a stream as read, and today's meaning becomes *sequence position*, beside
-*revision* and *ordinal*; *Stream range* is added. `DESIGN.md` and
-`VARIANCES.md` say "position" for a sequence position throughout, and
-follow.
+*revision* and *ordinal*; *Stream range* is added. "Position" alone stays
+the sequencing's word for a sequence position, so `DESIGN.md` and
+`VARIANCES.md` read as they did.
 
 **Not decided.**
 
@@ -905,12 +905,16 @@ caller's own `+ 1`. `StreamRange`, `StreamLast`, and the wire's `range` and
 `stream_last`. A stated kind checked against the stream, by the client
 before the call and by the server; `stream_position_kind` on the wire; the
 `Numbering` enum and every `numbering` parameter gone, a group's among
-them. A group's row keeps its kind in the `Numbering` column, by name, as
-it kept its numbering: the column's name still says what it is, so the
-migration is as it was.
+them.
 
-**Left.** `SubscriptionParkedNumber` gone; the glossary's *Position*, and
-"position" for a sequence position through `DESIGN.md` and `VARIANCES.md`.
+The group's column is `PositionKind` after all, the kind every position of
+the row is, with `Initial` generated again; `SubscriptionParkedNumber` is
+gone; and `GLOSSARY.md` has *Position* as the umbrella and *Sequence
+position* beside it. `DESIGN.md` and `VARIANCES.md` are left as they read:
+their "position" is the sequencing's, which the glossary says is a sequence
+position.
+
+**Left.** What is not decided, above.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on
 top of it, and before a first release, after which a rename costs an alias.

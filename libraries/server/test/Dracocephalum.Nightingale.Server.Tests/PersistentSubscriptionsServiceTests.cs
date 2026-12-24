@@ -204,8 +204,8 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1));
-        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, null, SubscriptionParkedNumber.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(3);
-        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, 7, SubscriptionParkedNumber.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, null, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(3);
+        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, 7, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -223,7 +223,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Arrange: a group over a category by position.
         var definition = new SubscriptionGroupDefinition("$ce-orders", "billing", GroupSettings.Default, -1);
         A.CallTo(() => _groups.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _groups.ReplayBeforeAsync(definition.Id, 500, SubscriptionParkedNumber.Position, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
+        A.CallTo(() => _groups.ReplayBeforeAsync(definition.Id, 500, StreamPositionKind.Sequence, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -231,7 +231,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Assert
         response.Replayed.ShouldBe(4);
-        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, A<long?>._, A<SubscriptionParkedNumber>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, A<long?>._, A<StreamPositionKind>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -241,9 +241,9 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var definition = new SubscriptionGroupDefinition("$ce-orders", "billing", GroupSettings.Default with { Start = StreamPosition.Ordinal.End }, -1);
         var eventId = Guid.NewGuid();
         A.CallTo(() => _groups.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _groups.ListParkedAsync(definition.Id, SubscriptionParkedNumber.Ordinal, 7, 2, A<CancellationToken>._))
+        A.CallTo(() => _groups.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, 7, 2, A<CancellationToken>._))
             .Returns(new List<SubscriptionParkedMessage> { new(definition.Id, 900, 3, 8, eventId, "poison", 2, Created) });
-        A.CallTo(() => _groups.ListParkedAsync(definition.Id, SubscriptionParkedNumber.Ordinal, null, PersistentSubscriptionsService.DefaultPageSize, A<CancellationToken>._))
+        A.CallTo(() => _groups.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, null, PersistentSubscriptionsService.DefaultPageSize, A<CancellationToken>._))
             .Returns(new List<SubscriptionParkedMessage>());
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
@@ -271,7 +271,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Arrange: a group over a plain stream counts by revision.
         var definition = new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1);
         A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _groups.ListOutboxAsync(definition.Id, SubscriptionParkedNumber.Revision, null, 50, A<CancellationToken>._))
+        A.CallTo(() => _groups.ListOutboxAsync(definition.Id, StreamPositionKind.Revision, null, 50, A<CancellationToken>._))
             .Returns(new List<SubscriptionOutboxMessage> { new(definition.Id, 900, 3, null, Guid.NewGuid(), "poison", 2, Created) });
         A.CallTo(() => _groups.GetAsync("orders-1", "nobody", A<CancellationToken>._)).Returns((SubscriptionGroupDefinition?)null);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
@@ -294,10 +294,10 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Arrange: skipping needs no running group, so it never asks who holds the lease.
         var definition = new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1);
         A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _groups.SkipAsync(definition.Id, null, null, SubscriptionParkedNumber.Revision, A<CancellationToken>._)).Returns(5);
-        A.CallTo(() => _groups.SkipAsync(definition.Id, 7, null, SubscriptionParkedNumber.Revision, A<CancellationToken>._)).Returns(1);
-        A.CallTo(() => _groups.SkipAsync(definition.Id, 9, null, SubscriptionParkedNumber.Revision, A<CancellationToken>._)).Returns(0);
-        A.CallTo(() => _groups.SkipAsync(definition.Id, null, 4, SubscriptionParkedNumber.Revision, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _groups.SkipAsync(definition.Id, null, null, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(5);
+        A.CallTo(() => _groups.SkipAsync(definition.Id, 7, null, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(1);
+        A.CallTo(() => _groups.SkipAsync(definition.Id, 9, null, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _groups.SkipAsync(definition.Id, null, 4, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(0);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -575,7 +575,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _groups.AcquireLeaseAsync(lease, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).MustHaveHappened();
         A.CallTo(() => _groups.AcquireLeaseAsync(A<string>.That.Not.IsEqualTo(lease), A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).MustNotHaveHappened();
         A.CallTo(() => _groups.LeaseHolderAsync(lease, A<CancellationToken>._)).MustHaveHappened();
-        A.CallTo(() => _groups.ReplayAsync(definition.Id, null, SubscriptionParkedNumber.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).MustHaveHappened();
+        A.CallTo(() => _groups.ReplayAsync(definition.Id, null, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).MustHaveHappened();
     }
 
     [Fact]
@@ -593,7 +593,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var info = exception.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
         info.Reason.ShouldBe("GROUP_OWNED_ELSEWHERE");
         info.Metadata["address"].ShouldBe("http://other-instance:5000/");
-        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, A<long?>._, A<SubscriptionParkedNumber>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _groups.ReplayAsync(A<Guid>._, A<long?>._, A<StreamPositionKind>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]

@@ -293,7 +293,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
 
-                    b.Property<string>("Numbering")
+                    b.Property<string>("PositionKind")
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");

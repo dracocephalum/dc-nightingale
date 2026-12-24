@@ -52,7 +52,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             CheckpointLowerBound = settings.CheckpointLowerBound,
             BufferSize = settings.BufferSize,
             MaxSubscriberCount = settings.MaxSubscriberCount,
-            Numbering = settings.Start.Kind,
+            PositionKind = settings.Start.Kind,
             ConsumerStrategy = settings.ConsumerStrategy,
             Filter = FilterColumn.ToColumn(settings.Filter),
             CheckpointPosition = group.Checkpoint,
@@ -113,7 +113,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         row.CheckpointLowerBound = settings.CheckpointLowerBound;
         row.BufferSize = settings.BufferSize;
         row.MaxSubscriberCount = settings.MaxSubscriberCount;
-        row.Numbering = settings.Start.Kind;
+        row.PositionKind = settings.Start.Kind;
         row.ConsumerStrategy = settings.ConsumerStrategy;
         row.Filter = FilterColumn.ToColumn(settings.Filter);
         try
@@ -373,15 +373,15 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public Task<int> ReplayAsync(Guid groupId, long? number, SubscriptionParkedNumber by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
+    public Task<int> ReplayAsync(Guid groupId, long? number, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
         MoveToOutboxAsync(groupId, number, null, by, dueAt, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<int> ReplayBeforeAsync(Guid groupId, long before, SubscriptionParkedNumber by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
+    public Task<int> ReplayBeforeAsync(Guid groupId, long before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
         MoveToOutboxAsync(groupId, null, before, by, dueAt, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<int> SkipAsync(Guid groupId, long? number, long? before, SubscriptionParkedNumber by, CancellationToken cancellationToken)
+    public async Task<int> SkipAsync(Guid groupId, long? number, long? before, StreamPositionKind by, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var toSkip = await context.SubscriptionParkedEvents.FilterByGroup(groupId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -405,14 +405,14 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid groupId, SubscriptionParkedNumber by, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid groupId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = context.SubscriptionParkedEvents.FilterByGroup(groupId).AsNoTracking();
         rows = by switch
         {
-            SubscriptionParkedNumber.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
-            SubscriptionParkedNumber.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
+            StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
+            StreamPositionKind.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
             _ => rows.Where(row => after == null || row.Position > after).OrderBy(row => row.Position),
         };
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -420,21 +420,21 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid groupId, SubscriptionParkedNumber by, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid groupId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = context.SubscriptionOutboxEntries.FilterByGroup(groupId).AsNoTracking();
         rows = by switch
         {
-            SubscriptionParkedNumber.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
-            SubscriptionParkedNumber.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
+            StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
+            StreamPositionKind.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
             _ => rows.Where(row => after == null || row.Position > after).OrderBy(row => row.Position),
         };
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
         return page.Select(row => new SubscriptionOutboxMessage(groupId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
     }
 
-    private async Task<int> MoveToOutboxAsync(Guid groupId, long? number, long? before, SubscriptionParkedNumber by, DateTimeOffset dueAt, CancellationToken cancellationToken)
+    private async Task<int> MoveToOutboxAsync(Guid groupId, long? number, long? before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var parked = context.SubscriptionParkedEvents.FilterByGroup(groupId).FilterByNumber(number, before, by);

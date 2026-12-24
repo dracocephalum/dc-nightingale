@@ -292,7 +292,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             throw NightingaleErrors.GroupOwnedElsewhere(stream, group, holder);
         }
 
-        var by = definition.GetNumberKind();
+        var by = definition.GetPositionKind();
         long? position = request.WhichCase == ReplayParkedRequest.WhichOneofCase.Position ? request.Position : null;
         var replayed = request.WhichCase == ReplayParkedRequest.WhichOneofCase.Before
             ? await groups.ReplayBeforeAsync(definition.Id, request.Before, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false)
@@ -316,7 +316,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
-        var by = definition.GetNumberKind();
+        var by = definition.GetPositionKind();
         var response = new ListParkedResponse();
         foreach (var message in await groups.ListParkedAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
         {
@@ -343,7 +343,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
-        var by = definition.GetNumberKind();
+        var by = definition.GetPositionKind();
         var response = new ListOutboxResponse();
         foreach (var message in await groups.ListOutboxAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
         {
@@ -374,7 +374,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
         long? position = request.WhichCase == SkipParkedRequest.WhichOneofCase.Position ? request.Position : null;
         long? before = request.WhichCase == SkipParkedRequest.WhichOneofCase.Before ? request.Before : null;
-        var skipped = await groups.SkipAsync(definition.Id, position, before, definition.GetNumberKind(), context.CancellationToken).ConfigureAwait(false);
+        var skipped = await groups.SkipAsync(definition.Id, position, before, definition.GetPositionKind(), context.CancellationToken).ConfigureAwait(false);
         if (position is { } wanted && skipped == 0)
         {
             throw NightingaleErrors.ParkedMessageNotFound(definition.Stream, definition.Group, wanted);
