@@ -30,7 +30,9 @@ for ordinal numbering instead: dense, zero-based numbers assigned
 after commit by one sequencer per cluster, so they trail the sequence head by
 its cadence, and a deleted event leaves a hole that is skipped and never
 reused; since the sequence head passes a position only once it is final, the
-ordinals are in position order. The choice is explicit per call, global by default, and refused with
+ordinals are in position order. The choice is explicit per call, by the kind
+of position it starts from, sequence positions where none is stated, and
+refused with
 `ORDINALS_NOT_ENABLED` on a store without the feature; under it every number
 in the conversation is an ordinal and each event carries its ordinal beside
 its position.

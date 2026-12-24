@@ -144,7 +144,7 @@ public sealed partial class StreamsServiceTests
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 512, StreamsService.PageSize, A<CancellationToken>._))
             .Returns(NumberedFrom(512, (int)last - 511));
         var client = new Streams.StreamsClient(_channel);
-        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Act
         var messages = await ReadThroughCaughtUpAsync(call);
@@ -176,7 +176,7 @@ public sealed partial class StreamsServiceTests
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 5, StreamsService.PageSize, A<CancellationToken>._))
             .Returns([Numbered("orders-1", 3, 15, 5), Numbered("orders-2", 0, 17, 6)]);
         var client = new Streams.StreamsClient(_channel);
-        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Position = 5, Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Position = 5, Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Act
         var messages = await ReadThroughCaughtUpAsync(call);
@@ -284,7 +284,7 @@ public sealed partial class StreamsServiceTests
             .Returns([Numbered("orders-1", 0, 5, 0), Numbered("orders-1", 1, 17, 1)]);
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 2, StreamsService.PageSize, A<CancellationToken>._)).Returns([]);
         var client = new Streams.StreamsClient(_channel);
-        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
         await ReadThroughCaughtUpAsync(call);
 
         // Act

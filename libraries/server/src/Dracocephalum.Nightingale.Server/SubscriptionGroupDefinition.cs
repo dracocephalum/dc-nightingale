@@ -24,14 +24,15 @@ internal sealed record SubscriptionGroupDefinition(string Stream, string Group, 
     public string TenantId { get; init; } = Tenant.DefaultStoreTenantId;
 
     /// <summary>
-    /// Says which of a parked message's numbers the group goes by: the ordinal under ordinal
-    /// numbering, else the global position over <c>$all</c> or a virtual stream, else the revision.
+    /// Says the kind of position the group goes by, which is the number of a parked message it is
+    /// addressed by: the ordinal under ordinal numbering, else the sequence position over
+    /// <c>$all</c> or a virtual stream, else the revision.
     /// </summary>
-    /// <returns>The kind of number.</returns>
-    public SubscriptionParkedNumber GetNumberKind() =>
-        Settings.Numbering == Numbering.Ordinal
-            ? SubscriptionParkedNumber.Ordinal
+    /// <returns>The kind; never <see cref="StreamPositionKind.Any"/>.</returns>
+    public StreamPositionKind GetPositionKind() =>
+        Settings.Start.Kind == StreamPositionKind.Ordinal
+            ? StreamPositionKind.Ordinal
             : StreamNames.IsReserved(Stream)
-                ? SubscriptionParkedNumber.Position
-                : SubscriptionParkedNumber.Revision;
+                ? StreamPositionKind.Sequence
+                : StreamPositionKind.Revision;
 }

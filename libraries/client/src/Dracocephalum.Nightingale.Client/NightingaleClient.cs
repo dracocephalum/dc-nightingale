@@ -183,33 +183,35 @@ public sealed class NightingaleClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads a stream. The call starts immediately; the result reports the stream's state and head
-    /// before any event and streams the events after. A virtual stream can be read by ordinal, in
-    /// which case <paramref name="from"/>, the head and each event's ordinal are its dense numbers;
-    /// the server refuses that on a store initialized without ordinals, and on any other stream.
+    /// Reads a stream. The call starts immediately; the result reports the stream's state and range
+    /// before any event and streams the events after. A virtual stream is read by ordinal where
+    /// <paramref name="from"/> is one, as <c>StreamPosition.Ordinal.Start</c>: the range and each
+    /// event's ordinal are then its dense numbers; the server refuses that on a store initialized
+    /// without ordinals.
     /// </summary>
     /// <param name="direction">The direction to read in.</param>
     /// <param name="stream">The stream name.</param>
-    /// <param name="from">Where to begin, inclusive, in the reading direction.</param>
+    /// <param name="from">Where to begin, inclusive, in the reading direction; of the stream's kind where it states none.</param>
     /// <param name="maxCount">The most events to return.</param>
-    /// <param name="numbering">How the numbers of the read are meant; global by default.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The read in progress.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The count is not positive.</exception>
-    public ReadStreamResult ReadStreamAsync(Direction direction, string stream, StreamPosition from, long maxCount = long.MaxValue, Numbering numbering = Numbering.Global, CancellationToken cancellationToken = default)
+    /// <exception cref="ArgumentException">The stream is not read in the kind of position <paramref name="from"/> states.</exception>
+    public ReadStreamResult ReadStreamAsync(Direction direction, string stream, StreamPosition from, long maxCount = long.MaxValue, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCount);
+        from = StreamNames.ResolvePosition(stream, from);
 
         var request = new ReadRequest
         {
             Stream = stream,
             Direction = direction == Direction.Backwards ? ReadDirection.Backwards : ReadDirection.Forwards,
             Count = (ulong)maxCount,
-            Numbering = numbering.ToWire(),
+            StreamPositionKind = from.Kind.ToWire(),
         };
         request.SetFrom(from);
-        return new ReadStreamResult(stream, GetPositionKind(stream, numbering), _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new ReadStreamResult(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>Makes a unary call, with the server's failure as the exception the client documents.</summary>
@@ -225,16 +227,12 @@ public sealed class NightingaleClient : IAsyncDisposable
         }
     }
 
-    // The kind of position a read or subscription is in: ordinals where they were asked for, and
-    // otherwise the kind the stream has.
-    private static StreamPositionKind GetPositionKind(string stream, Numbering numbering) =>
-        numbering == Numbering.Ordinal ? StreamPositionKind.Ordinal : StreamNames.GetPositionKind(stream);
-
-    private StreamSubscription Subscribe(string stream, StreamPosition from, Numbering numbering, Filter? filter, CancellationToken cancellationToken)
+    private StreamSubscription Subscribe(string stream, StreamPosition from, Filter? filter, CancellationToken cancellationToken)
     {
-        var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), Numbering = numbering.ToWire(), Filter = filter };
+        from = StreamNames.ResolvePosition(stream, from);
+        var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), StreamPositionKind = from.Kind.ToWire(), Filter = filter };
         request.SetFrom(from);
-        return new StreamSubscription(stream, GetPositionKind(stream, numbering), _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new StreamSubscription(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -259,26 +257,29 @@ public sealed class NightingaleClient : IAsyncDisposable
             Count = (ulong)maxCount,
             Filter = filter?.ToWire(),
         };
+        from = StreamNames.ResolvePosition(StreamNames.All, from);
+        request.StreamPositionKind = from.Kind.ToWire();
         request.SetFrom(from);
-        return new ReadStreamResult(StreamNames.All, StreamPositionKind.Sequence, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new ReadStreamResult(StreamNames.All, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>
     /// Subscribes to a stream: every event from <paramref name="from"/> to the head, a caught-up
     /// note, then every event as it is appended, until the subscription is disposed. A stream
-    /// that does not exist yet is waited for. A virtual stream can be followed by ordinal, in which
-    /// case every number in the conversation is its dense one; the server refuses that on a store
-    /// initialized without ordinals, and on any other stream.
+    /// that does not exist yet is waited for. A virtual stream is followed by ordinal where
+    /// <paramref name="from"/> is one, as <c>StreamPosition.Ordinal.End</c>: every number in the
+    /// conversation is then its dense one; the server refuses that on a store initialized without
+    /// ordinals.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="from">Where to begin, inclusive; <see cref="StreamPosition.End"/> for only what comes after.</param>
-    /// <param name="numbering">How the numbers of the subscription are meant; global by default.</param>
+    /// <param name="from">Where to begin, inclusive; <see cref="StreamPosition.End"/> for only what comes after; of the stream's kind where it states none.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The subscription in progress.</returns>
-    public StreamSubscription SubscribeToStreamAsync(string stream, StreamPosition from, Numbering numbering = Numbering.Global, CancellationToken cancellationToken = default)
+    /// <exception cref="ArgumentException">The stream is not read in the kind of position <paramref name="from"/> states.</exception>
+    public StreamSubscription SubscribeToStreamAsync(string stream, StreamPosition from, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return Subscribe(stream, from, numbering, null, cancellationToken);
+        return Subscribe(stream, from, null, cancellationToken);
     }
 
     /// <summary>
@@ -294,7 +295,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The subscription in progress.</returns>
     public StreamSubscription SubscribeToAllAsync(StreamPosition from, EventFilter? filter = null, uint checkpointInterval = 0, CancellationToken cancellationToken = default) =>
-        Subscribe(StreamNames.All, from, Numbering.Global, filter?.ToWire(checkpointInterval), cancellationToken);
+        Subscribe(StreamNames.All, from, filter?.ToWire(checkpointInterval), cancellationToken);
 
     /// <summary>
     /// Resets a stream, the reference client's delete: it reads as not found until its next
@@ -409,11 +410,14 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the group exists.</returns>
     /// <exception cref="GroupExistsException">A group with that name exists on the stream.</exception>
+    /// <exception cref="ArgumentException">The stream is not read in the kind of position the settings' start states.</exception>
     public Task CreatePersistentSubscriptionAsync(string stream, string group, GroupSettings? settings = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
-        return CallWithErrorMappingAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Group = group, Settings = (settings ?? GroupSettings.Default).ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        var resolved = settings ?? GroupSettings.Default;
+        resolved = resolved with { Start = StreamNames.ResolvePosition(stream, resolved.Start) };
+        return CallWithErrorMappingAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Group = group, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Deletes a persistent-subscription group, its checkpoint and its parked messages.</summary>
@@ -457,17 +461,17 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <summary>
     /// Changes a persistent-subscription group's settings in place: its timeouts, its retry
     /// limit, its checkpoint bounds, its buffer size and its consumer limit, all taken from the
-    /// settings given. Where the group starts and how it is numbered are fixed when it is
-    /// created, so those two members are not sent and stay as they are. A consumer connected to
+    /// settings given. Where the group starts, and the kind of position that is, are fixed when
+    /// it is created, so its start is not sent and stays as it is. A consumer connected to
     /// the group is disconnected with <see cref="GroupUpdatedException"/> and connects again
     /// under the new settings. When the group runs in another instance that says where, the
     /// client makes the change there instead, once.
     /// </summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="group">The group name.</param>
-    /// <param name="settings">The settings to change to; its start and its numbering are ignored.</param>
+    /// <param name="settings">The settings to change to; its start is ignored.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The group's settings after the change, with the start and the numbering it has.</returns>
+    /// <returns>The group's settings after the change, with the start it has, of its kind.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     public async Task<GroupSettings> UpdatePersistentSubscriptionAsync(string stream, string group, GroupSettings settings, CancellationToken cancellationToken = default)
     {
@@ -476,7 +480,7 @@ public sealed class NightingaleClient : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(settings);
         var wire = settings.ToWire();
         wire.ClearStart();
-        wire.Numbering = Protocols.Grpc.V1.Numbering.Unspecified;
+        wire.StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Any;
         var request = new UpdateRequest { Stream = stream, Group = group, Settings = wire };
         return await CallWithOwnerRedirectAsync(client => UpdateAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }

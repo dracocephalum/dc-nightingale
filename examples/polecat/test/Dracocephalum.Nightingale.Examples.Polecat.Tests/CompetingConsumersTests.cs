@@ -38,7 +38,7 @@ public sealed class CompetingConsumersTests(SharedRun.Fixture fixture)
         // The update ended both calls and changed the strategy, nothing else.
         report.EndedWith.ShouldBe([nameof(GroupUpdatedException), nameof(GroupUpdatedException)]);
         report.Updated.ConsumerStrategy.ShouldBe(ConsumerStrategy.RoundRobin);
-        report.Updated.Start.ShouldBe(StreamPosition.Start);
+        report.Updated.Start.ShouldBe(StreamPosition.Sequence.Start);
 
         // Round robin: the slow consumer took revision 0 and held it; the quick one took 1 and 2;
         // when the slow one left, the quick one received revision 0 with no retry counted.

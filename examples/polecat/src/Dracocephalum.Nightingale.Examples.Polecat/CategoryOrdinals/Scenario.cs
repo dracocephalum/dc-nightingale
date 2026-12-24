@@ -69,7 +69,7 @@ public static class Scenario
         var (byType, _) = await ReadNumberedAsync(client, "$et-order_placed", expectedLast: 1, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"5. Read $et-order_placed by ordinal: {string.Join(", ", byType.Select(pair => pair.Ordinal))}, numbered on its own.").ConfigureAwait(false);
 
-        await using var subscription = client.SubscribeToStreamAsync(Category, StreamPosition.End, Numbering.Ordinal, cancellationToken);
+        await using var subscription = client.SubscribeToStreamAsync(Category, StreamPosition.Ordinal.End, cancellationToken);
         var messages = subscription.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await subscription.Confirmed.ConfigureAwait(false);
         await output.WriteLineAsync($"6. Subscribed to {Category} by ordinal from the end: confirmed at ordinal {confirmed.StreamLast?.Value}.").ConfigureAwait(false);
@@ -95,7 +95,7 @@ public static class Scenario
         await messages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync("10. Disposed the subscription.").ConfigureAwait(false);
 
-        await client.CreatePersistentSubscriptionAsync(Category, "billing", GroupSettings.Default with { Start = StreamPosition.Start, Numbering = Numbering.Ordinal }, cancellationToken).ConfigureAwait(false);
+        await client.CreatePersistentSubscriptionAsync(Category, "billing", GroupSettings.Default with { Start = StreamPosition.Ordinal.Start }, cancellationToken).ConfigureAwait(false);
         var groupOrdinals = new List<long>();
         await using (var group = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
         {
@@ -154,7 +154,7 @@ public static class Scenario
             // that is abandoned after its head is cancelled while it is still paging.
             var events = new List<(long Ordinal, long Position)>();
             StreamRange? head;
-            await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, numbering: Numbering.Ordinal, cancellationToken: timeout.Token))
+            await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Ordinal.Start, cancellationToken: timeout.Token))
             {
                 head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(timeout.Token).ConfigureAwait(false))

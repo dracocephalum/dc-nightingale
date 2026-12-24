@@ -569,8 +569,9 @@ succeeds lifts the stop and clears the row, and a host that takes the lease
 over clears what an earlier holder recorded as it numbers again. The server
 features call reports the state for the caller's sequence.
 
-The numbering is the caller's explicit choice per read or subscription,
-global by default, refused for `$all` and `$de`, and with
+The numbering is the caller's explicit choice per read or subscription, by
+the kind of position it starts from, `StreamPosition.Ordinal.End`; sequence
+positions where none is stated; refused for `$all` and `$de`, and with
 `ORDINALS_NOT_ENABLED` on a store without the feature, before anything is
 delivered; a persistent-subscription group chooses once, when it is created,
 and keeps it for life, since its start, its checkpoint and the key of a
@@ -608,7 +609,7 @@ and a lease of its own.
 ### 7. The gateway's own tables are one model, and its own schema
 
 A group's settings are columns of its row, a value each: its start, its
-timeouts in milliseconds, its bounds, and its numbering by name. A group is
+timeouts in milliseconds, its bounds, and its kind of position by name. A group is
 one of many rows of one shape, which is what columns are for; they are read
 and compared in the database, and changing one is a column update. The
 store's properties are the other case, one object with a few facts, and are

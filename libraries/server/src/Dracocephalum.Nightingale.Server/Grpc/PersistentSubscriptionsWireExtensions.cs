@@ -69,10 +69,10 @@ internal static class PersistentSubscriptionsWireExtensions
     }
 
     /// <summary>The number a parked or outbox message is told by: the one of its three the group goes by.</summary>
-    public static long PickNumber(this SubscriptionParkedNumber by, long position, long revision, long? ordinal) => by switch
+    public static long PickNumber(this StreamPositionKind by, long position, long revision, long? ordinal) => by switch
     {
-        SubscriptionParkedNumber.Revision => revision,
-        SubscriptionParkedNumber.Ordinal => ordinal ?? -1,
+        StreamPositionKind.Revision => revision,
+        StreamPositionKind.Ordinal => ordinal ?? -1,
         _ => position,
     };
 }

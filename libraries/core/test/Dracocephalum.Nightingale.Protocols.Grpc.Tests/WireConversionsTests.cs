@@ -113,14 +113,16 @@ public sealed class WireConversionsTests
     }
 
     [Theory]
-    [InlineData(Numbering.Global, Protocols.Grpc.V1.Numbering.Global)]
-    [InlineData(Numbering.Ordinal, Protocols.Grpc.V1.Numbering.Ordinal)]
-    public void Numbering_ShouldRoundTripAndTreatUnspecifiedAsGlobal(Numbering numbering, Protocols.Grpc.V1.Numbering wire)
+    [InlineData(StreamPositionKind.Any, Protocols.Grpc.V1.StreamPositionKind.Any)]
+    [InlineData(StreamPositionKind.Revision, Protocols.Grpc.V1.StreamPositionKind.Revision)]
+    [InlineData(StreamPositionKind.Sequence, Protocols.Grpc.V1.StreamPositionKind.Sequence)]
+    [InlineData(StreamPositionKind.Ordinal, Protocols.Grpc.V1.StreamPositionKind.Ordinal)]
+    public void StreamPositionKind_ShouldRoundTripAndTreatOneItDoesNotKnowAsNotStated(StreamPositionKind kind, Protocols.Grpc.V1.StreamPositionKind wire)
     {
         // Act & Assert
-        numbering.ToWire().ShouldBe(wire);
-        wire.ToNumbering().ShouldBe(numbering);
-        Protocols.Grpc.V1.Numbering.Unspecified.ToNumbering().ShouldBe(Numbering.Global);
+        kind.ToWire().ShouldBe(wire);
+        wire.ToStreamPositionKind().ShouldBe(kind);
+        ((Protocols.Grpc.V1.StreamPositionKind)99).ToStreamPositionKind().ShouldBe(StreamPositionKind.Any);
     }
 
     [Theory]

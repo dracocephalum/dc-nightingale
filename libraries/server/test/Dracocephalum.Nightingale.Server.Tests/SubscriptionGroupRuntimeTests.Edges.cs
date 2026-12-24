@@ -150,7 +150,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
             });
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 3, 1, A<CancellationToken>._)).Returns([replayed]);
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 8, 500, A<CancellationToken>._)).Returns([]);
-        await using var sut = Group("$ce-orders", checkpoint: 7, consumerBuffer: 1, settings => settings with { Numbering = Numbering.Ordinal });
+        await using var sut = Group("$ce-orders", checkpoint: 7, consumerBuffer: 1, settings => settings with { Start = StreamPosition.Ordinal.End });
 
         // Act
         var first = await Next(sut);

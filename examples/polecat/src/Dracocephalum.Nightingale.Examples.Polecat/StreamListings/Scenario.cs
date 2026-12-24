@@ -102,7 +102,7 @@ public static class Scenario
         var streamsOrdinals = await ReadNumberedAsync(client, "$streams", expectedLast: 3, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"8. Read $bc-checkout-1 by ordinal: {string.Join(", ", workflowOrdinals)}; and $streams by ordinal: {string.Join(", ", streamsOrdinals)}. Dense from 0, as a KurrentDB client counts the events of a link stream.").ConfigureAwait(false);
 
-        await using var byOrdinal = client.SubscribeToStreamAsync("$category-orders", StreamPosition.End, Numbering.Ordinal, cancellationToken);
+        await using var byOrdinal = client.SubscribeToStreamAsync("$category-orders", StreamPosition.Ordinal.End, cancellationToken);
         var numbered = byOrdinal.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await byOrdinal.Confirmed.ConfigureAwait(false);
         await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
@@ -135,7 +135,7 @@ public static class Scenario
             // Each read is consumed to its end, so the server completes the call itself.
             var described = new List<string>();
             StreamRange? head;
-            await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, numbering: Numbering.Ordinal, cancellationToken: timeout.Token))
+            await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Ordinal.Start, cancellationToken: timeout.Token))
             {
                 head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(timeout.Token).ConfigureAwait(false))

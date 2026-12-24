@@ -155,14 +155,15 @@ message GroupSettings {
   // is set, so that an Update can take a limit away again.
   optional int32 max_subscriber_count = 10;
 
-  // How the group's numbers are meant, fixed when the group is created: its
-  // start position, its checkpoint, and the position a parked message is
-  // replayed by are all in this numbering, and every event it delivers
-  // carries its ordinal under ORDINAL. See "Numbering" in shared.proto.
-  // ORDINAL is refused with INVALID_ARGUMENT on a plain stream or $all and
-  // with ORDINALS_NOT_ENABLED on a store without ordinals. A consumer that
-  // wants the other numbering creates another group.
-  Numbering numbering = 11;
+  // The kind of position the group's numbers are, fixed when the group is
+  // created: its start, its checkpoint, and the position a parked message
+  // is replayed by are all of this kind, and every event it delivers
+  // carries its ordinal under ORDINAL. See "Numbering" in shared.proto. Not
+  // stated, it is the stream's own, and a description of the group states
+  // it. A kind the stream is not read in is refused with INVALID_ARGUMENT,
+  // and ORDINAL with ORDINALS_NOT_ENABLED on a store without ordinals. A
+  // consumer that wants the other numbering creates another group.
+  StreamPositionKind stream_position_kind = 11;
 
   // How the group's events are shared among its consumers. Default
   // ROUND_ROBIN; see ConsumerStrategy in shared.proto. Changed through

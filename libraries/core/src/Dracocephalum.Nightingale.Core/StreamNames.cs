@@ -133,6 +133,46 @@ public static class StreamNames
     }
 
     /// <summary>
+    /// The kind of position a stream is read in, given the kind a caller stated: the stream's own
+    /// where none was stated or its own was, and ordinals for a virtual stream where they were
+    /// asked for.
+    /// </summary>
+    /// <param name="stream">The stream name.</param>
+    /// <param name="stated">The kind the caller stated, or <see cref="StreamPositionKind.Any"/>.</param>
+    /// <returns>The kind the read is in; never <see cref="StreamPositionKind.Any"/>.</returns>
+    /// <exception cref="ArgumentException">The stream is not read in the stated kind.</exception>
+    public static StreamPositionKind ResolvePositionKind(string stream, StreamPositionKind stated)
+    {
+        var own = GetPositionKind(stream);
+        if (stated == StreamPositionKind.Any || stated == own)
+        {
+            return own;
+        }
+
+        return stated == StreamPositionKind.Ordinal && TryParseVirtual(stream, out _)
+            ? StreamPositionKind.Ordinal
+            : throw new ArgumentException($"The stream '{stream}' is read in {Describe(own)}, not in {Describe(stated)}.", nameof(stated));
+    }
+
+    /// <summary>
+    /// A position as the stream reads it: of the stream's kind where it stated none, and itself
+    /// where it stated a kind the stream is read in.
+    /// </summary>
+    /// <param name="stream">The stream name.</param>
+    /// <param name="position">The position a caller gave.</param>
+    /// <returns>The position, of a stated kind.</returns>
+    /// <exception cref="ArgumentException">The stream is not read in the kind the position states.</exception>
+    public static StreamPosition ResolvePosition(string stream, StreamPosition position) =>
+        position.ToKind(ResolvePositionKind(stream, position.Kind));
+
+    private static string Describe(StreamPositionKind kind) => kind switch
+    {
+        StreamPositionKind.Revision => "revisions",
+        StreamPositionKind.Sequence => "sequence positions",
+        _ => "ordinals",
+    };
+
+    /// <summary>
     /// Recognises a virtual stream name: <c>$ce-</c>, <c>$et-</c>, <c>$bc-</c> or
     /// <c>$category-</c> followed by a key, <see cref="DataEvents"/>, <see cref="Streams"/>, or
     /// <see cref="MetadataEvents"/>, which is read as the event-type stream of

@@ -175,7 +175,7 @@ internal interface IStreamStore
 
     /// <summary>
     /// Gets a value indicating whether the store was initialized with ordinals, so the virtual
-    /// streams can be read under <see cref="Numbering.Ordinal"/>. Fixed for the store's life; the
+    /// streams can be read under <see cref="StreamPositionKind.Ordinal"/>. Fixed for the store's life; the
     /// service refuses an ordinal read outright when this is false.
     /// </summary>
     bool OrdinalsEnabled { get; }

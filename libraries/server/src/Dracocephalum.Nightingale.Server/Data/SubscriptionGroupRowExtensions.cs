@@ -6,8 +6,10 @@ internal static class SubscriptionGroupRowExtensions
     /// <summary>The group the row defines, under the names it was created with.</summary>
     public static SubscriptionGroupDefinition ToDefinition(this SubscriptionGroup row)
     {
+        // The start is of the kind the row keeps; a row that states none leaves it to the stream.
+        StreamPosition from = row.StartPosition is { } start ? StreamPosition.From(start) : StreamPosition.End;
         var settings = new GroupSettings(
-            row.StartPosition is { } start ? StreamPosition.From(start) : StreamPosition.End,
+            row.PositionKind == StreamPositionKind.Any ? from : from.ToKind(row.PositionKind),
             TimeSpan.FromMilliseconds(row.MessageTimeoutMs),
             row.MaxRetryCount,
             row.CheckpointUpperBound,
@@ -15,7 +17,6 @@ internal static class SubscriptionGroupRowExtensions
             row.CheckpointLowerBound,
             row.BufferSize,
             row.MaxSubscriberCount,
-            row.Numbering,
             row.ConsumerStrategy,
             FilterColumn.FromColumn(row.Filter));
 

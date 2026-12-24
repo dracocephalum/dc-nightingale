@@ -24,7 +24,7 @@ public sealed class PersistentSubscriptionInfoTests
         {
             Stream = "$ce-orders",
             Group = "billing",
-            Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new(), MaxRetryCount = 3, Numbering = Protocols.Grpc.V1.Numbering.Ordinal },
+            Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new(), MaxRetryCount = 3, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal },
             CreatedAt = Timestamp.FromDateTimeOffset(Created),
             Checkpoint = 41,
             ParkedCount = 2,
@@ -60,9 +60,9 @@ public sealed class PersistentSubscriptionInfoTests
         asked.ShouldHaveSingleItem().ShouldBe(new GetInfoRequest { Stream = "$ce-orders", Group = "billing" });
         info.Stream.ShouldBe("$ce-orders");
         info.Group.ShouldBe("billing");
-        info.Settings.Start.ShouldBe(StreamPosition.Start);
+        info.Settings.Start.ShouldBe(StreamPosition.Ordinal.Start);
         info.Settings.MaxRetryCount.ShouldBe(3);
-        info.Settings.Numbering.ShouldBe(Numbering.Ordinal);
+        info.Settings.Start.Kind.ShouldBe(StreamPositionKind.Ordinal);
         info.CreatedAt.ShouldBe(Created);
         info.Checkpoint.ShouldBe(41);
         info.ParkedCount.ShouldBe(2);

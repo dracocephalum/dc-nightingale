@@ -63,7 +63,8 @@ How the tenancy modes fill the levels:
 | Term | Means | Not |
 |---|---|---|
 | **Sequence** | The series positions are drawn from, one per store partition: on Polecat the events table's identity column, or a tenant's sequence under partitioning by tenant; on Marten its events sequence. | not necessarily a database sequence object |
-| **Position** | An event's number in its store partition's sequence, `seq_id`: rising, sparse, and unique within the partition. | not an offset in a log, as a client target's; not unique across partitions |
+| **Position** | A place in a stream as it is read, `StreamPosition`, of a kind: a revision, a sequence position or an ordinal. Alone, in the sequencing's own text and types, the tails, the heads, the horizons and the sequencer, where every number is one, it means a sequence position. | not a number without its kind, outside the sequencing |
+| **Sequence position** | An event's number in its store partition's sequence, `seq_id`: rising, sparse, and unique within the partition. What `$all` and a virtual stream are read in. | not an offset in a log, as a client target's; not unique across partitions |
 | **Revision** | An event's place in its own stream, dense from 0. | |
 | **Ordinal** | An event's dense number within a virtual stream, from 0, given after commit by the sequencer. Only these. | never the store provider's `tenant_ordinal`, which is a *partition key* |
 | **Partition key** | The value of the partitioning column a store partitioned by tenant gives each tenant, which places its rows in their table partition (Polecat's `tenant_ordinal`). | not a *partition number*, which is SQL Server's slot the value maps to |
@@ -78,6 +79,7 @@ How the tenancy modes fill the levels:
 | **Category** | A stream name up to its first hyphen after at least one character, otherwise the whole name; never empty. | |
 | **Link** | A row of `OrdinalLink`: an event's ordinal in one virtual stream. Every ordinal is one; an event's type link is the witness that it is numbered. | |
 | **Last revision**, **last event** | Where a stream ends: a stream at its last revision, a virtual stream at its last event, or its last ordinal under ordinal numbering. A subscription reports it as `StreamLast`. | never a stream's "head" |
+| **Kind** (of a position) | Which numbers a `StreamPosition` counts in, `StreamPositionKind`: a revision, a sequence position or an ordinal; `Any` where a caller stated none and the stream decides, never in what the server or the client hands back. A stream is read in one kind: a plain stream in revisions, `$all` in sequence positions, a virtual stream in sequence positions or, where a position states it, in ordinals. | not a `VirtualStreamKind`, which is the predicate a virtual stream is |
 | **Stream range** | What a stream holds as it is read, `StreamRange`: the position reading it begins at, `First`, and the one it ends at, `Last`, of one kind. Neither is promised to be an event: a stream whose metadata hides every event begins beyond its end, and `$all` begins at 0 and ends at the sequence head. | not a range a read asks for; never a stream's "head" or "bounds" |
 
 ## Sequencing
@@ -107,6 +109,6 @@ How the tenancy modes fill the levels:
 |---|---|---|
 | **All tenants** | The scope of a read across every tenant of one store (`TenantScope.AllTenants`). | never across stores |
 | **Wildcard** | The `*` value of the tenant header that asks for all tenants. | |
-| **Global** | Reserved for two things: a credential not bound to a tenant, and *global numbering* (`Numbering.Global`, `GLOBAL` on the wire), a read numbered by position rather than by ordinal. "Global position" and "global sequence" in older text mean a position and a sequence. | not a synonym for all tenants; a position is global only within its store partition |
+| **Global** | Reserved for one thing: a credential not bound to a tenant. "Global position", "global sequence" and "global numbering" in older text mean a sequence position, a sequence, and a read numbered by sequence position rather than by ordinal. | not a synonym for all tenants; a position is global only within its store partition |
 | **Tier** | How a feature of a client target is served: the first (appends, reads, subscriptions) is never slowed for parity, the second has a path of its own at best effort, the third is a variance with a client-side workaround. | not "class" |
 | **Variance** | A deliberate difference from a client target, recorded in `VARIANCES.md`. | |

@@ -44,8 +44,8 @@ internal sealed class SubscriptionGroup
     /// <summary>Gets or sets how many consumers may connect at once.</summary>
     public int MaxSubscriberCount { get; set; }
 
-    /// <summary>Gets or sets how the group's numbers are meant, fixed when it is created; stored by name.</summary>
-    public Numbering Numbering { get; set; }
+    /// <summary>Gets or sets the kind of position every position of the row is, the start.s, fixed when the group is created; stored by name.</summary>
+    public StreamPositionKind PositionKind { get; set; }
 
     /// <summary>Gets or sets how the group shares its events among its consumers; stored by name.</summary>
     public ConsumerStrategy ConsumerStrategy { get; set; }

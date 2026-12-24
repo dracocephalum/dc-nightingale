@@ -71,7 +71,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         _written = definition.Checkpoint;
         _lastWrite = time.GetUtcNow();
         _startedAt = _lastWrite;
-        _byOrdinal = definition.Settings.Numbering == Numbering.Ordinal && StreamNames.TryParseVirtual(definition.Stream, out _virtual);
+        _byOrdinal = definition.Settings.Start.Kind == StreamPositionKind.Ordinal && StreamNames.TryParseVirtual(definition.Stream, out _virtual);
         _byPosition = StreamNames.IsReserved(definition.Stream) && !_byOrdinal;
 
         // Where the feed starts is settled now, not on the reader's thread: from the end of $all or
@@ -583,7 +583,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
             var from = _from ?? await GetStreamLastAsync(cancellationToken).ConfigureAwait(false) + 1;
-            await foreach (var item in EventSource.FollowAsync(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Numbering, _definition.Settings.Filter, cancellationToken).ConfigureAwait(false))
+            await foreach (var item in EventSource.FollowAsync(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Start.Kind, _definition.Settings.Filter, cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
             }

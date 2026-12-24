@@ -96,7 +96,7 @@ public sealed class GroupConversionsTests
     {
         // Arrange
         var settings = new GroupSettings(
-            StreamPosition.From(7),
+            StreamPosition.Ordinal.From(7),
             TimeSpan.FromSeconds(45),
             3,
             200,
@@ -104,7 +104,6 @@ public sealed class GroupConversionsTests
             20,
             50,
             4,
-            Numbering.Ordinal,
             ConsumerStrategy.Pinned);
 
         // Act
