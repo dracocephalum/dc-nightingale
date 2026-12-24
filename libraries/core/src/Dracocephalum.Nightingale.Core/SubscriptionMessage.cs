@@ -35,5 +35,5 @@ public abstract record SubscriptionMessage
     /// <summary>The position the server has read to without an event to deliver, so a checkpoint can advance.</summary>
     /// <param name="Position">The position.</param>
     /// <param name="At">When the server noted it.</param>
-    public sealed record Checkpoint(long Position, DateTimeOffset At) : SubscriptionMessage;
+    public sealed record Checkpoint(StreamPosition Position, DateTimeOffset At) : SubscriptionMessage;
 }

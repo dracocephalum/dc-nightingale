@@ -64,18 +64,18 @@ public sealed class PersistentSubscriptionInfoTests
         info.Settings.MaxRetryCount.ShouldBe(3);
         info.Settings.Start.Kind.ShouldBe(StreamPositionKind.Ordinal);
         info.CreatedAt.ShouldBe(Created);
-        info.Checkpoint.ShouldBe(41);
+        info.Checkpoint.ShouldBe(StreamPosition.Ordinal.From(41));
         info.ParkedCount.ShouldBe(2);
         info.OutboxCount.ShouldBe(1);
         info.Running.ShouldBeTrue();
         info.OwnerAddress.ShouldBe(new Uri("http://node-1:5000/"));
-        info.LastKnownPosition.ShouldBe(57);
+        info.LastKnownPosition.ShouldBe(StreamPosition.Ordinal.From(57));
         info.Live.ShouldBeEquivalentTo(new PersistentSubscriptionLiveInfo(
             Connected,
             4,
             1,
             10,
-            43,
+            StreamPosition.Ordinal.From(43),
             Connected.AddMinutes(1),
             "ipv4:10.0.0.7:51234",
             Connected.AddMinutes(2),
@@ -173,7 +173,7 @@ public sealed class PersistentSubscriptionInfoTests
         // Assert
         requests.ShouldHaveSingleItem().Stream.ShouldBe(asked);
         groups.Select(group => group.Group).ShouldBe(["billing", "shipping"]);
-        groups[0].Checkpoint.ShouldBe(9);
+        groups[0].Checkpoint.ShouldBe(StreamPosition.Revision.From(9));
         groups[0].ParkedCount.ShouldBe(3);
         groups[0].OwnerAddress.ShouldBe(new Uri("http://node-2:5000/"));
         groups[0].Live.ShouldBeNull();

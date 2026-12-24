@@ -349,10 +349,10 @@ message PersistentReadResponse {
 message PersistentSubscriptionConfirmed {
   string subscription_id = 1;
   // The group's checkpoint at that moment: the last position every event up
-  // to which is acknowledged, or -1 when nothing is yet. In the group's
-  // numbering: a revision for a stream, a position for $all, a position or
-  // an ordinal for a virtual stream as the group was created.
-  sint64 checkpoint = 2;
+  // to which is acknowledged; not set when nothing is yet. Of the group's
+  // kind, which is said beside it.
+  optional sint64 checkpoint = 2;
+  StreamPositionKind stream_position_kind = 3;
 }
 
 message PersistentEvent {
@@ -373,6 +373,9 @@ message ReplayParkedRequest {
     // Every parked message below this number, in the group's numbering.
     sint64 before = 5;
   }
+  // The kind the caller states `position` or `before` to be; not stated, the
+  // group's. One that is not the group's is refused with INVALID_ARGUMENT.
+  StreamPositionKind stream_position_kind = 6;
 }
 
 message ReplayParkedResponse {
@@ -388,13 +391,17 @@ message ListMessagesRequest {
   optional sint64 after = 3;
   // The most messages to return: 100 when not set, 1000 at most.
   int32 limit = 4;
+  // The kind the caller states `after` to be; not stated, the group's. One
+  // that is not the group's is refused with INVALID_ARGUMENT.
+  StreamPositionKind stream_position_kind = 5;
 }
 
 message ParkedMessage {
-  // The event's number in the group's numbering, the one ReplayParked and
-  // SkipParked take: a revision for a group over a stream, a position over
-  // $all or a virtual stream, an ordinal for a group created under ORDINAL.
-  sint64 number = 1;
+  // The message's position in what the group reads, the one ReplayParked
+  // and SkipParked take: a revision for a group over a stream, a sequence
+  // over $all or a virtual stream, an ordinal for a group created under
+  // ORDINAL. The listing says which.
+  sint64 position = 1;
   string event_id = 2;
   // Why it was parked: the consumer's reason, or that its retries were spent.
   string reason = 3;
@@ -410,10 +417,13 @@ message ParkedMessage {
 
 message ListParkedResponse {
   repeated ParkedMessage messages = 1;
+  // The kind every message's `position` is: the group's.
+  StreamPositionKind stream_position_kind = 2;
 }
 
 message OutboxMessage {
-  sint64 number = 1;
+  // The message's position in what the group reads, as a parked message's.
+  sint64 position = 1;
   string event_id = 2;
   string reason = 3;
   // The retry count it is delivered with.
@@ -426,6 +436,8 @@ message OutboxMessage {
 
 message ListOutboxResponse {
   repeated OutboxMessage messages = 1;
+  // The kind every message's `position` is: the group's.
+  StreamPositionKind stream_position_kind = 2;
 }
 
 message SkipParkedRequest {
@@ -439,6 +451,9 @@ message SkipParkedRequest {
     // Every parked message below this number, in the group's numbering.
     sint64 before = 5;
   }
+  // The kind the caller states `position` or `before` to be; not stated, the
+  // group's. One that is not the group's is refused with INVALID_ARGUMENT.
+  StreamPositionKind stream_position_kind = 6;
 }
 
 message SkipParkedResponse {

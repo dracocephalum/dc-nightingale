@@ -441,14 +441,15 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <returns>How many messages were put back.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
-    public async Task<int> ReplayParkedMessagesAsync(string stream, string group, long? position = null, CancellationToken cancellationToken = default)
+    public async Task<int> ReplayParkedMessagesAsync(string stream, string group, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
         var request = new ReplayParkedRequest { Stream = stream, Group = group };
         if (position is { } wanted)
         {
-            request.Position = wanted;
+            request.Position = wanted.Value;
+            request.StreamPositionKind = wanted.Kind.ToWire();
         }
         else
         {
@@ -491,15 +492,15 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// </summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="group">The group name.</param>
-    /// <param name="before">The number the replayed messages are below, in the group's numbering.</param>
+    /// <param name="before">The position the replayed messages are below; of the group's kind where it states none, and refused where it states another.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were put back.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<int> ReplayParkedMessagesBeforeAsync(string stream, string group, long before, CancellationToken cancellationToken = default)
+    public async Task<int> ReplayParkedMessagesBeforeAsync(string stream, string group, StreamPosition before, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
-        var request = new ReplayParkedRequest { Stream = stream, Group = group, Before = before };
+        var request = new ReplayParkedRequest { Stream = stream, Group = group, Before = before.Value, StreamPositionKind = before.Kind.ToWire() };
         return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
@@ -509,19 +510,20 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// </summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="group">The group name.</param>
-    /// <param name="position">The number of the one message to remove, in the group's numbering; all of them when null.</param>
+    /// <param name="position">The position of the one message to remove, as its listing gives it; of the group's kind where it states none; all of them when null.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were removed.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
-    public Task<int> SkipParkedMessagesAsync(string stream, string group, long? position = null, CancellationToken cancellationToken = default)
+    public Task<int> SkipParkedMessagesAsync(string stream, string group, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
         var request = new SkipParkedRequest { Stream = stream, Group = group };
         if (position is { } wanted)
         {
-            request.Position = wanted;
+            request.Position = wanted.Value;
+            request.StreamPositionKind = wanted.Kind.ToWire();
         }
         else
         {
@@ -534,15 +536,15 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <summary>Removes every parked message below a number for good.</summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="group">The group name.</param>
-    /// <param name="before">The number the removed messages are below, in the group's numbering.</param>
+    /// <param name="before">The position the removed messages are below; of the group's kind where it states none, and refused where it states another.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were removed.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public Task<int> SkipParkedMessagesBeforeAsync(string stream, string group, long before, CancellationToken cancellationToken = default)
+    public Task<int> SkipParkedMessagesBeforeAsync(string stream, string group, StreamPosition before, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
-        return SkipAsync(new SkipParkedRequest { Stream = stream, Group = group, Before = before }, cancellationToken);
+        return SkipAsync(new SkipParkedRequest { Stream = stream, Group = group, Before = before.Value, StreamPositionKind = before.Kind.ToWire() }, cancellationToken);
     }
 
     /// <summary>
@@ -556,12 +558,12 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page; fewer than the limit means there are no more.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<IReadOnlyList<ParkedMessageInfo>> ListParkedMessagesAsync(string stream, string group, long? after = null, int limit = 100, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ParkedMessageInfo>> ListParkedMessagesAsync(string stream, string group, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
         return await CallWithErrorMappingAsync(async () =>
         {
             var response = await _persistent.ListParkedAsync(BuildPageRequest(stream, group, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Messages.Select(message => message.ToParkedMessageInfo()).ToList();
+            return response.Messages.Select(message => message.ToParkedMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
         }).ConfigureAwait(false);
     }
 
@@ -576,12 +578,12 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page; fewer than the limit means there are no more.</returns>
     /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<IReadOnlyList<OutboxMessageInfo>> ListOutboxMessagesAsync(string stream, string group, long? after = null, int limit = 100, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<OutboxMessageInfo>> ListOutboxMessagesAsync(string stream, string group, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
         return await CallWithErrorMappingAsync(async () =>
         {
             var response = await _persistent.ListOutboxAsync(BuildPageRequest(stream, group, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Messages.Select(message => message.ToOutboxMessageInfo()).ToList();
+            return response.Messages.Select(message => message.ToOutboxMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
         }).ConfigureAwait(false);
     }
 
@@ -681,7 +683,7 @@ public sealed class NightingaleClient : IAsyncDisposable
         }).ConfigureAwait(false);
     }
 
-    private static ListMessagesRequest BuildPageRequest(string stream, string group, long? after, int limit)
+    private static ListMessagesRequest BuildPageRequest(string stream, string group, StreamPosition? after, int limit)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
@@ -689,7 +691,8 @@ public sealed class NightingaleClient : IAsyncDisposable
         var request = new ListMessagesRequest { Stream = stream, Group = group, Limit = limit };
         if (after is { } number)
         {
-            request.After = number;
+            request.After = number.Value;
+            request.StreamPositionKind = number.Kind.ToWire();
         }
 
         return request;

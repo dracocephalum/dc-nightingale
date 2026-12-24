@@ -146,7 +146,7 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
             {
                 PersistentSubscriptionMessage? message = response.ContentCase switch
                 {
-                    PersistentReadResponse.ContentOneofCase.Confirmed => new PersistentSubscriptionMessage.Confirmed(response.Confirmed.SubscriptionId, response.Confirmed.Checkpoint),
+                    PersistentReadResponse.ContentOneofCase.Confirmed => new PersistentSubscriptionMessage.Confirmed(response.Confirmed.SubscriptionId, response.Confirmed.HasCheckpoint ? response.Confirmed.Checkpoint.ToStreamPosition(response.Confirmed.StreamPositionKind.ToStreamPositionKind()) : null),
                     PersistentReadResponse.ContentOneofCase.Event => new PersistentSubscriptionMessage.Recorded(response.Event.Event.ToEventRecord(), response.Event.RetryCount),
                     _ => null,
                 };

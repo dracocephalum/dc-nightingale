@@ -51,7 +51,7 @@ public sealed class PersistentSubscriptionTests
         var (invoker, sent, writer) = DuplexRead(
             Trickle(
             [
-                new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1", Checkpoint = -1 } },
+                new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1" } },
                 new PersistentReadResponse { Event = new PersistentEvent { Event = Recorded("orders-1", 5, 50) } },
                 new PersistentReadResponse { Event = new PersistentEvent { Event = Recorded("orders-1", 6, 60) } },
                 new PersistentReadResponse { Event = new PersistentEvent { Event = Recorded("orders-1", 7, 70) } },
@@ -78,7 +78,7 @@ public sealed class PersistentSubscriptionTests
     public async Task NackAsync_ShouldSendTheActionTheReasonAndTheIds(NackAction action, Protocols.Grpc.V1.NackAction sent)
     {
         // Arrange
-        var (invoker, requests) = DuplexRead([new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1", Checkpoint = -1 } }]);
+        var (invoker, requests) = DuplexRead([new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1" } }]);
         await using var sut = new NightingaleClient(invoker);
         await using var subscription = await sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
         var id = Guid.NewGuid();
@@ -99,7 +99,7 @@ public sealed class PersistentSubscriptionTests
         // Arrange: a message with no content this build knows, as a newer server might send.
         var (invoker, _) = DuplexRead(
         [
-            new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1", Checkpoint = -1 } },
+            new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1" } },
             new PersistentReadResponse(),
             new PersistentReadResponse { Event = new PersistentEvent { Event = Recorded("orders-1", 0, 10), RetryCount = 1 } },
         ]);
@@ -149,7 +149,7 @@ public sealed class PersistentSubscriptionTests
 
         // Assert
         confirmed.SubscriptionId.ShouldBe("s-2");
-        confirmed.Checkpoint.ShouldBe(4);
+        confirmed.Checkpoint.ShouldBe(StreamPosition.From(4));
         redirectedTo.ShouldBe([new Uri("http://node-2:5000/")]);
         ownerRequests.ShouldHaveSingleItem().Options.Group.ShouldBe("billing");
     }

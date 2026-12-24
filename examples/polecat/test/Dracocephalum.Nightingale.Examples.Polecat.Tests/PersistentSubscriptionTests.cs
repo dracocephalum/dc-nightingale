@@ -27,15 +27,15 @@ public sealed class PersistentSubscriptionTests(SharedRun.Fixture fixture)
         report.Delivered.ShouldBe(["order_placed", "order_paid", "order_shipped", "order_paid"]);
         report.RetryCountOnRedelivery.ShouldBe(1);
         report.Replayed.ShouldBe(1);
-        report.CheckpointOnReturn.ShouldBe(2);
+        report.CheckpointOnReturn.ShouldBe(StreamPosition.Revision.From(2));
         report.ReplayedType.ShouldBe("order_paid");
 
         // While the second consumer waited: the group ran, at the address the client used, with
         // its checkpoint at the stream's last revision, one message parked and nothing in flight.
         report.Info.Running.ShouldBeTrue();
         report.Info.OwnerAddress.ShouldNotBeNull();
-        report.Info.Checkpoint.ShouldBe(2);
-        report.Info.LastKnownPosition.ShouldBe(2);
+        report.Info.Checkpoint.ShouldBe(StreamPosition.Revision.From(2));
+        report.Info.LastKnownPosition.ShouldBe(StreamPosition.Revision.From(2));
         report.Info.ParkedCount.ShouldBe(1);
         report.Info.OutboxCount.ShouldBe(0);
         report.Info.Settings.MaxRetryCount.ShouldBe(1);
@@ -45,7 +45,7 @@ public sealed class PersistentSubscriptionTests(SharedRun.Fixture fixture)
 
         // The parked message, listed: the payment at revision 1, redelivered once before it was parked, with the consumer's reason.
         var parked = report.Parked.ShouldHaveSingleItem();
-        parked.Number.ShouldBe(1);
+        parked.Position.ShouldBe(StreamPosition.Revision.From(1));
         parked.Revision.ShouldBe(1);
         parked.Reason.ShouldBe("payment gateway down");
         parked.RetryCount.ShouldBe(1);

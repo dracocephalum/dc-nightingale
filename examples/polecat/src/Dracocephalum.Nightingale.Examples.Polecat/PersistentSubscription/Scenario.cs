@@ -27,7 +27,7 @@ public static class Scenario
         int RetryCountOnRedelivery,
         int Replayed,
         string ReplayedType,
-        long CheckpointOnReturn,
+        StreamPosition? CheckpointOnReturn,
         PersistentSubscriptionInfo Info,
         int Listed,
         IReadOnlyList<ParkedMessageInfo> Parked);
@@ -94,7 +94,7 @@ public static class Scenario
         }
 
         string replayedType;
-        long checkpointOnReturn;
+        StreamPosition? checkpointOnReturn;
         int replayed;
         PersistentSubscriptionInfo info;
         int listed;
@@ -107,7 +107,7 @@ public static class Scenario
             info = await client.GetPersistentSubscriptionInfoAsync(stream, group, cancellationToken).ConfigureAwait(false);
             listed = (await client.ListPersistentSubscriptionsAsync(stream, cancellationToken).ConfigureAwait(false)).Count;
             parked = await client.ListParkedMessagesAsync(stream, group, cancellationToken: cancellationToken).ConfigureAwait(false);
-            await output.WriteLineAsync($"8. Asked about the group: running at {info.OwnerAddress}, checkpoint {info.Checkpoint} of {info.LastKnownPosition}, {info.ParkedCount} parked, {info.OutboxCount} on the outbox, {info.Live?.InFlightCount} in flight; the stream's listing holds {listed} group. The parked message is revision {parked[0].Number}, redelivered {parked[0].RetryCount} time before it was parked: {parked[0].Reason}.").ConfigureAwait(false);
+            await output.WriteLineAsync($"8. Asked about the group: running at {info.OwnerAddress}, checkpoint {info.Checkpoint} of {info.LastKnownPosition}, {info.ParkedCount} parked, {info.OutboxCount} on the outbox, {info.Live?.InFlightCount} in flight; the stream's listing holds {listed} group. The parked message is revision {parked[0].Position}, redelivered {parked[0].RetryCount} time before it was parked: {parked[0].Reason}.").ConfigureAwait(false);
 
             replayed = await client.ReplayParkedMessagesAsync(stream, group, position: 1, cancellationToken).ConfigureAwait(false);
             var messages = subscription.GetAsyncEnumerator(cancellationToken);

@@ -164,16 +164,16 @@ public sealed class GroupConversionsTests
 
         // Assert
         info.Settings.BufferSize.ShouldBe(50);
-        info.Checkpoint.ShouldBe(12);
+        info.Checkpoint.ShouldBe(StreamPosition.Revision.From(12));
         info.Running.ShouldBeTrue();
         info.OwnerAddress.ShouldBe(new Uri("http://node-2.example:2113"));
-        info.LastKnownPosition.ShouldBe(40);
+        info.LastKnownPosition.ShouldBe(StreamPosition.Revision.From(40));
         var live = info.Live.ShouldNotBeNull();
         live.ConnectedAt.ShouldBe(Created);
         live.InFlightCount.ShouldBe(5);
         live.AwaitingRetryCount.ShouldBe(1);
         live.ConsumerBufferSize.ShouldBe(10);
-        live.Checkpoint.ShouldBe(11);
+        live.Checkpoint.ShouldBe(StreamPosition.Revision.From(11));
         live.OldestInFlightAt.ShouldBe(Created.AddSeconds(1));
         live.ConsumerAddress.ShouldBe("10.0.0.7:5000");
         live.AsOf.ShouldBe(Created.AddSeconds(2));
@@ -206,25 +206,25 @@ public sealed class GroupConversionsTests
     public void ToParkedMessageInfo_ShouldCarryEveryField()
     {
         // Arrange
-        var wire = new ParkedMessage { Number = 3, EventId = EventId, Reason = "refused", RetryCount = 10, ParkedAt = Timestamp.FromDateTimeOffset(Created), Sequence = 40, Revision = 5 };
+        var wire = new ParkedMessage { Position = 3, EventId = EventId, Reason = "refused", RetryCount = 10, ParkedAt = Timestamp.FromDateTimeOffset(Created), Sequence = 40, Revision = 5 };
 
         // Act
-        var info = wire.ToParkedMessageInfo();
+        var info = wire.ToParkedMessageInfo(StreamPositionKind.Revision);
 
         // Assert
-        info.ShouldBe(new ParkedMessageInfo(3, Guid.Parse(EventId), "refused", 10, Created, 40, 5));
+        info.ShouldBe(new ParkedMessageInfo(StreamPosition.Revision.From(3), Guid.Parse(EventId), "refused", 10, Created, 40, 5));
     }
 
     [Fact]
     public void ToOutboxMessageInfo_ShouldCarryEveryField()
     {
         // Arrange
-        var wire = new OutboxMessage { Number = 3, EventId = EventId, Reason = "timed out", RetryCount = 2, DueAt = Timestamp.FromDateTimeOffset(Created), Sequence = 40, Revision = 5 };
+        var wire = new OutboxMessage { Position = 3, EventId = EventId, Reason = "timed out", RetryCount = 2, DueAt = Timestamp.FromDateTimeOffset(Created), Sequence = 40, Revision = 5 };
 
         // Act
-        var info = wire.ToOutboxMessageInfo();
+        var info = wire.ToOutboxMessageInfo(StreamPositionKind.Revision);
 
         // Assert
-        info.ShouldBe(new OutboxMessageInfo(3, Guid.Parse(EventId), "timed out", 2, Created, 40, 5));
+        info.ShouldBe(new OutboxMessageInfo(StreamPosition.Revision.From(3), Guid.Parse(EventId), "timed out", 2, Created, 40, 5));
     }
 }

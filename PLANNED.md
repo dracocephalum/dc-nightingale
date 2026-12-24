@@ -823,8 +823,10 @@ which kind it is.
   transitive.
 - **`IsStart` and `IsEnd`** ask whether a position is a kind's start or end,
   whichever kind.
-- **`CompareTo` and the ordering operators throw across kinds**, and with
-  `Any`; the end sorts after every position of its kind.
+- **`CompareTo` and the ordering operators throw across stated kinds**; a
+  position of no stated kind, a bare number among them, takes the other's,
+  so that `checkpoint >= 42` reads as it is meant. The end sorts after every
+  position of its kind.
 - **`Value` throws on the end**, which has no number: it is kept as the
   largest `long`, and arithmetic on that is a mistake that should not pass.
 
@@ -924,16 +926,19 @@ every number since:
 Built of it: `Position` is `Sequence` on `EventRecord`, `AppendResult`,
 `StreamAppendResult`, `ParkedMessageInfo` and `OutboxMessageInfo`, and on
 the wire's messages that carry the same number, `sequence`, no field
-changing its number.
+changing its number. And the numbers whose kind varies are positions:
+a group's `Checkpoint` and `LastKnownPosition`, as its description and its
+confirmation give them, the last `null` and never -1 where there is none; a
+parked or an outbox message's `Position`, which was its `Number`; what a
+parked message is replayed, skipped or listed by; and
+`SubscriptionMessage.Checkpoint`'s `Position`. A bare number converts to a
+position of no stated kind, so those calls take `42`. The wire says a
+group's kind where the client cannot know it, in a listing of messages and
+in a consumer's confirmation, and takes the kind a caller states with a
+number, which the server refuses where it is not the group's.
 
 **Left.**
 
-- The numbers whose kind varies and are bare today become positions: a
-  group's `Checkpoint` and `LastKnownPosition`, as its description and its
-  confirmation give them; a parked or an outbox message's `Number`; the
-  numbers a parked message is replayed, skipped or listed by; and
-  `SubscriptionMessage.Checkpoint`'s `Position`, the one member that says
-  "position" and is a bare number.
 - The server's own types and columns under the same rule: a parked
   message's and a pointer's `Position`, a sequence head's, a group's
   `CheckpointPosition`.

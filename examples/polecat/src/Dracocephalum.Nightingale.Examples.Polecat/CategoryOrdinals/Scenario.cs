@@ -37,7 +37,7 @@ public static class Scenario
         IReadOnlyList<long> AfterDelete,
         StreamRange AfterDeleteRange,
         IReadOnlyList<long> GroupOrdinals,
-        long GroupCheckpoint);
+        StreamPosition? GroupCheckpoint);
 
     /// <summary>Runs the scenario.</summary>
     /// <param name="run">The run the scenario is part of: its database, its server, and a tenant for the scenario.</param>
@@ -115,7 +115,7 @@ public static class Scenario
 
         await output.WriteLineAsync($"11. Created the group billing over {Category} under ordinal numbering, from the start, and acknowledged ordinals {string.Join(", ", groupOrdinals)}: the numbering is the group's for life.").ConfigureAwait(false);
 
-        long groupCheckpoint;
+        StreamPosition? groupCheckpoint;
         await using (var group = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
         {
             groupCheckpoint = (await group.Confirmed.ConfigureAwait(false)).Checkpoint;

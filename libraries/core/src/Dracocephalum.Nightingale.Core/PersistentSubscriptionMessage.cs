@@ -12,8 +12,8 @@ public abstract record PersistentSubscriptionMessage
 
     /// <summary>The first message: the server accepted the consumer.</summary>
     /// <param name="SubscriptionId">The server's id for this connection.</param>
-    /// <param name="Checkpoint">The group's checkpoint at that moment, or -1 when nothing is acknowledged yet.</param>
-    public sealed record Confirmed(string SubscriptionId, long Checkpoint) : PersistentSubscriptionMessage;
+    /// <param name="Checkpoint">The group's checkpoint at that moment, of the group's kind; <see langword="null"/> when nothing is acknowledged yet.</param>
+    public sealed record Confirmed(string SubscriptionId, StreamPosition? Checkpoint) : PersistentSubscriptionMessage;
 
     /// <summary>An event to process, then acknowledge or refuse.</summary>
     /// <param name="Record">The event.</param>

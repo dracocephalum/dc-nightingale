@@ -292,7 +292,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             throw NightingaleErrors.GroupOwnedElsewhere(stream, group, holder);
         }
 
-        var by = definition.GetPositionKind();
+        var by = RequireKind(definition, request.StreamPositionKind);
         long? position = request.WhichCase == ReplayParkedRequest.WhichOneofCase.Position ? request.Position : null;
         var replayed = request.WhichCase == ReplayParkedRequest.WhichOneofCase.Before
             ? await groups.ReplayBeforeAsync(definition.Id, request.Before, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false)
@@ -316,13 +316,13 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
-        var by = definition.GetPositionKind();
-        var response = new ListParkedResponse();
+        var by = RequireKind(definition, request.StreamPositionKind);
+        var response = new ListParkedResponse { StreamPositionKind = by.ToWire() };
         foreach (var message in await groups.ListParkedAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
         {
             response.Messages.Add(new ParkedMessage
             {
-                Number = by.PickNumber(message.Position, message.Revision, message.Ordinal),
+                Position = by.PickNumber(message.Position, message.Revision, message.Ordinal),
                 EventId = message.EventId.ToString("D"),
                 Reason = message.Reason,
                 RetryCount = message.Attempts,
@@ -343,13 +343,13 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
-        var by = definition.GetPositionKind();
-        var response = new ListOutboxResponse();
+        var by = RequireKind(definition, request.StreamPositionKind);
+        var response = new ListOutboxResponse { StreamPositionKind = by.ToWire() };
         foreach (var message in await groups.ListOutboxAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
         {
             response.Messages.Add(new OutboxMessage
             {
-                Number = by.PickNumber(message.Position, message.Revision, message.Ordinal),
+                Position = by.PickNumber(message.Position, message.Revision, message.Ordinal),
                 EventId = message.EventId.ToString("D"),
                 Reason = message.Reason,
                 RetryCount = message.Attempts,
@@ -374,7 +374,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
         long? position = request.WhichCase == SkipParkedRequest.WhichOneofCase.Position ? request.Position : null;
         long? before = request.WhichCase == SkipParkedRequest.WhichOneofCase.Before ? request.Before : null;
-        var skipped = await groups.SkipAsync(definition.Id, position, before, definition.GetPositionKind(), context.CancellationToken).ConfigureAwait(false);
+        var skipped = await groups.SkipAsync(definition.Id, position, before, RequireKind(definition, request.StreamPositionKind), context.CancellationToken).ConfigureAwait(false);
         if (position is { } wanted && skipped == 0)
         {
             throw NightingaleErrors.ParkedMessageNotFound(definition.Stream, definition.Group, wanted);
@@ -624,7 +624,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             // confirmation goes out all the same, and the end follows.
             _ = await GetGroups(live.Definition).SaveLiveAsync(live.Definition.Id, live.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false);
             await responseStream.WriteAsync(
-                new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = consumer.Id.ToString("D"), Checkpoint = live.Checkpoint } },
+                new PersistentReadResponse { Confirmed = ConfirmedAt(consumer.Id, live.Checkpoint, live.Definition.GetPositionKind()) },
                 cancellationToken).ConfigureAwait(false);
 
             using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -735,4 +735,27 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
 
     /// <summary>The tail of a group's own tenant: the head its stream is numbered against.</summary>
     private IStoreTail GetTail(SubscriptionGroupDefinition definition) => stores.GetTail(TenantScope.OfStoreTenant(definition.TenantId));
+
+    // The group's kind of position, which a caller's stated kind has to be: none stated is the
+    // group's, and another is refused, so that a number of one kind is never read as another.
+    private static StreamPositionKind RequireKind(SubscriptionGroupDefinition definition, Protocols.Grpc.V1.StreamPositionKind stated)
+    {
+        var kind = definition.GetPositionKind();
+        var asked = stated.ToStreamPositionKind();
+        return asked == StreamPositionKind.Any || asked == kind
+            ? kind
+            : throw NightingaleErrors.InvalidArgument($"The group '{definition.Group}' on '{definition.Stream}' counts in positions of the kind {kind}, not {asked}.");
+    }
+
+    // A group with no checkpoint yet, which the runtime counts as -1, leaves the field unset.
+    private static PersistentSubscriptionConfirmed ConfirmedAt(Guid consumerId, long checkpoint, StreamPositionKind kind)
+    {
+        var confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = consumerId.ToString("D"), StreamPositionKind = kind.ToWire() };
+        if (checkpoint >= 0)
+        {
+            confirmed.Checkpoint = checkpoint;
+        }
+
+        return confirmed;
+    }
 }

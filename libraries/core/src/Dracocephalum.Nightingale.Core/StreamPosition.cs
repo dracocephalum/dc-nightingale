@@ -93,6 +93,11 @@ public readonly struct StreamPosition : IEquatable<StreamPosition>, IComparable<
     /// <returns><see langword="true"/> when it is.</returns>
     public static bool operator >=(StreamPosition left, StreamPosition right) => left.CompareTo(right) >= 0;
 
+    /// <summary>A bare number as a position of no stated kind: the stream it is used on decides.</summary>
+    /// <param name="value">The number, zero or more.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The number is negative, or is the one kept for an end.</exception>
+    public static implicit operator StreamPosition(long value) => From(value);
+
     /// <summary>Creates a position of no stated kind: the stream it is used on decides.</summary>
     /// <param name="value">The number, zero or more.</param>
     /// <returns>The position.</returns>
@@ -146,12 +151,16 @@ public readonly struct StreamPosition : IEquatable<StreamPosition>, IComparable<
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(_value, Kind);
 
-    /// <summary>Orders two positions of one kind; an end is after every other position.</summary>
-    /// <param name="other">The other position, of the same kind.</param>
+    /// <summary>
+    /// Orders two positions of one kind; an end is after every other position. A position of no
+    /// stated kind, a bare number among them, takes the other's, as in <see cref="Matches"/>, so
+    /// that a position is compared with a number as it reads: <c>checkpoint >= 42</c>.
+    /// </summary>
+    /// <param name="other">The other position, of the same kind or of none stated.</param>
     /// <returns>Less than zero, zero, or more than zero, as this is before, at, or after the other.</returns>
-    /// <exception cref="ArgumentException">The positions are of different kinds.</exception>
+    /// <exception cref="ArgumentException">The positions state different kinds.</exception>
     public int CompareTo(StreamPosition other) =>
-        Kind == other.Kind
+        Kind == other.Kind || Kind == StreamPositionKind.Any || other.Kind == StreamPositionKind.Any
             ? _value.CompareTo(other._value)
             : throw new ArgumentException($"The positions {this} and {other} are of different kinds, {Describe(Kind)} and {Describe(other.Kind)}, and have no order.", nameof(other));
 
