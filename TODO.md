@@ -20,7 +20,8 @@ undecided adds it here rather than mentioning it once in a conversation.
   allows this as a recorded workaround while no package feed exists; each
   such reference carries the comment `agentics/rules/layout/dotnet.md`,
   *References between components*, gives, in its project file: the
-  server's two projects and the client reference `core`. Close by: publish
+  server and the client reference `core`, and the server's backend has it
+  through the server. Close by: publish
   `core` to a feed and replace each of those with a `PackageReference` at a
   version. The sample program references the client and the server's
   backend by project too, and stays so: the same rule allows it to a
@@ -81,8 +82,6 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
 
 - **Agreed, not yet done.** Close by: one pull request per component, Core
   and its protocol first, since their renames reach everything.
-  - `Server.Polecat`'s direct project reference to `core` goes: it comes
-    through `Server`.
   - `EventSource` becomes `EventFeed`: it is an endless feed of `FeedItem`s,
     and the name clashes with `System.Diagnostics.Tracing.EventSource`.
   - Public Core's `Group…` types take the reference client's
