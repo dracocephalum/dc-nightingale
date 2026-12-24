@@ -8,7 +8,7 @@ namespace Dracocephalum.Nightingale.Server.Tests;
 public sealed class TenantStoresTests
 {
     private readonly IStreamStore _streams = A.Fake<IStreamStore>();
-    private readonly ISubscriptionGroupStore _groups = A.Fake<ISubscriptionGroupStore>();
+    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
     private readonly IStoreTail _tail = A.Fake<IStoreTail>();
 
     [Fact]

@@ -27,7 +27,7 @@ public static class NightingaleServerExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddNightingaleGrpc();
         services.TryAddSingleton(provider => new Authorizer(provider.GetService<TenantDirectory>()));
-        services.TryAddSingleton<ITenantStores>(provider => new TenantStores(provider.GetRequiredService<IStreamStore>(), provider.GetService<ISubscriptionGroupStore>(), provider.GetService<IStoreTail>()));
+        services.TryAddSingleton<ITenantStores>(provider => new TenantStores(provider.GetRequiredService<IStreamStore>(), provider.GetService<ISubscriptionGroupRepository>(), provider.GetService<IStoreTail>()));
         services.TryAddSingleton(provider => new StreamRouters(provider.GetRequiredService<ITenantStores>()));
         services.TryAddSingleton<CredentialManager>();
         services.TryAddSingleton<TenantManager>();
@@ -70,7 +70,7 @@ public static class NightingaleServerExtensions
     }
 
     /// <summary>
-    /// Registers the gateway's own tables through the context, and the group store over it. A
+    /// Registers the gateway's own tables through the context, and the group repository over it. A
     /// backend calls this with its provider, its migrations and the schema the host named for the
     /// gateway's tables; the context owns them and the backend's migrations create them.
     /// </summary>
@@ -79,7 +79,7 @@ public static class NightingaleServerExtensions
     /// <param name="tenantId">The tenant every group belongs to.</param>
     /// <param name="configure">The provider and connection.</param>
     /// <returns>The same collection, for chaining.</returns>
-    public static IServiceCollection AddNightingaleSubscriptionGroupStore(this IServiceCollection services, string schema, string tenantId, Action<DbContextOptionsBuilder> configure)
+    public static IServiceCollection AddNightingaleSubscriptionGroupRepository(this IServiceCollection services, string schema, string tenantId, Action<DbContextOptionsBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
@@ -87,20 +87,20 @@ public static class NightingaleServerExtensions
         ArgumentNullException.ThrowIfNull(configure);
         services.AddSingleton(new NightingaleSchema(schema));
         services.AddDbContextFactory<NightingaleDbContext>(configure);
-        services.TryAddSingleton<ICredentialStore, CredentialStore>();
-        services.TryAddSingleton<ITenantStore, TenantStore>();
+        services.TryAddSingleton<ICredentialRepository, CredentialRepository>();
+        services.TryAddSingleton<ITenantRepository, TenantRepository>();
         services.TryAddSingleton<ITenantProvisioner, NoTenantProvisioning>();
         services.TryAddSingleton(provider => new PasswordHasher(provider.GetRequiredService<NightingaleOptionsBase>().Auth));
         services.TryAddSingleton(provider => new BasicAuthenticator(
             provider.GetRequiredService<NightingaleOptionsBase>().Auth,
             provider.GetRequiredService<PasswordHasher>(),
-            provider.GetRequiredService<ICredentialStore>(),
+            provider.GetRequiredService<ICredentialRepository>(),
             provider.GetService<TimeProvider>() ?? TimeProvider.System,
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<BasicAuthenticator>>()));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<SubscriptionGroupRegistry>();
         services.TryAddSingleton<TenantDirectory>();
-        services.AddSingleton<ISubscriptionGroupStore>(provider => new SubscriptionGroupStore(
+        services.AddSingleton<ISubscriptionGroupRepository>(provider => new SubscriptionGroupRepository(
             provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(),
             tenantId,
             provider.GetService<TimeProvider>() ?? TimeProvider.System));

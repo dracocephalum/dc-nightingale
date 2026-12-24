@@ -1,6 +1,6 @@
 namespace Dracocephalum.Nightingale.Server.Data;
 
-/// <summary>The filters the group store puts on a query of a group's parked messages or of its outbox.</summary>
+/// <summary>The filters the group repository puts on a query of a group's parked messages or of its outbox.</summary>
 internal static class SubscriptionMessageQueryExtensions
 {
     /// <summary>The parked messages of one group.</summary>

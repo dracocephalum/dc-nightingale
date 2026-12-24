@@ -30,7 +30,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>(options => options.Strict());
-    private readonly ISubscriptionGroupStore _groups = A.Fake<ISubscriptionGroupStore>();
+    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
     private readonly FakeTail _tail = new();
     private WebApplication? _app;
     private GrpcChannel? _channel;
@@ -865,7 +865,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Gives a wait for the next such call to the group store, which is answered as given. The
+    /// Gives a wait for the next such call to the group repository, which is answered as given. The
     /// server makes the call on a task of its own, so the test waits for the call and not for a
     /// while; a call that never comes fails the test with what was expected.
     /// </summary>

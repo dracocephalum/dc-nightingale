@@ -7,14 +7,14 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Polecat.Tests.Integration;
 
 /// <summary>
-/// The group store's tables against the real database, through the context the host registered:
+/// The group repository's tables against the real database, through the context the host registered:
 /// groups and their checkpoints, parked messages and the replay mark, and the lease's three
 /// answers, with the concurrency tokens that settle a lease doing so on SQL Server. Built with a
 /// clock the test moves, so lease expiry is a fact rather than a wait.
 /// </summary>
 [Collection(SharedSqlServer.Name)]
 [Trait("Category", "Integration")]
-public sealed class SubscriptionGroupStoreTests(SqlServerTestDatabase database)
+public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase database)
 {
     private const string Owner = "one";
     private static readonly DateTimeOffset Now = new(2026, 9, 21, 8, 0, 0, TimeSpan.Zero);
@@ -353,8 +353,8 @@ public sealed class SubscriptionGroupStoreTests(SqlServerTestDatabase database)
     }
 
     /// <summary>Takes a group's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
-    private static async Task HoldAsync(SubscriptionGroupStore sut, Guid groupId) =>
+    private static async Task HoldAsync(SubscriptionGroupRepository sut, Guid groupId) =>
         (await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(groupId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
-    private SubscriptionGroupStore Store() => new(database.Services.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(), JasperFx.StorageConstants.DefaultTenantId, _time);
+    private SubscriptionGroupRepository Store() => new(database.Services.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(), JasperFx.StorageConstants.DefaultTenantId, _time);
 }

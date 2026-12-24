@@ -1,42 +1,50 @@
 using Dracocephalum.Nightingale.Server.Auth;
 using Dracocephalum.Nightingale.Server.Data;
-using FakeItEasy;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
-/// <summary>The tenant store over an in-memory table: the store id a new tenant gets, what a rename or a disable does and where it is applied at once, and the listing.</summary>
-public sealed class TenantStoreTests
+/// <summary>The tenant repository over an in-memory table: the names taken, the store id a new tenant gets, the row it adds, what a rename or a disable does, and the listing.</summary>
+public sealed class TenantRepositoryTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 16, 12, 0, 0, TimeSpan.Zero);
 
     private readonly InMemoryContexts _contexts = new();
-    private readonly ITenantProvisioner _provisioner = A.Fake<ITenantProvisioner>();
-    private readonly TenantDirectory _directory;
-    private readonly TenantStore _sut;
+    private readonly TenantRepository _sut;
 
-    public TenantStoreTests()
+    public TenantRepositoryTests()
     {
-        _directory = new TenantDirectory(_contexts, new SubscriptionGroupRegistry(), NullLogger<TenantDirectory>.Instance);
-        _sut = new TenantStore(_contexts, _provisioner, _directory, new FakeTimeProvider(Now));
+        _sut = new TenantRepository(_contexts, new FakeTimeProvider(Now));
     }
 
     [Fact]
-    public async Task CreateAsync_WhenItIsTheFirstTenant_ShouldGiveItStoreIdOneAndReadyTheStore()
+    public async Task IsNameTakenAsync_ShouldSayWhetherATenantHasTheName()
     {
+        // Arrange
+        await _contexts.SeedAsync(new Tenant { Id = Guid.NewGuid(), Name = "billing", StoreTenantId = "1" });
+
         // Act
-        var created = await _sut.CreateAsync("billing", TestContext.Current.CancellationToken);
+        var taken = await _sut.IsNameTakenAsync("billing", TestContext.Current.CancellationToken);
+        var free = await _sut.IsNameTakenAsync("shipping", TestContext.Current.CancellationToken);
 
         // Assert
-        (created.Name, created.StoreTenantId, created.IsDisabled, created.CreatedAt, created.UpdatedAt).ShouldBe(("billing", "1", false, Now, Now));
-        A.CallTo(() => _provisioner.ProvisionAsync("1", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        (await _sut.ListAsync(TestContext.Current.CancellationToken)).ShouldHaveSingleItem().Id.ShouldBe(created.Id);
+        taken.ShouldBeTrue();
+        free.ShouldBeFalse();
     }
 
     [Fact]
-    public async Task CreateAsync_ShouldTakeTheNumberAfterTheHighestInUsePassingOverIdsThatAreNotNumbers()
+    public async Task GetNextStoreTenantIdAsync_WhenThereIsNoTenant_ShouldGiveOne()
+    {
+        // Act
+        var next = await _sut.GetNextStoreTenantIdAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        next.ShouldBe("1");
+    }
+
+    [Fact]
+    public async Task GetNextStoreTenantIdAsync_ShouldGiveTheNumberAfterTheHighestInUsePassingOverIdsThatAreNotNumbers()
     {
         // Arrange: the default tenant's id is not a number, and counts as none.
         await _contexts.SeedAsync(
@@ -45,35 +53,22 @@ public sealed class TenantStoreTests
             new Tenant { Id = Guid.NewGuid(), Name = "shipping", StoreTenantId = "3" });
 
         // Act
-        var created = await _sut.CreateAsync("invoicing", TestContext.Current.CancellationToken);
+        var next = await _sut.GetNextStoreTenantIdAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        created.StoreTenantId.ShouldBe("8");
+        next.ShouldBe("8");
     }
 
     [Fact]
-    public async Task CreateAsync_WhenTheNameIsTaken_ShouldThrowThatItExistsAndReadyNothing()
-    {
-        // Arrange
-        await _contexts.SeedAsync(new Tenant { Id = Guid.NewGuid(), Name = "billing", StoreTenantId = "1" });
-
-        // Act
-        var exists = await Should.ThrowAsync<TenantExistsException>(() => _sut.CreateAsync("billing", TestContext.Current.CancellationToken));
-
-        // Assert
-        exists.Message.ShouldContain("billing");
-        A.CallTo(_provisioner).MustNotHaveHappened();
-    }
-
-    [Fact]
-    public async Task CreateAsync_ShouldMakeTheTenantKnownHereAtOnce()
+    public async Task TryAddAsync_ShouldAddTheRowEnabledAndStampedWithTheClock()
     {
         // Act
-        var created = await _sut.CreateAsync("billing", TestContext.Current.CancellationToken);
-        var known = await _directory.FindAsync(created.Id, TestContext.Current.CancellationToken);
+        var added = await _sut.TryAddAsync("billing", "1", TestContext.Current.CancellationToken);
 
         // Assert
-        known.ShouldBe(new TenantDirectory.TenantEntry(created.Id, "1", false));
+        var tenant = added.ShouldNotBeNull();
+        (tenant.Name, tenant.StoreTenantId, tenant.IsDisabled, tenant.CreatedAt, tenant.UpdatedAt).ShouldBe(("billing", "1", false, Now, Now));
+        (await _sut.ListAsync(TestContext.Current.CancellationToken)).ShouldHaveSingleItem().Id.ShouldBe(tenant.Id);
     }
 
     [Fact]
@@ -117,21 +112,19 @@ public sealed class TenantStoreTests
     }
 
     [Fact]
-    public async Task UpdateAsync_WhenDisabled_ShouldSaySoHereAtOnce()
+    public async Task UpdateAsync_WhenDisabled_ShouldKeepItDisabled()
     {
-        // Arrange: the directory has read the tenant, enabled.
+        // Arrange
         var billing = new Tenant { Id = Guid.NewGuid(), Name = "billing", StoreTenantId = "1" };
         await _contexts.SeedAsync(billing);
-        var before = await _directory.FindAsync(billing.Id, TestContext.Current.CancellationToken);
 
         // Act
         var updated = await _sut.UpdateAsync(billing.Id, null, true, TestContext.Current.CancellationToken);
-        var after = await _directory.FindAsync(billing.Id, TestContext.Current.CancellationToken);
+        var listed = await _sut.ListAsync(TestContext.Current.CancellationToken);
 
         // Assert
-        before.ShouldNotBeNull().IsDisabled.ShouldBeFalse();
         updated.ShouldNotBeNull().IsDisabled.ShouldBeTrue();
-        after.ShouldNotBeNull().IsDisabled.ShouldBeTrue();
+        listed.ShouldHaveSingleItem().IsDisabled.ShouldBeTrue();
     }
 
     [Fact]

@@ -19,7 +19,7 @@ public sealed class BasicAuthenticatorTests
     private static readonly Guid Tenant = Guid.NewGuid();
 
     private readonly NightingaleOptionsBase.AuthSettings _settings = new() { AdminPassword = "admin-password-12", Iterations = 10_000, LockoutThreshold = 3, LockoutDuration = TimeSpan.FromMinutes(15), VerificationCacheDuration = TimeSpan.FromMinutes(5) };
-    private readonly ICredentialStore _credentials = A.Fake<ICredentialStore>();
+    private readonly ICredentialRepository _credentials = A.Fake<ICredentialRepository>();
     private readonly FakeTimeProvider _time = new(Now);
     private readonly PasswordHasher _hasher;
 

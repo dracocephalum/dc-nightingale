@@ -72,6 +72,58 @@ undecided adds it here rather than mentioning it once in a conversation.
   append to several streams, held today to one append's count though the
   store writes each stream as its own command (`PLANNED.md`).
 
+## Naming review, to come back to
+
+The review of projects and types, reported on 2026-12-24 against the code
+after the store's 6.5.0 upgrade, by the coding rules' *Naming* and
+`agentics/rules/coding/csharp/csharp-choosing-names.md`. The repositories
+were taken first; these wait. With no users yet, a rename keeps no alias.
+
+- **Agreed, not yet done.** Close by: one pull request per component, Core
+  and its protocol first, since their renames reach everything.
+  - `Server.Polecat`'s direct project reference to `core` goes: it comes
+    through `Server`.
+  - `StreamHead` becomes `StreamBounds`, the client's `ReadStreamResult.Head`
+    becomes `Bounds`, and the wire field `head` becomes `bounds`, keeping its
+    number. "Head" then means only the sequence head, and "tail" what
+    follows one, as `GLOSSARY.md` says.
+  - `EventSource` becomes `EventFeed`: it is an endless feed of `FeedItem`s,
+    and the name clashes with `System.Diagnostics.Tracing.EventSource`.
+  - Public Core's `Group…` types take the reference client's
+    `PersistentSubscription…`: `GroupSettings` becomes
+    `PersistentSubscriptionSettings`, `GroupNotFoundException`
+    `PersistentSubscriptionNotFoundException`, and the other three
+    `Group…Exception`s likewise. The server's internal `SubscriptionGroup…`
+    stays. `GLOSSARY.md` gains both terms: the persistent subscription is the
+    thing, the group its name and the consumers that share it.
+  - Optional: the static `OrdinalSequencing` becomes
+    `OrdinalSequencerRegistration`. The rest of the sequencer's names hold:
+    `OrdinalSequencer…` is the actor, `OrdinalSequencing…` its activity.
+- **Not yet decided.** Close by: a decision on each, then the same pull
+  requests.
+  - Namespaces: the server's `Subscriptions`, and `Tenancy` out of `Auth`;
+    the backend's `Schema` and `Sequencing`.
+  - A common base for each component's exceptions, as the coding rules'
+    *Design* asks where a caller catches two together, against the BCL
+    bases Core's exceptions derive from today.
+  - `StaleThresholdHorizon` becomes `BestEffortHorizon`, the strategy it is
+    the horizon of.
+  - `NightingaleSchema` and `EventStoreSchema` hold a schema's name, where
+    `StoreSchema` is the tables: `…SchemaName`.
+  - Smaller: `MetadataKeys` becomes `EventMetadataKeys`; the backend's
+    `ServiceCollectionExtensions` becomes `NightingalePolecatExtensions`;
+    `WireConversions` against `…WireExtensions`; the entities
+    `SubscriptionOutboxEntry` and `SubscriptionParkedEvent` against their
+    records' `…Message`, and `SubscriptionGroupRowExtensions`;
+    `StreamFollowing` against the groups' `Seat`;
+    `DisabledOrdinalSequencer` stands in for the host;
+    `SubscriptionParkedNumber` reads as a number; `OrdinalLinkType` has no
+    zero; `NoTenantProvisioning` as `NullTenantProvisioner`; and,
+    optionally, the nested `…Settings` as `…Options`, with `DeletionLevel`
+    nested under its own.
+- **Members, the review's next level.** Close by: a review component by
+  component, Core's public surface first: 135 of the 317 types are public.
+
 ## Tooling to revisit
 
 - **The unused-using check reports nothing.** `dotnet format style

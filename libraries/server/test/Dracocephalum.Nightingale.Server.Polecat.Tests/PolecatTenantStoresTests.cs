@@ -11,7 +11,7 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Polecat.Tests;
 
 /// <summary>
-/// Which store, group store and tail a scope gets, over a document store that is handed on and
+/// Which store, group repository and tail a scope gets, over a document store that is handed on and
 /// never called: one of each per tenant, kept, and what the wildcard may and may not have.
 /// </summary>
 public sealed class PolecatTenantStoresTests
@@ -143,9 +143,9 @@ public sealed class PolecatTenantStoresTests
         public EventsDbContext CreateDbContext() => throw new InvalidOperationException("Choosing a store reads nothing.");
     }
 
-    /// <summary>A factory the group stores hand on and never call here.</summary>
+    /// <summary>A factory the group repositories hand on and never call here.</summary>
     private sealed class NoGatewayContexts : IDbContextFactory<NightingaleDbContext>
     {
-        public NightingaleDbContext CreateDbContext() => throw new InvalidOperationException("Choosing a group store reads nothing.");
+        public NightingaleDbContext CreateDbContext() => throw new InvalidOperationException("Choosing a group repository reads nothing.");
     }
 }

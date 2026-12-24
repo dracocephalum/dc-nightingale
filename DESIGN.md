@@ -387,8 +387,8 @@ against positions and a horizon written by hand.
 A persistent-subscription group is a checkpoint the server keeps and a set of
 events in flight to its consumers. The checkpoint, the group's settings and
 its parked messages are rows in the gateway's own tables, through the
-`ISubscriptionGroupStore` port and its one implementation,
-`SubscriptionGroupStore`, over the context of seam 7; the in-flight events,
+`ISubscriptionGroupRepository` port and its one implementation,
+`SubscriptionGroupRepository`, over the context of seam 7; the in-flight events,
 their retry counts, their deadlines and which consumer holds each are in
 memory, in `SubscriptionGroupRuntime`, in the one instance that holds the
 group's lease. The runtime is one per group per instance, one reader and one
@@ -720,7 +720,7 @@ set-based statement under a lock where row-by-row writes would be an order
 of magnitude slower; and the initializer's questions of the catalog and
 its creation of the database.
 
-The group store's plain reads and writes, the reader's queries and the
+The group repository's plain reads and writes, the reader's queries and the
 store's property rows run on the in-memory provider in unit tests. That provider
 has no transactions, no unique indexes, no collation and no filtered
 indexes, so it stands in for exactly those reads and writes and for nothing
@@ -792,10 +792,10 @@ remembered per instance for a short while, keyed by a digest of what was
 presented; the scheme, the hash and the roles are `VARIANCES.md`,
 *Authentication is Basic, roles are three, and a credential has a tenant*. The
 scope is what a call resolves its stores
-through: `ITenantStores` hands out the stream store, the group store and the
+through: `ITenantStores` hands out the stream store, the group repository and the
 tail of the tenant, one of each per tenant served, made on first use over
 the one document store and the one set of gateway tables: the Polecat stream
-store opens every session for its tenant, the group store reads and writes
+store opens every session for its tenant, the group repository reads and writes
 its tenant's rows, the tail is the process's one tail while the sequence is
 shared and the tenant's own under a sequence per tenant (seam 4), and a
 running group resolves its own tenant's stores and tail from the tenant its
@@ -842,7 +842,7 @@ transports at once and of a client that can fall back between them.
   does, so they read as the contract their callers already know:
   `GroupSettings`, `GroupExistsException`, `GROUP_NOT_FOUND`. The server's
   own types and tables say "subscription group" for the same thing:
-  `SubscriptionGroupStore`, `SubscriptionParkedEvent`. The difference stops
+  `SubscriptionGroupRepository`, `SubscriptionParkedEvent`. The difference stops
   at the wire, and each contract type says so where it is declared.
 - **Data access** lives in a `Data` folder and namespace: the contexts, their
   entities, and the migrations under `Data/Migrations`. A context exposes
@@ -864,7 +864,7 @@ transports at once and of a client that can fall back between them.
   the port and a tail a test moves by hand, the router against the same, the
   tails against positions and a horizon a test writes, the append signal on
   a clock a test moves, the client against a scripted call, the conversions,
-  the marker comparison, the group store and the mirror's queries on the
+  the marker comparison, the group repository and the mirror's queries on the
   in-memory provider, and the model against the schema feature.
 - `*.Tests.Integration` projects, against the local SQL Server: the store
   adapter, the initializer's every path, the guards the seams above name,

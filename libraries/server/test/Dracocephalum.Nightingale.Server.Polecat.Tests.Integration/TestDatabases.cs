@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Security.Cryptography;
 
+using Dracocephalum.Nightingale.Server.Auth;
+using Dracocephalum.Nightingale.Server.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -222,6 +224,22 @@ internal static class TestDatabases
     /// <summary>The store a host registered.</summary>
     /// <returns>The store.</returns>
     public static IStreamStore Store(this IHost host) => host.Services.GetRequiredService<IStreamStore>();
+
+    /// <summary>
+    /// Creates a tenant as the server's management does, the store readied before its row, through
+    /// a manager over the host's tenants table, provisioner and directory: a host of the backend
+    /// alone registers those and not the manager.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <param name="name">The tenant's name.</param>
+    /// <returns>The tenant's row.</returns>
+    public static Task<Tenant> CreateTenantAsync(this IHost host, string name) =>
+        new TenantManager(
+                host.Services.GetRequiredService<ITenantRepository>(),
+                host.Services.GetRequiredService<ITenantProvisioner>(),
+                host.Services.GetRequiredService<TenantDirectory>(),
+                new Authorizer())
+            .CreateAsync(NightingalePrincipal.Anonymous, name, TestContext.Current.CancellationToken);
 
     /// <summary>The tail a host registered: the one of the process while the sequence is shared.</summary>
     /// <returns>The tail.</returns>

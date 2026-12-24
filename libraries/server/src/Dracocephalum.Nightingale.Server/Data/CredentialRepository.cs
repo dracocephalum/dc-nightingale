@@ -6,7 +6,7 @@ namespace Dracocephalum.Nightingale.Server.Data;
 /// <summary>The credentials table, through the gateway's own context.</summary>
 /// <param name="contexts">Makes a context per call.</param>
 /// <param name="time">The clock.</param>
-internal sealed class CredentialStore(IDbContextFactory<NightingaleDbContext> contexts, TimeProvider time) : ICredentialStore
+internal sealed class CredentialRepository(IDbContextFactory<NightingaleDbContext> contexts, TimeProvider time) : ICredentialRepository
 {
     /// <inheritdoc/>
     public async Task<Credential?> FindAsync(string name, CancellationToken cancellationToken)

@@ -4,13 +4,13 @@ namespace Dracocephalum.Nightingale.Server;
 
 /// <summary>
 /// The stores of a host that keeps one tenant: every scope resolves to the one stream store, the
-/// one group store and the one tail registered beside it. A backend that serves many tenants
+/// one group repository and the one tail registered beside it. A backend that serves many tenants
 /// registers its own <see cref="ITenantStores"/> in its place.
 /// </summary>
 /// <param name="streams">The stream store.</param>
-/// <param name="groups">The group store, or <see langword="null"/> in a host that keeps no groups.</param>
+/// <param name="groups">The group repository, or <see langword="null"/> in a host that keeps no groups.</param>
 /// <param name="tail">The tail, or <see langword="null"/> in a host that follows no head.</param>
-internal sealed class TenantStores(IStreamStore streams, ISubscriptionGroupStore? groups = null, IStoreTail? tail = null) : ITenantStores
+internal sealed class TenantStores(IStreamStore streams, ISubscriptionGroupRepository? groups = null, IStoreTail? tail = null) : ITenantStores
 {
     /// <inheritdoc/>
     public bool SupportsAllTenants => true;
@@ -22,7 +22,7 @@ internal sealed class TenantStores(IStreamStore streams, ISubscriptionGroupStore
     public IStreamStore GetStreams(TenantScope scope) => streams;
 
     /// <inheritdoc/>
-    public ISubscriptionGroupStore GetGroups(TenantScope scope)
+    public ISubscriptionGroupRepository GetGroups(TenantScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.IsWildcard)

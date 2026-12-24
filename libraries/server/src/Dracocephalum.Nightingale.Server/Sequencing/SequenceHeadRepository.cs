@@ -10,7 +10,7 @@ namespace Dracocephalum.Nightingale.Server.Sequencing;
 /// taken again from what is there, and a head is never lowered whichever instance writes last.
 /// </summary>
 /// <param name="contexts">Makes the gateway's context.</param>
-internal sealed class SequenceHeadRows(IDbContextFactory<NightingaleDbContext> contexts) : ISequenceHeadRows
+internal sealed class SequenceHeadRepository(IDbContextFactory<NightingaleDbContext> contexts) : ISequenceHeadRepository
 {
     /// <summary>How many times a write is taken again after another instance wrote the same rows.</summary>
     private const int Attempts = 3;

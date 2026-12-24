@@ -7,12 +7,12 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
 /// <summary>
-/// The group store's plain reads and writes on the in-memory provider: every operation of the
+/// The group repository's plain reads and writes on the in-memory provider: every operation of the
 /// port, the moves between parked and the outbox, and the lease's answers as the concurrency
 /// tokens settle them. What the in-memory provider cannot stand in for, a real duplicate key
 /// and a real concurrent write, the integration project covers on SQL Server.
 /// </summary>
-public sealed partial class SubscriptionGroupStoreTests
+public sealed partial class SubscriptionGroupRepositoryTests
 {
     private const string Owner = "one";
     private static readonly DateTimeOffset Now = new(2026, 9, 22, 8, 0, 0, TimeSpan.Zero);
@@ -295,7 +295,7 @@ public sealed partial class SubscriptionGroupStoreTests
         // Arrange: the lease is free when read, and taken by another instance before the write
         // lands; the concurrency tokens make the write fail, and the loser learns who holds it.
         var sut = Store();
-        var rival = new SubscriptionGroupStore(_contexts, "tenant", _time);
+        var rival = new SubscriptionGroupRepository(_contexts, "tenant", _time);
         await sut.AcquireLeaseAsync("group:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
         _contexts.BeforeSave = async () =>
@@ -317,7 +317,7 @@ public sealed partial class SubscriptionGroupStoreTests
         // Arrange: one message on the outbox when the delete reads it, delivered and taken off
         // by the group's consumer before the delete writes.
         var sut = Store();
-        var consumer = new SubscriptionGroupStore(_contexts, "tenant", _time);
+        var consumer = new SubscriptionGroupRepository(_contexts, "tenant", _time);
         await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -438,7 +438,7 @@ public sealed partial class SubscriptionGroupStoreTests
         // Arrange: the lease is the writer's when the write reads it, and another instance's by
         // the time the write lands: the lease lapses and is taken over in between.
         var sut = Store();
-        var rival = new SubscriptionGroupStore(_contexts, "tenant", _time);
+        var rival = new SubscriptionGroupRepository(_contexts, "tenant", _time);
         await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         _contexts.BeforeSave = async () =>
@@ -462,7 +462,7 @@ public sealed partial class SubscriptionGroupStoreTests
         // Arrange: the keeper renews the lease between the write's read of it and its save; the
         // tokens refuse the first try, and the second finds the lease still the writer's.
         var sut = Store();
-        var keeper = new SubscriptionGroupStore(_contexts, "tenant", _time);
+        var keeper = new SubscriptionGroupRepository(_contexts, "tenant", _time);
         await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", GroupSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         _contexts.BeforeSave = async () =>
@@ -530,10 +530,10 @@ public sealed partial class SubscriptionGroupStoreTests
         ofNone.ShouldBeEmpty();
     }
 
-    private SubscriptionGroupStore Store() => new(_contexts, "tenant", _time);
+    private SubscriptionGroupRepository Store() => new(_contexts, "tenant", _time);
 
     /// <summary>Takes a group's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
-    private static async Task HoldAsync(SubscriptionGroupStore sut, Guid groupId) =>
+    private static async Task HoldAsync(SubscriptionGroupRepository sut, Guid groupId) =>
         (await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(groupId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
     /// <summary>

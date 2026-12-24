@@ -30,7 +30,7 @@ internal sealed partial class SequenceTails : IHostedService, IAsyncDisposable
     public const int RefreshWindow = 10_000;
 
     private readonly Func<CancellationToken, ValueTask<HeadStrategy>> _selectStrategy;
-    private readonly ISequenceHeadRows _rows;
+    private readonly ISequenceHeadRepository _rows;
     private readonly AppendSignal _appended;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<SequenceTails> _logger;
@@ -63,7 +63,7 @@ internal sealed partial class SequenceTails : IHostedService, IAsyncDisposable
         ILogger<SequenceTails> logger,
         TimeSpan? fastInterval = null,
         TimeSpan? slowInterval = null)
-        : this(selectStrategy, new SequenceHeadRows(contexts), appended, timeProvider, logger, fastInterval, slowInterval)
+        : this(selectStrategy, new SequenceHeadRepository(contexts), appended, timeProvider, logger, fastInterval, slowInterval)
     {
     }
 
@@ -77,7 +77,7 @@ internal sealed partial class SequenceTails : IHostedService, IAsyncDisposable
     /// <param name="slowInterval">The slow interval.</param>
     internal SequenceTails(
         Func<CancellationToken, ValueTask<HeadStrategy>> selectStrategy,
-        ISequenceHeadRows rows,
+        ISequenceHeadRepository rows,
         AppendSignal appended,
         TimeProvider timeProvider,
         ILogger<SequenceTails> logger,
