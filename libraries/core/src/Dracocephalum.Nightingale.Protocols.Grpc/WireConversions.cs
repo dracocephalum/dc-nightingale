@@ -291,7 +291,7 @@ public static class WireConversions
         {
             wire.FromEnd = new Empty();
         }
-        else if (settings.Start == StreamPosition.Start)
+        else if (settings.Start.IsStart)
         {
             wire.FromStart = new Empty();
         }

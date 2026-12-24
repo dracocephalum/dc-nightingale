@@ -124,7 +124,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
             _ => current.Start,
         };
-        if (start != current.Start)
+        if (!start.Matches(current.Start))
         {
             throw NightingaleErrors.InvalidArgument("Where a group starts is fixed when it is created; delete the group and create it again to start elsewhere.");
         }

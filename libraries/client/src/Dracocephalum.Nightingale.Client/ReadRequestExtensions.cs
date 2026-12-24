@@ -12,7 +12,7 @@ internal static class ReadRequestExtensions
         {
             request.End = new Google.Protobuf.WellKnownTypes.Empty();
         }
-        else if (from == StreamPosition.Start)
+        else if (from.IsStart)
         {
             request.Start = new Google.Protobuf.WellKnownTypes.Empty();
         }
