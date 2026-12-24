@@ -125,9 +125,23 @@ internal static class TestDatabases
     {
         var options = new NightingaleOptions();
         configure?.Invoke(options);
-        var collation = options.Store.Collation ?? NightingaleOptions.StoreOptions.DefaultCollation;
-        await CreateEmptyAsync(name, collation);
+        await CreateEmptyAsync(name, options.Store.Collation ?? NightingaleOptions.StoreOptions.DefaultCollation);
+        await ProvisionBesideAsync(name, configure);
+    }
 
+    /// <summary>
+    /// The same as <see cref="ProvisionAsync"/> in a database that exists, beside what it holds:
+    /// a second store in schemas of its own, as an administrator provisions one, since the server
+    /// initializes only an empty database.
+    /// </summary>
+    /// <param name="name">The database name; the database must exist.</param>
+    /// <param name="configure">Adjusts the options, as for the host that will serve the store.</param>
+    /// <returns>A task that completes when the store is there.</returns>
+    public static async Task ProvisionBesideAsync(string name, Action<NightingaleOptions>? configure = null)
+    {
+        var options = new NightingaleOptions();
+        configure?.Invoke(options);
+        var collation = options.Store.Collation ?? NightingaleOptions.StoreOptions.DefaultCollation;
         await using var provider = Backend(name, configure);
         await CreateStoreTablesAsync(name, provider);
         var schema = provider.GetRequiredService<StoreSchema>();

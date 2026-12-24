@@ -583,21 +583,22 @@ events one append carries, and no way to commit several appends together to
 get past the size: the answer to an append too large is to split it.
 
 **Nightingale:** an append is limited in events: as many as the host sets in
-`Nightingale:MaxEventsPerAppend`, never more than the backend takes in one
-write; the server README's *Configuration* table has the default and the
-ceiling. One event too many is refused with
+`Nightingale:MaxEventsPerAppend`; the server README's *Configuration* table
+has the default. One event too many is refused with
 `APPEND_SIZE_EXCEEDED` before anything is written, the limit in the answer,
 and the client raises `AppendSizeExceededException`. Splitting is the
 caller's to do, as it is with the reference: several appends, each under the
 limit, each committing by itself. Bytes are not limited beyond what one
 message of the transport may hold.
 
-**Why:** the store writes an append as one command with a fixed number of
-parameters an event, and the database takes 2100 parameters in a command, so
-the true ceiling is a count and not a size. A limit in bytes would promise
-what a few hundred small events then break. The limit is also wanted for its
-own sake: an append is held in memory whole and written in one transaction,
-and live delivery waits behind that transaction until it commits.
+**Why:** the limit is wanted for its own sake: an append is held in memory
+whole and written in one transaction, and live delivery waits behind that
+transaction until it commits. It is a count because the count was once the
+store's own ceiling, the database's 2100 parameters in the one command an
+append was; the store now writes an append in as many commands as it needs,
+so the backend sets no ceiling and the count stays only as the host's
+bound. A limit in bytes beside it is in `PLANNED.md`, *Larger appends, at
+the host's choice*.
 
 ## An append to several streams is positioned stream by stream
 

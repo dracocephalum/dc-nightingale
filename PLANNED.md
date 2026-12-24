@@ -585,12 +585,12 @@ stays that. Two things a host could be allowed to turn on, both only if the
 store offers the means, since the gateway never writes the store's event
 tables itself to get round it:
 
-- **Paging on the server.** The append is still received whole, then written
-  in as many commands as it needs inside its one transaction, so one atomic
-  append can carry more than one command holds. It needs the store to write
-  an append that way; that is a request in `UPSTREAM.md`. Memory still
-  grows with the append, and the transaction with it, so a limit in bytes
-  would come with it.
+- **Paging on the server.** The store writes an append in as many commands
+  as it needs inside its one transaction, since Polecat 5.48, so a host can
+  already raise the limit past what one command holds and the append stays
+  atomic. It is still received whole: memory grows with it, and the
+  transaction with it, so a limit in bytes beside the count is what is left
+  to build before a much higher limit is offered as safe.
 - **Streaming.** Written as it arrives, so memory stays flat. The transaction
   is then open for as long as the client takes, and the head, live delivery
   and numbering wait behind it; only for a host that can vouch for the link
