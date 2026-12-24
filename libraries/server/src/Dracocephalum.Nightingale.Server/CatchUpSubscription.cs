@@ -31,8 +31,8 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
     /// <summary>Reads the subscription from its start: the stream's events from there, in order, forever.</summary>
     /// <param name="cancellationToken">The cancellation token, which is what ends the read.</param>
-    /// <returns>The events, in order, without end; under a filter, the stretches examined that held none for it as well.</returns>
-    public IAsyncEnumerable<FeedItem> ReadAsync(CancellationToken cancellationToken)
+    /// <returns>The events, in order, without end; under a filter, the stretches examined that held none for it as checkpoints.</returns>
+    public IAsyncEnumerable<CatchUpSubscriptionMessage> ReadAsync(CancellationToken cancellationToken)
     {
         if (stream == StreamNames.All)
         {
@@ -57,7 +57,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// order only. What is behind the next revision was read already; what is ahead of it means
     /// the stream is read again from the next revision, as it is when the follower has lapsed.
     /// </summary>
-    private async IAsyncEnumerable<FeedItem> FollowPlainStream([EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowPlainStream([EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var next = from;
         while (true)
@@ -73,7 +73,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
                 foreach (var record in page.Events)
                 {
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
                 if (page.Events.Count > 0)
@@ -108,7 +108,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                         break;
                     }
 
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                     next = record.Revision + 1;
                 }
             }
@@ -121,7 +121,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// what the catch-up delivered already. A lapse means catching up again from where the
     /// delivery stands.
     /// </summary>
-    private async IAsyncEnumerable<FeedItem> FollowBySequencePosition(VirtualStreamName? virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowBySequencePosition(VirtualStreamName? virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var next = from;
         while (true)
@@ -135,7 +135,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                     : await store.ReadAllAsync(Direction.Forwards, next, head, pageSize, cancellationToken).ConfigureAwait(false);
                 foreach (var record in page)
                 {
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
                 next = page.Count < pageSize ? head + 1 : page[^1].Position + 1;
@@ -150,7 +150,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                         continue;
                     }
 
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                     next = record.Position + 1;
                 }
             }
@@ -161,10 +161,10 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// <c>$all</c> under a filter: the shape of <see cref="FollowBySequencePosition"/>, catching up
     /// through the store's scan a stretch at a time and keeping, of what the router brings, what
     /// the filter keeps. A stretch examined past the last event kept, and what the router brought
-    /// that the filter did not keep, are reported as examined, after the events before them, so a
+    /// that the filter did not keep, are reported as checkpoints, after the events before them, so a
     /// group's checkpoint can advance over them.
     /// </summary>
-    private async IAsyncEnumerable<FeedItem> FollowAllWithFilter(EventFilter kept, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowAllWithFilter(EventFilter kept, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var next = from;
         while (true)
@@ -176,12 +176,12 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                 var slice = await store.ScanAllAsync(kept, Direction.Forwards, next, head, ScanWindow, pageSize, cancellationToken).ConfigureAwait(false);
                 foreach (var record in slice.Events)
                 {
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
                 if (slice.Events.Count == 0 || slice.Through > slice.Events[^1].Position)
                 {
-                    yield return FeedItem.Scanned(slice.Through);
+                    yield return new CatchUpSubscriptionMessage.Checkpoint(slice.Through);
                 }
 
                 next = slice.Through + 1;
@@ -208,16 +208,16 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                     // stand there while the event is in flight.
                     if (skippedThrough >= 0)
                     {
-                        yield return FeedItem.Scanned(skippedThrough);
+                        yield return new CatchUpSubscriptionMessage.Checkpoint(skippedThrough);
                         skippedThrough = -1;
                     }
 
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
                 if (skippedThrough >= 0)
                 {
-                    yield return FeedItem.Scanned(skippedThrough);
+                    yield return new CatchUpSubscriptionMessage.Checkpoint(skippedThrough);
                 }
             }
         }
@@ -228,7 +228,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// tail for more to be numbered. The router is not followed: an event is delivered once the
     /// sequencer has numbered it, not when it is appended.
     /// </summary>
-    private async IAsyncEnumerable<FeedItem> FollowByOrdinal(VirtualStreamName virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowByOrdinal(VirtualStreamName virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var next = from;
         var observed = tail.Head;
@@ -240,7 +240,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                 var page = await store.ReadByOrdinalAsync(virtualStream, Direction.Forwards, next, pageSize, cancellationToken).ConfigureAwait(false);
                 foreach (var record in page)
                 {
-                    yield return FeedItem.Of(record);
+                    yield return new CatchUpSubscriptionMessage.Recorded(record);
                     next = (record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.")) + 1;
                 }
 

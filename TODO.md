@@ -83,7 +83,21 @@ undecided adds it here rather than mentioning it once in a conversation.
   the numbering. Close by: the service's loops built on the one
   subscription, which then says what the notes need, the stream's last at
   each catch-up among it, with the service's tests holding what a client
-  sees.
+  sees. To be decided with it: whether the subscription then delivers
+  Core's own `SubscriptionMessage`, whose `Recorded` and `Checkpoint` the
+  server's `CatchUpSubscriptionMessage` repeats. On the client's path the
+  message would be the same from the subscription to the client, and one
+  type would save a translation; on a group's path a recorded event becomes
+  a delivery and a checkpoint is consumed in the server, so the public type
+  would pass through code that is none of the client's contract.
+
+- **Allocations have not been looked at.** Features come first; a pass over
+  what the hot paths allocate comes after, by measurement
+  (`agentics/rules/coding/measuring-speed.md`). Known to be there: a
+  `CatchUpSubscriptionMessage` is an object for each event a group is
+  handed, where the item before it was a struct; it was made two record
+  classes for the shape, one type a case, as Core's `SubscriptionMessage`
+  is. Close by: the pass, with figures.
 
 ## Naming review, to come back to
 

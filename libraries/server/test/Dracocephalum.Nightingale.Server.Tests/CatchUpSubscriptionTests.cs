@@ -37,11 +37,11 @@ public sealed class CatchUpSubscriptionTests
         // Act
         var delivered = new List<long>();
         await feed.MoveNextAsync();
-        delivered.Add(feed.Current.Record!.Revision);
+        delivered.Add(((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision);
         tail.Advance(20);
         while (delivered.Count < 3 && await feed.MoveNextAsync())
         {
-            delivered.Add(feed.Current.Record!.Revision);
+            delivered.Add(((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision);
         }
 
         await feed.DisposeAsync();
@@ -71,7 +71,7 @@ public sealed class CatchUpSubscriptionTests
         var next = feed.MoveNextAsync();
         tail.Advance(20);
         (await next).ShouldBeTrue();
-        var delivered = feed.Current.Record!.Revision;
+        var delivered = ((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision;
         await feed.DisposeAsync();
 
         // Assert: delivered from the router; the stream was read once, for the catch-up.
@@ -110,7 +110,7 @@ public sealed class CatchUpSubscriptionTests
         // Act: the first event the feed yields. A feed that waits on an advance instead is
         // waiting on something that never comes, and is abandoned.
         var feed = new CatchUpSubscription(store, tail, router, "$ce-orders", 8, 10, StreamPositionKind.Ordinal, null).ReadAsync(abandon.Token).GetAsyncEnumerator(abandon.Token);
-        var delivered = await feed.MoveNextAsync() ? feed.Current.Record : null;
+        var delivered = await feed.MoveNextAsync() ? (feed.Current as CatchUpSubscriptionMessage.Recorded)?.Record : null;
         await feed.DisposeAsync();
 
         // Assert: found on the look the numbering woke, not waited for behind an append that never comes.
