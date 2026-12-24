@@ -212,6 +212,30 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         written.ShouldHaveSingleItem().Revision.ShouldBe(0);
     }
 
+    [Fact]
+    public async Task ScanAll_ByARegularExpression_ShouldReturnTheTenantsOwnEventsAtPositionsTheTenantsShare()
+    {
+        // Arrange: both tenants number from 1, so each holds an event at positions 1 and 2, of
+        // the same type under different stream names.
+        var stores = Stores;
+        var acme = await CreateTenantAsync("acme");
+        var defaults = stores.GetStreams(TenantScope.Default);
+        var acmes = stores.GetStreams(acme);
+        var theirs = await defaults.AppendAsync("ledger-1", StreamState.NoStream, [TestEvents.Event("order_placed"), TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
+        var ours = await acmes.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed"), TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
+        await ReachAsync(stores.GetTail(TenantScope.Default), theirs.Sequence);
+        var head = await ReachAsync(stores.GetTail(acme), ours.Sequence);
+
+        // Act
+        var forwards = await acmes.ScanAllAsync(EventTypeFilter.RegularExpression("^order_"), Direction.Forwards, 1, head, 1000, 10, TestContext.Current.CancellationToken);
+        var backwards = await acmes.ScanAllAsync(EventTypeFilter.RegularExpression("^order_"), Direction.Backwards, head, head, 1000, 10, TestContext.Current.CancellationToken);
+
+        // Assert: the events fetched are the tenant's, not whatever holds the positions.
+        theirs.Sequence.ShouldBe(ours.Sequence);
+        forwards.Events.Select(record => (record.Stream, record.Sequence)).ShouldBe([("orders-1", 1L), ("orders-1", 2L)]);
+        backwards.Events.Select(record => (record.Stream, record.Sequence)).ShouldBe([("orders-1", 2L), ("orders-1", 1L)]);
+    }
+
     private ITenantStores Stores => _host!.Services.GetRequiredService<ITenantStores>();
 
     private static EventData Correlated(string correlationId) =>
