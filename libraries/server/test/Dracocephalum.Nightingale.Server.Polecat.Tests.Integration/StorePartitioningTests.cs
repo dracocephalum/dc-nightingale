@@ -47,6 +47,39 @@ public sealed partial class StorePartitioningTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Start_OfASecondStorePartitionedByTenantInTheSameDatabase_ShouldGiveEachItsOwnPartitionsAndStreams()
+    {
+        // Arrange: SQL Server keeps partition functions and schemes per database, not per schema.
+        // The schema library puts the schema in their names, so a second store, provisioned in
+        // schemas of its own beside the first, makes objects of its own and leaves the first's be.
+        static void Second(NightingaleOptions options)
+        {
+            options.Store.Partitioning = PartitioningMode.Tenant;
+            options.Store.Schema = "second";
+            options.Schema = "second_gateway";
+        }
+
+        using var first = await TestDatabases.StartProvisionedHostAsync(_name, options => options.Store.Partitioning = PartitioningMode.Tenant);
+        await TestDatabases.ProvisionBesideAsync(_name, Second);
+        using var second = await TestDatabases.StartHostAsync(_name, TestDatabases.FastBoot(Second));
+
+        // Act: the same stream name in each, which each store provisions the default tenant for.
+        var inFirst = await first.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
+        var inSecond = await second.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event(), TestEvents.Event()], TestContext.Current.CancellationToken);
+        var readFirst = await first.Store().ReadAsync("orders-1", Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
+        var readSecond = await second.Store().ReadAsync("orders-1", Direction.Forwards, null, 10, TestContext.Current.CancellationToken);
+
+        // Assert: two streams that never met, and a function for each of the four tables.
+        inFirst.Revision.ShouldBe(0);
+        inSecond.Revision.ShouldBe(1);
+        readFirst.ShouldNotBeNull().Events.Count.ShouldBe(1);
+        readSecond.ShouldNotBeNull().Events.Count.ShouldBe(2);
+        (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM sys.partition_functions WHERE name LIKE N'pf[_]%[_]tenant[_]ordinal'")).ShouldBe(4);
+        await second.StopAsync(TestContext.Current.CancellationToken);
+        await first.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task Start_WithArchivedStreamPartitioning_ShouldAppendAndRead()
     {
         // Arrange: that the schema stays what the store expects after an append is StoreCreationTests'.

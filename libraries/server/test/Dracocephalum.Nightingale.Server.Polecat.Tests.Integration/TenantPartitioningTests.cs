@@ -105,10 +105,7 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
         // Arrange: a transaction holds acme's partition open, as an append between its stream's
         // row and its commit; then a refused append leaves a gap in the default tenant's sequence.
         // The whole database's horizon would hold the default tenant's head until acme's
-        // transaction ended; its own partition's does not. The held stream's id sorts after acme's
-        // committed one: the store's check of an expected revision takes key-range locks in every
-        // tenant's partition and would wait on a held row next to its key (UPSTREAM.md).
-        // Both tenants append before it opens: a tenant's first append splits the tables'
+        // transaction ended; its own partition's does not. Both tenants append before it opens: a tenant's first append splits the tables'
         // partition functions, which waits on every open transaction on them.
         var stores = Stores;
         var acme = await CreateTenantAsync("acme");

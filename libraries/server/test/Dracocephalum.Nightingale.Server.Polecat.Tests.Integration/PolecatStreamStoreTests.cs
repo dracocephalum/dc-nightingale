@@ -45,24 +45,24 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
     private static readonly byte[] PaidBody = Encoding.UTF8.GetBytes("{\"orderId\":1}");
     private static readonly byte[] Binary = [0x00, 0xFF, 0xFE, 0x80, 0x0A];
 
+    // More events than the store writes in one command, which holds under 200 of them.
+    private const int LargeAppend = 1000;
+
     [Fact]
-    public async Task Append_ShouldTakeAsManyEventsAsTheBackendSaysItDoesAndRefuseOneMoreAsTooMany()
+    public async Task Append_OfMoreEventsThanOneCommandOfTheStoreHolds_ShouldStoreEveryOneInOrder()
     {
-        // Arrange: the store writes an append as one command, and the database takes 2100
-        // parameters in one. How many events that is depends on the store's version; the
-        // backend's number is measured, and this is what holds it to the truth.
+        // Arrange: the database takes 2100 parameters in a command, and the store writes an append
+        // in as many commands as it needs, in one transaction; this many events take several.
         var sut = database.Store;
-        var fits = NewStream();
-        var tooMany = NewStream();
+        var stream = NewStream();
 
         // Act
-        var stored = await sut.AppendAsync(fits, StreamState.NoStream, Many(PolecatStreamStore.MaxEventsPerAppend), TestContext.Current.CancellationToken);
-        var refused = await Should.ThrowAsync<AppendSizeExceededException>(() => sut.AppendAsync(tooMany, StreamState.NoStream, Many(PolecatStreamStore.MaxEventsPerAppend + 1), TestContext.Current.CancellationToken));
+        var stored = await sut.AppendAsync(stream, StreamState.NoStream, Many(LargeAppend), TestContext.Current.CancellationToken);
+        var read = (await sut.ReadAsync(stream, Direction.Forwards, null, LargeAppend, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events;
 
-        // Assert: all or none; the refused append left no stream behind.
-        stored.Revision.ShouldBe(PolecatStreamStore.MaxEventsPerAppend - 1);
-        refused.Stream.ShouldBe(tooMany);
-        (await sut.ReadAsync(tooMany, Direction.Forwards, null, 1, TestContext.Current.CancellationToken)).ShouldBeNull();
+        // Assert
+        stored.Revision.ShouldBe(LargeAppend - 1);
+        read.Select(e => e.Revision).ShouldBe(Enumerable.Range(0, LargeAppend).Select(i => (long)i));
     }
 
     [Fact]
@@ -366,21 +366,22 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
     }
 
     [Fact]
-    public async Task Append_WithBinaryDataOnEveryEventOfTheLargestAppend_ShouldStoreThemAll()
+    public async Task Append_WithBinaryDataOnMoreEventsThanOneOfItsCommandsHolds_ShouldStoreThemAll()
     {
-        // Arrange: the binary data is written by a statement of its own, after the store's, so it
-        // spends none of the parameters the store's limit on events is measured against.
+        // Arrange: the binary data is written by statements of the gateway's own, after the
+        // store's, in commands of a bounded size; this many events take three, the last of one event.
         var sut = database.Store;
         var stream = NewStream();
-        var events = Many(PolecatStreamStore.MaxEventsPerAppend).Select((e, i) => e with { BinaryData = BitConverter.GetBytes(i) }).ToList();
+        var count = (2 * BinaryDataWriter.EventsPerCommand) + 1;
+        var events = Many(count).Select((e, i) => e with { BinaryData = BitConverter.GetBytes(i) }).ToList();
 
         // Act
         var stored = await sut.AppendAsync(stream, StreamState.NoStream, events, TestContext.Current.CancellationToken);
-        var read = (await sut.ReadAsync(stream, Direction.Forwards, null, PolecatStreamStore.MaxEventsPerAppend, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events;
+        var read = (await sut.ReadAsync(stream, Direction.Forwards, null, count, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events;
 
         // Assert: each event's own bytes on its own row.
-        stored.Revision.ShouldBe(PolecatStreamStore.MaxEventsPerAppend - 1);
-        read.Select(e => BitConverter.ToInt32(e.BinaryData.Span)).ShouldBe(Enumerable.Range(0, PolecatStreamStore.MaxEventsPerAppend));
+        stored.Revision.ShouldBe(count - 1);
+        read.Select(e => BitConverter.ToInt32(e.BinaryData.Span)).ShouldBe(Enumerable.Range(0, count));
     }
 
     /// <summary>Sets the binary data of a stream's first event, and refuses unless it finds that event.</summary>

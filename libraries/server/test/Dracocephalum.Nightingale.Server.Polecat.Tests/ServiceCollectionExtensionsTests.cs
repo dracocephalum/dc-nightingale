@@ -161,15 +161,13 @@ public sealed class ServiceCollectionExtensionsTests
         provider.GetRequiredService<NightingaleOptions>().SchemaMode.ShouldBe(SchemaMode.Verify);
     }
 
-    [Theory]
-    [InlineData("0", "must be at least 1")]
-    [InlineData("191", "at most 190 events in one append")]
-    public void AddNightingalePolecat_WhenAnAppendMayCarryNoEventsOrMoreThanTheStoreTakes_ShouldRefuseAtRegistration(string configured, string expected)
+    [Fact]
+    public void AddNightingalePolecat_WhenAnAppendMayCarryNoEvents_ShouldRefuseAtRegistration()
     {
         // Arrange
         var configuration = Configuration(
             ("ConnectionStrings:Nightingale", ConnectionString),
-            ("Nightingale:MaxEventsPerAppend", configured));
+            ("Nightingale:MaxEventsPerAppend", "0"));
         var services = new ServiceCollection();
 
         // Act
@@ -177,7 +175,7 @@ public sealed class ServiceCollectionExtensionsTests
 
         // Assert
         exception.Message.ShouldContain("Nightingale:MaxEventsPerAppend");
-        exception.Message.ShouldContain(expected);
+        exception.Message.ShouldContain("must be at least 1");
     }
 
     [Theory]
@@ -214,18 +212,18 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddNightingalePolecat_ByDefault_ShouldAllowFewerEventsInOneAppendThanTheStoreTakes()
+    public void AddNightingalePolecat_WithALimitAboveOneCommandOfTheStore_ShouldAcceptIt()
     {
-        // Arrange
+        // Arrange: the store writes an append in as many commands as it needs, so the backend
+        // puts no ceiling of its own on the host's limit.
         var services = new ServiceCollection();
 
         // Act
-        services.AddNightingalePolecat(Configuration(("ConnectionStrings:Nightingale", ConnectionString), ("Nightingale:MaxEventsPerAppend", "190")));
+        services.AddNightingalePolecat(Configuration(("ConnectionStrings:Nightingale", ConnectionString), ("Nightingale:MaxEventsPerAppend", "5000")));
         using var provider = services.BuildServiceProvider();
 
-        // Assert: the default leaves room below the store's ceiling, and the ceiling itself is accepted.
-        NightingaleOptionsBase.DefaultMaxEventsPerAppend.ShouldBeLessThan(PolecatStreamStore.MaxEventsPerAppend);
-        provider.GetRequiredService<NightingaleOptions>().MaxEventsPerAppend.ShouldBe(190);
+        // Assert
+        provider.GetRequiredService<NightingaleOptions>().MaxEventsPerAppend.ShouldBe(5000);
     }
 
     /// <summary>A configuration of these values, with authentication off unless a value says otherwise: it is on by default and wants the administrator's password.</summary>

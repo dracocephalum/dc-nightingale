@@ -43,15 +43,15 @@ public sealed class AppendToStreamsTests(SqlServerTestDatabase database)
     }
 
     [Fact]
-    public async Task AppendToStreams_WithAsManyEventsInEachStreamAsOneAppendTakes_ShouldCommitThemAll()
+    public async Task AppendToStreams_WithMoreEventsInEachStreamThanOneCommandOfTheStoreHolds_ShouldCommitThemAll()
     {
-        // Arrange: two streams each as full as one append may be. The store writes each stream of
-        // a commit as a command of its own, so the database's limit on parameters binds a
-        // stream's events, not the commit's; a version that writes a commit as one command fails
-        // here, and the limit must then bind the total.
+        // Arrange: two streams, each of more events than the database's 2100 parameters in a
+        // command take; the store writes each stream in as many commands as it needs, all in the
+        // commit's one transaction.
         var sut = database.Store;
         var (orders, payments) = (NewName("orders"), NewName("payments"));
-        List<EventData> Full() => Enumerable.Range(0, PolecatStreamStore.MaxEventsPerAppend).Select(_ => TestEvents.Event()).ToList();
+        const int Count = 1000;
+        List<EventData> Full() => Enumerable.Range(0, Count).Select(_ => TestEvents.Event()).ToList();
 
         // Act
         var results = await sut.AppendToStreamsAsync(
@@ -60,7 +60,7 @@ public sealed class AppendToStreamsTests(SqlServerTestDatabase database)
             TestContext.Current.CancellationToken);
 
         // Assert
-        results.Select(result => result.Revision).ShouldBe([PolecatStreamStore.MaxEventsPerAppend - 1L, PolecatStreamStore.MaxEventsPerAppend - 1L]);
+        results.Select(result => result.Revision).ShouldBe([Count - 1L, Count - 1L]);
     }
 
     [Fact]
