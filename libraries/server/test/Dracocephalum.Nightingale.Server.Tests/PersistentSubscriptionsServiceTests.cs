@@ -636,6 +636,36 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Read_WhenTheGroupIsFoundToBeAnotherInstancesWhileItRuns_ShouldEndTheCallNamingTheOwner()
+    {
+        // Arrange: the checkpoint is written on every acknowledgement, and the store refuses the
+        // write: the lease is no longer this instance's, and another holds it.
+        var settings = GroupSettings.Default with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 };
+        A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("orders-1", "billing", settings, -1));
+        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, settings.BufferSize, A<CancellationToken>._))
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
+        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)).Returns(false);
+        A.CallTo(() => _groups.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns(new LeaseHolder("other-instance", new Uri("http://other-instance:5000")));
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+        using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
+
+        // Act
+        await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Group = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
+        var messages = await Next(call, 2);
+        await call.RequestStream.WriteAsync(new PersistentReadRequest { Ack = new Ack { Ids = { messages[1].Event.Event.Id } } }, TestContext.Current.CancellationToken);
+        var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseStream.MoveNextOrFailAsync([]));
+
+        // Assert: the status the contract promises, which a client follows to the owner.
+        exception.StatusCode.ShouldBe(StatusCode.Unavailable);
+        var info = exception.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
+        info.Reason.ShouldBe("GROUP_OWNED_ELSEWHERE");
+        info.Metadata["stream"].ShouldBe("orders-1");
+        info.Metadata["group"].ShouldBe("billing");
+        info.Metadata["owner"].ShouldBe("other-instance");
+        info.Metadata["address"].ShouldBe("http://other-instance:5000/");
+    }
+
+    [Fact]
     public async Task Read_WhenTheGroupIsMissing_ShouldFailAsNotFound()
     {
         // Arrange

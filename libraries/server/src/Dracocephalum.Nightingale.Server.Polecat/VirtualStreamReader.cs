@@ -107,7 +107,9 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
             }
             else
             {
-                var rows = context.EventRows.AsNoTracking().Where(e => positions.Contains(e.SeqId));
+                // Of the stretch, not of the table: a position alone names an event of every
+                // tenant that has one there, where each tenant has a sequence of its own.
+                var rows = stretch.Where(e => positions.Contains(e.SeqId));
                 events = await PageAsync(forwards ? rows.OrderBy(e => e.SeqId) : rows.OrderByDescending(e => e.SeqId), positions.Count, Plain, cancellationToken).ConfigureAwait(false);
             }
         }

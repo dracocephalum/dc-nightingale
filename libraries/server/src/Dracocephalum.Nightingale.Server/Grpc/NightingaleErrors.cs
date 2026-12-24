@@ -254,6 +254,12 @@ internal static class NightingaleErrors
             NotSupportedException unsupported => NotImplemented(unsupported.Message),
             OrdinalSequencerDisabledException => SequencerDisabled(),
             OrdinalSequencerFaultedException faulted => SequencerFaulted(faulted.Cause),
+
+            // What a running group ends its consumers with when it finds the lease gone.
+            GroupOwnedElsewhereException elsewhere => GroupOwnedElsewhere(
+                elsewhere.Stream,
+                elsewhere.Group,
+                elsewhere.Owner.Length == 0 ? null : new LeaseHolder(elsewhere.Owner, elsewhere.Address)),
             _ => null,
         };
         return status is not null;

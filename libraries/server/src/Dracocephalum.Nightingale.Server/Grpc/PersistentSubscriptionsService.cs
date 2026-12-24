@@ -1,6 +1,3 @@
-using System.Runtime.ExceptionServices;
-using System.Threading.Channels;
-
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
 using Dracocephalum.Nightingale.Server.Auth;
@@ -662,16 +659,15 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
                     cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (ChannelClosedException closed) when (closed.InnerException is { } cause)
+        catch (Exception thrown) when (thrown is not RpcException
+            && consumer.Outgoing.Reader.Completion is { IsFaulted: true, Exception.InnerException: { } cause }
+            && NightingaleErrors.TryTranslate(cause, out var status))
         {
-            // The group completed the channel with a cause; the call ends with that, not the
-            // wrapper, as the status the contract promises when the cause is a refusal.
-            if (NightingaleErrors.TryTranslate(cause, out var status))
-            {
-                throw status;
-            }
-
-            ExceptionDispatchInfo.Throw(cause);
+            // The group completed the channel with a cause, which reading the channel throws as
+            // it is; where the cause is a refusal, the call ends with the status the contract
+            // promises for it. Only what the group ended with is translated, never a failure of
+            // the sending itself.
+            throw status;
         }
     }
 
