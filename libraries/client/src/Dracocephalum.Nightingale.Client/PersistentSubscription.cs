@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
 using Dracocephalum.Nightingale.Protocols.Grpc;
@@ -43,7 +42,7 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
     public Task<PersistentSubscriptionMessage.Confirmed> Confirmed => _confirmed.Task;
 
     /// <summary>Gets every message the server sends, in order.</summary>
-    public IAsyncEnumerable<PersistentSubscriptionMessage> Messages => new MessageEnumerable(this);
+    public IAsyncEnumerable<PersistentSubscriptionMessage> Messages => _messages.Reader.ReadAllAsync();
 
     /// <summary>Tells the server these events are done.</summary>
     /// <param name="ids">The event ids, at most 2000.</param>
@@ -56,16 +55,8 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
     /// <param name="reason">Why, kept with a parked message.</param>
     /// <param name="ids">The event ids, at most 2000.</param>
     /// <returns>A task that completes when the refusal is sent.</returns>
-    public Task NackAsync(NackAction action, string reason, params IEnumerable<Guid> ids)
-    {
-        var wire = action switch
-        {
-            NackAction.Park => Protocols.Grpc.V1.NackAction.Park,
-            NackAction.Skip => Protocols.Grpc.V1.NackAction.Skip,
-            _ => Protocols.Grpc.V1.NackAction.Retry,
-        };
-        return WriteAsync(new PersistentReadRequest { Nack = new Nack { Action = wire, Reason = reason ?? string.Empty, Ids = { ids.Select(id => id.ToString("D")) } } });
-    }
+    public Task NackAsync(NackAction action, string reason, params IEnumerable<Guid> ids) =>
+        WriteAsync(new PersistentReadRequest { Nack = new Nack { Action = action.ToWire(), Reason = reason ?? string.Empty, Ids = { ids.Select(id => id.ToString("D")) } } });
 
     /// <inheritdoc/>
     public async IAsyncEnumerator<PersistentSubscriptionMessage.Recorded> GetAsyncEnumerator(CancellationToken cancellationToken = default)
@@ -130,14 +121,6 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
         }
     }
 
-    private async IAsyncEnumerable<PersistentSubscriptionMessage> ReadMessages([EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        await foreach (var message in _messages.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-        {
-            yield return message;
-        }
-    }
-
     private async Task PumpAsync(CancellationToken cancellationToken)
     {
         try
@@ -146,7 +129,7 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
             {
                 PersistentSubscriptionMessage? message = response.ContentCase switch
                 {
-                    PersistentReadResponse.ContentOneofCase.Confirmed => new PersistentSubscriptionMessage.Confirmed(response.Confirmed.SubscriptionId, response.Confirmed.HasCheckpoint ? response.Confirmed.Checkpoint.ToStreamPosition(response.Confirmed.StreamPositionKind.ToStreamPositionKind()) : null),
+                    PersistentReadResponse.ContentOneofCase.Confirmed => new PersistentSubscriptionMessage.Confirmed(response.Confirmed.SubscriptionId, response.Confirmed.HasCheckpoint ? StreamPosition.From(response.Confirmed.Checkpoint, response.Confirmed.StreamPositionKind.ToStreamPositionKind()) : null),
                     PersistentReadResponse.ContentOneofCase.Event => new PersistentSubscriptionMessage.Recorded(response.Event.Event.ToEventRecord(), response.Event.RetryCount),
                     _ => null,
                 };
@@ -187,11 +170,5 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
         {
             _confirmed.TrySetException(new InvalidOperationException("The subscription ended before the server confirmed it."));
         }
-    }
-
-    private sealed class MessageEnumerable(PersistentSubscription subscription) : IAsyncEnumerable<PersistentSubscriptionMessage>
-    {
-        public IAsyncEnumerator<PersistentSubscriptionMessage> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-            subscription.ReadMessages(cancellationToken).GetAsyncEnumerator(cancellationToken);
     }
 }

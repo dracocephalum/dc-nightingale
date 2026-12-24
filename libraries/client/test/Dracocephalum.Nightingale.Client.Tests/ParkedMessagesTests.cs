@@ -58,7 +58,7 @@ public sealed class ParkedMessagesTests
     public async Task Skip_ShouldAskForAllOneOrThoseBelowANumberAndReturnHowManyWent()
     {
         // Arrange
-        var asked = new List<SkipParkedRequest>();
+        var asked = new List<ParkedMessagesRequest>();
         var invoker = Answering(asked, new SkipParkedResponse { Skipped = 2 });
         await using var sut = new NightingaleClient(invoker);
 
@@ -69,7 +69,7 @@ public sealed class ParkedMessagesTests
 
         // Assert
         all.ShouldBe(2);
-        asked.Select(request => request.WhichCase).ShouldBe([SkipParkedRequest.WhichOneofCase.All, SkipParkedRequest.WhichOneofCase.Position, SkipParkedRequest.WhichOneofCase.Before]);
+        asked.Select(request => request.WhichCase).ShouldBe([ParkedMessagesRequest.WhichOneofCase.All, ParkedMessagesRequest.WhichOneofCase.Position, ParkedMessagesRequest.WhichOneofCase.Before]);
         asked[1].Position.ShouldBe(7);
         asked[2].Before.ShouldBe(4);
     }
@@ -81,7 +81,7 @@ public sealed class ParkedMessagesTests
         var info = new Google.Rpc.ErrorInfo { Domain = "nightingale", Reason = "PARKED_MESSAGE_NOT_FOUND", Metadata = { ["stream"] = "orders-1", ["group"] = "billing", ["position"] = "9" } };
         var failure = new Google.Rpc.Status { Code = (int)StatusCode.NotFound, Message = "PARKED_MESSAGE_NOT_FOUND", Details = { Any.Pack(info) } }.ToRpcException();
         var invoker = A.Fake<CallInvoker>();
-        A.CallTo(() => invoker.AsyncUnaryCall(A<Method<SkipParkedRequest, SkipParkedResponse>>._, A<string?>._, A<CallOptions>._, A<SkipParkedRequest>._))
+        A.CallTo(() => invoker.AsyncUnaryCall(A<Method<ParkedMessagesRequest, SkipParkedResponse>>._, A<string?>._, A<CallOptions>._, A<ParkedMessagesRequest>._))
             .ReturnsLazily(_ => Unary(Task.FromException<SkipParkedResponse>(failure)));
         await using var sut = new NightingaleClient(invoker);
 
@@ -93,7 +93,7 @@ public sealed class ParkedMessagesTests
     public async Task ReplayBefore_ShouldAskForThoseBelowTheNumber()
     {
         // Arrange
-        var asked = new List<ReplayParkedRequest>();
+        var asked = new List<ParkedMessagesRequest>();
         var invoker = Answering(asked, new ReplayParkedResponse { Replayed = 3 });
         await using var sut = new NightingaleClient(invoker);
 
@@ -102,14 +102,14 @@ public sealed class ParkedMessagesTests
 
         // Assert
         replayed.ShouldBe(3);
-        asked.ShouldHaveSingleItem().ShouldBe(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", Before = 5 });
+        asked.ShouldHaveSingleItem().ShouldBe(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Before = 5 });
     }
 
     [Fact]
     public async Task Replay_ShouldAskForAllOrTheOneAndReturnHowManyWentBack()
     {
         // Arrange
-        var asked = new List<ReplayParkedRequest>();
+        var asked = new List<ParkedMessagesRequest>();
         var invoker = Answering(asked, new ReplayParkedResponse { Replayed = 2 });
         await using var sut = new NightingaleClient(invoker);
 
@@ -119,7 +119,7 @@ public sealed class ParkedMessagesTests
 
         // Assert
         all.ShouldBe(2);
-        asked.Select(request => request.WhichCase).ShouldBe([ReplayParkedRequest.WhichOneofCase.All, ReplayParkedRequest.WhichOneofCase.Position]);
+        asked.Select(request => request.WhichCase).ShouldBe([ParkedMessagesRequest.WhichOneofCase.All, ParkedMessagesRequest.WhichOneofCase.Position]);
         (asked[1].Stream, asked[1].Group, asked[1].Position).ShouldBe(("orders-1", "billing", 7L));
     }
 

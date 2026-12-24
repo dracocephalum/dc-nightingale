@@ -89,7 +89,7 @@ service PersistentSubscriptions {
   // a message already on the outbox is counted and left there. A message
   // that fails again goes back to parked. Errors: GROUP_NOT_FOUND,
   // PARKED_MESSAGE_NOT_FOUND.
-  rpc ReplayParked (ReplayParkedRequest) returns (ReplayParkedResponse);
+  rpc ReplayParked (ParkedMessagesRequest) returns (ReplayParkedResponse);
 
   // Lists a group's parked messages in the order of their numbers, a page at
   // a time: which event each is, why it was parked and at which retry
@@ -108,7 +108,7 @@ service PersistentSubscriptions {
   // on the outbox is not parked and is not touched. Any instance answers.
   // Errors: GROUP_NOT_FOUND, PARKED_MESSAGE_NOT_FOUND, INVALID_STREAM_NAME,
   // INVALID_ARGUMENT.
-  rpc SkipParked (SkipParkedRequest) returns (SkipParkedResponse);
+  rpc SkipParked (ParkedMessagesRequest) returns (SkipParkedResponse);
 }
 
 message CreateRequest {
@@ -158,7 +158,7 @@ message GroupSettings {
   // The kind of position the group's numbers are, fixed when the group is
   // created: its start, its checkpoint, and the position a parked message
   // is replayed by are all of this kind, and every event it delivers
-  // carries its ordinal under ORDINAL. See "Numbering" in shared.proto. Not
+  // carries its ordinal under ORDINAL. See "Kinds of position" in shared.proto. Not
   // stated, it is the stream's own, and a description of the group states
   // it. A kind the stream is not read in is refused with INVALID_ARGUMENT,
   // and ORDINAL with ORDINALS_NOT_ENABLED on a store without ordinals. A
@@ -362,15 +362,15 @@ message PersistentEvent {
   int32 retry_count = 2;
 }
 
-message ReplayParkedRequest {
+message ParkedMessagesRequest {
   string stream = 1;
   string group = 2;
   oneof which {
-    // Every parked message, in the order they were parked.
+    // Every parked message; a replay takes them in the order they were parked.
     google.protobuf.Empty all = 3;
-    // The parked message with this position, in the group's numbering.
+    // The parked message at this position.
     sint64 position = 4;
-    // Every parked message below this number, in the group's numbering.
+    // Every parked message below this position.
     sint64 before = 5;
   }
   // The kind the caller states `position` or `before` to be; not stated, the
@@ -438,22 +438,6 @@ message ListOutboxResponse {
   repeated OutboxMessage messages = 1;
   // The kind every message's `position` is: the group's.
   StreamPositionKind stream_position_kind = 2;
-}
-
-message SkipParkedRequest {
-  string stream = 1;
-  string group = 2;
-  oneof which {
-    // Every parked message.
-    google.protobuf.Empty all = 3;
-    // The parked message with this position, in the group's numbering.
-    sint64 position = 4;
-    // Every parked message below this number, in the group's numbering.
-    sint64 before = 5;
-  }
-  // The kind the caller states `position` or `before` to be; not stated, the
-  // group's. One that is not the group's is refused with INVALID_ARGUMENT.
-  StreamPositionKind stream_position_kind = 6;
 }
 
 message SkipParkedResponse {

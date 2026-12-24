@@ -9,8 +9,8 @@ namespace Dracocephalum.Nightingale.Server.Polecat;
 
 /// <summary>
 /// Writes the store's creation script, with the gateway's additions, to a file. The store's own
-/// export goes through its plain database definition and would leave out the category column,
-/// the two indexes and the marker table, so an operator who wants the script the server would
+/// export goes through its plain database definition and would leave out the category column
+/// and its indexes, so an operator who wants the script the server would
 /// apply asks the default host for it: <c>--export-schema &lt;file&gt;</c>. Nothing is connected
 /// to; the script is built from the definitions alone.
 /// </summary>

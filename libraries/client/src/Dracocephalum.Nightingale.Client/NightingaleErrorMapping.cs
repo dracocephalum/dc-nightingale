@@ -15,6 +15,22 @@ namespace Dracocephalum.Nightingale.Client;
 /// </summary>
 internal static class NightingaleErrorMapping
 {
+    /// <summary>Makes a unary call, with the server's failure as the exception the client documents.</summary>
+    /// <typeparam name="T">What the call gives.</typeparam>
+    /// <param name="call">The call.</param>
+    /// <returns>What the call gave.</returns>
+    public static async Task<T> CallAsync<T>(Func<Task<T>> call)
+    {
+        try
+        {
+            return await call().ConfigureAwait(false);
+        }
+        catch (RpcException exception)
+        {
+            throw ToException(exception);
+        }
+    }
+
     /// <summary>Maps a failed call.</summary>
     /// <param name="exception">The failure.</param>
     /// <returns>The exception to throw: a domain exception, an argument exception, or the original.</returns>

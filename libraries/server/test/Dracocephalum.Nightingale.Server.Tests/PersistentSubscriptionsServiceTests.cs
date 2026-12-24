@@ -208,8 +208,8 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var own = await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", Position = 7, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision }, cancellationToken: TestContext.Current.CancellationToken);
-        var refused = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", Position = 7, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken));
+        var own = await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Position = 7, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision }, cancellationToken: TestContext.Current.CancellationToken);
+        var refused = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Position = 7, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         own.Replayed.ShouldBe(1);
@@ -227,8 +227,8 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var all = await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
-        var exception = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", Position = 7 }, cancellationToken: TestContext.Current.CancellationToken));
+        var all = await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
+        var exception = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Position = 7 }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         all.Replayed.ShouldBe(3);
@@ -245,7 +245,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var response = await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "$ce-orders", Group = "billing", Before = 500 }, cancellationToken: TestContext.Current.CancellationToken);
+        var response = await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "$ce-orders", Group = "billing", Before = 500 }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         response.Replayed.ShouldBe(4);
@@ -319,10 +319,10 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var all = await client.SkipParkedAsync(new SkipParkedRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
-        var one = await client.SkipParkedAsync(new SkipParkedRequest { Stream = "orders-1", Group = "billing", Position = 7 }, cancellationToken: TestContext.Current.CancellationToken);
-        var before = await client.SkipParkedAsync(new SkipParkedRequest { Stream = "orders-1", Group = "billing", Before = 4 }, cancellationToken: TestContext.Current.CancellationToken);
-        var missing = await Should.ThrowAsync<RpcException>(async () => await client.SkipParkedAsync(new SkipParkedRequest { Stream = "orders-1", Group = "billing", Position = 9 }, cancellationToken: TestContext.Current.CancellationToken));
+        var all = await client.SkipParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
+        var one = await client.SkipParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Position = 7 }, cancellationToken: TestContext.Current.CancellationToken);
+        var before = await client.SkipParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Before = 4 }, cancellationToken: TestContext.Current.CancellationToken);
+        var missing = await Should.ThrowAsync<RpcException>(async () => await client.SkipParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Position = 9 }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert: none below a number is an answer, zero; one that is not there is an error.
         all.Skipped.ShouldBe(5);
@@ -583,7 +583,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         using var second = client.Read(cancellationToken: TestContext.Current.CancellationToken);
         await second.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "Orders-1", Group = "Billing" } }, TestContext.Current.CancellationToken);
         var refused = await Should.ThrowAsync<RpcException>(async () => await second.ResponseStream.MoveNextOrFailAsync([]));
-        await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "Orders-1", Group = "Billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
+        await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "Orders-1", Group = "Billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
         await first.RequestStream.CompleteAsync();
 
         // Assert: the one consumer the group allows is taken, and everything was asked of the
@@ -605,7 +605,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var exception = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<RpcException>(async () => await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         var info = exception.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();

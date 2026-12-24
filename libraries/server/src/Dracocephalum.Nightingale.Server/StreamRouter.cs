@@ -363,6 +363,10 @@ internal sealed class StreamRouter : IAsyncDisposable
         {
             everyone = [.. _followers.Values.SelectMany(followers => followers)];
             _followers.Clear();
+
+            // With nobody following, no correlation is followed either; left as it was, every
+            // event's correlation id would go on being looked up for followers that are gone.
+            _correlationsFollowed = 0;
         }
 
         foreach (var following in everyone)

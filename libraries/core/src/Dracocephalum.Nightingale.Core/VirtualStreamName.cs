@@ -3,8 +3,8 @@ namespace Dracocephalum.Nightingale;
 /// <summary>
 /// The name of a virtual stream, parsed: every event of one category, of one event type, of one
 /// correlation, or every data event, or the first event of every stream or of a category's, in
-/// position order. It is a predicate over <c>$all</c>, not a stream of its own: its positions are
-/// global and sparse, and its head is its own last event, never the global head.
+/// sequence order. It is a predicate over <c>$all</c>, not a stream of its own: its sequence
+/// positions are global and sparse, and it ends at its own last event, never at the sequence head.
 /// </summary>
 /// <param name="Kind">Which predicate.</param>
 /// <param name="Key">The category, the event type or the correlation id; empty for the data events and for <c>$streams</c>.</param>

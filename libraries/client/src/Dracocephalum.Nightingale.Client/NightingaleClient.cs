@@ -74,7 +74,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="expected">What the caller asserts about the stream.</param>
     /// <param name="events">The events, in order.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The revision and position of the last event written; the next append expects that revision.</returns>
+    /// <returns>The revision and sequence of the last event written; the next append expects that revision.</returns>
     /// <exception cref="RevisionConflictException">The stream is not in the expected state.</exception>
     /// <exception cref="StreamDeletedException">The stream was deleted.</exception>
     /// <exception cref="ArgumentException">The server rejected the request as invalid.</exception>
@@ -201,44 +201,29 @@ public sealed class NightingaleClient : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCount);
-        from = StreamNames.ResolvePosition(stream, from);
-
-        var request = new ReadRequest
-        {
-            Stream = stream,
-            Direction = direction == Direction.Backwards ? ReadDirection.Backwards : ReadDirection.Forwards,
-            Count = (ulong)maxCount,
-            StreamPositionKind = from.Kind.ToWire(),
-        };
-        request.SetFrom(from);
-        return new ReadStreamResult(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return Read(direction, stream, from, maxCount, null, cancellationToken);
     }
 
-    /// <summary>Makes a unary call, with the server's failure as the exception the client documents.</summary>
-    private static async Task<T> CallWithErrorMappingAsync<T>(Func<Task<T>> call)
+    private ReadStreamResult Read(Direction direction, string stream, StreamPosition from, long maxCount, Filter? filter, CancellationToken cancellationToken)
     {
-        try
-        {
-            return await call().ConfigureAwait(false);
-        }
-        catch (RpcException exception)
-        {
-            throw NightingaleErrorMapping.ToException(exception);
-        }
+        from = StreamNames.ResolvePosition(stream, from);
+        var request = new ReadRequest { Stream = stream, Direction = direction.ToWire(), Count = (ulong)maxCount, Filter = filter };
+        request.SetFrom(from);
+        return new ReadStreamResult(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     private StreamSubscription Subscribe(string stream, StreamPosition from, Filter? filter, CancellationToken cancellationToken)
     {
         from = StreamNames.ResolvePosition(stream, from);
-        var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), StreamPositionKind = from.Kind.ToWire(), Filter = filter };
+        var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), Filter = filter };
         request.SetFrom(from);
         return new StreamSubscription(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>
-    /// Reads <c>$all</c>, every event in position order, or those a filter keeps. The head the
-    /// result reports is the high-water mark, 0 when there are no events; the result never reports
-    /// a missing stream.
+    /// Reads <c>$all</c>, every event in sequence order, or those a filter keeps. The range
+    /// the result reports ends at the last event there is, and is null when there are none; the
+    /// result never reports a missing stream.
     /// </summary>
     /// <param name="direction">The direction to read in.</param>
     /// <param name="from">Where to begin, inclusive, in the reading direction.</param>
@@ -250,21 +235,11 @@ public sealed class NightingaleClient : IAsyncDisposable
     public ReadStreamResult ReadAllAsync(Direction direction, StreamPosition from, long maxCount = long.MaxValue, EventFilter? filter = null, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCount);
-        var request = new ReadRequest
-        {
-            Stream = StreamNames.All,
-            Direction = direction == Direction.Backwards ? ReadDirection.Backwards : ReadDirection.Forwards,
-            Count = (ulong)maxCount,
-            Filter = filter?.ToWire(),
-        };
-        from = StreamNames.ResolvePosition(StreamNames.All, from);
-        request.StreamPositionKind = from.Kind.ToWire();
-        request.SetFrom(from);
-        return new ReadStreamResult(StreamNames.All, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return Read(direction, StreamNames.All, from, maxCount, filter?.ToWire(), cancellationToken);
     }
 
     /// <summary>
-    /// Subscribes to a stream: every event from <paramref name="from"/> to the head, a caught-up
+    /// Subscribes to a stream: every event from <paramref name="from"/> to the stream's last, a caught-up
     /// note, then every event as it is appended, until the subscription is disposed. A stream
     /// that does not exist yet is waited for. A virtual stream is followed by ordinal where
     /// <paramref name="from"/> is one, as <c>StreamPosition.Ordinal.End</c>: every number in the
@@ -307,14 +282,14 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="stream">The stream name.</param>
     /// <param name="expected">What the caller asserts about the stream.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The revision and position of the metadata event the reset wrote.</returns>
+    /// <returns>The revision and sequence of the metadata event the reset wrote.</returns>
     /// <exception cref="StreamNotFoundException">The stream has neither events nor metadata.</exception>
     /// <exception cref="StreamDeletedException">The stream is archived.</exception>
     /// <exception cref="RevisionConflictException">The stream is not in the expected state.</exception>
     public async Task<AppendResult> ResetStreamAsync(string stream, StreamState expected, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _streams.ResetAsync(new ResetRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false);
             return new AppendResult(response.Revision, response.Sequence);
@@ -337,7 +312,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public Task ArchiveStreamAsync(string stream, StreamState expected, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return CallWithErrorMappingAsync(async () => await _streams.ArchiveAsync(new ArchiveRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return NightingaleErrorMapping.CallAsync(async () => await _streams.ArchiveAsync(new ArchiveRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -355,7 +330,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public Task DeleteStreamAsync(string stream, StreamState expected, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return CallWithErrorMappingAsync(async () => await _streams.DeleteAsync(new DeleteRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return NightingaleErrorMapping.CallAsync(async () => await _streams.DeleteAsync(new DeleteRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>
@@ -369,7 +344,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public async Task<StreamMetadataResult> GetStreamMetadataAsync(string stream, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _streams.GetStreamMetadataAsync(new GetStreamMetadataRequest { Stream = stream }, cancellationToken: cancellationToken).ConfigureAwait(false);
             return new StreamMetadataResult(stream, response.Revision, response.Metadata.ToStreamMetadata(), response.Reset);
@@ -387,14 +362,14 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="expected">What the caller asserts about the metadata stream.</param>
     /// <param name="metadata">The metadata.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The revision and position of the metadata event; the next set expects that revision.</returns>
+    /// <returns>The revision and sequence of the metadata event; the next set expects that revision.</returns>
     /// <exception cref="RevisionConflictException">The metadata stream is not in the expected state.</exception>
     /// <exception cref="ArgumentException">The server rejected the metadata or the name; the message says why.</exception>
     public async Task<AppendResult> SetStreamMetadataAsync(string stream, StreamState expected, StreamMetadata metadata, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentNullException.ThrowIfNull(metadata);
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _streams.SetStreamMetadataAsync(
                 new SetStreamMetadataRequest { Stream = stream, ExpectedRevision = expected.ToInt64(), Metadata = metadata.ToWire() },
@@ -417,7 +392,7 @@ public sealed class NightingaleClient : IAsyncDisposable
         ArgumentException.ThrowIfNullOrEmpty(group);
         var resolved = settings ?? GroupSettings.Default;
         resolved = resolved with { Start = StreamNames.ResolvePosition(stream, resolved.Start) };
-        return CallWithErrorMappingAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Group = group, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return NightingaleErrorMapping.CallAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Group = group, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Deletes a persistent-subscription group, its checkpoint and its parked messages.</summary>
@@ -430,7 +405,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
-        return CallWithErrorMappingAsync(async () => await _persistent.DeleteAsync(new DeleteGroupRequest { Stream = stream, Group = group }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return NightingaleErrorMapping.CallAsync(async () => await _persistent.DeleteAsync(new DeleteGroupRequest { Stream = stream, Group = group }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Puts parked messages back in front of a group: all of them, or the one at a position.</summary>
@@ -443,19 +418,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
     public async Task<int> ReplayParkedMessagesAsync(string stream, string group, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        var request = new ReplayParkedRequest { Stream = stream, Group = group };
-        if (position is { } wanted)
-        {
-            request.Position = wanted.Value;
-            request.StreamPositionKind = wanted.Kind.ToWire();
-        }
-        else
-        {
-            request.All = new Google.Protobuf.WellKnownTypes.Empty();
-        }
-
+        var request = BuildParkedRequest(stream, group, position, null);
         return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
@@ -487,7 +450,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Moves every parked message below a number to the group's outbox, to be delivered again
+    /// Moves every parked message below a position to the group's outbox, to be delivered again
     /// ahead of the stream, as <see cref="ReplayParkedMessagesAsync"/> moves all or one.
     /// </summary>
     /// <param name="stream">The stream name.</param>
@@ -498,15 +461,13 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     public async Task<int> ReplayParkedMessagesBeforeAsync(string stream, string group, StreamPosition before, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        var request = new ReplayParkedRequest { Stream = stream, Group = group, Before = before.Value, StreamPositionKind = before.Kind.ToWire() };
+        var request = BuildParkedRequest(stream, group, null, before);
         return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Removes parked messages for good, so the group never delivers them: all of them, or the
-    /// one at a number. The events stay in their streams.
+    /// one at a position. The events stay in their streams.
     /// </summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="group">The group name.</param>
@@ -517,23 +478,11 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
     public Task<int> SkipParkedMessagesAsync(string stream, string group, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        var request = new SkipParkedRequest { Stream = stream, Group = group };
-        if (position is { } wanted)
-        {
-            request.Position = wanted.Value;
-            request.StreamPositionKind = wanted.Kind.ToWire();
-        }
-        else
-        {
-            request.All = new Google.Protobuf.WellKnownTypes.Empty();
-        }
-
+        var request = BuildParkedRequest(stream, group, position, null);
         return SkipAsync(request, cancellationToken);
     }
 
-    /// <summary>Removes every parked message below a number for good.</summary>
+    /// <summary>Removes every parked message below a position for good.</summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="group">The group name.</param>
     /// <param name="before">The position the removed messages are below; of the group's kind where it states none, and refused where it states another.</param>
@@ -542,9 +491,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     public Task<int> SkipParkedMessagesBeforeAsync(string stream, string group, StreamPosition before, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        return SkipAsync(new SkipParkedRequest { Stream = stream, Group = group, Before = before.Value, StreamPositionKind = before.Kind.ToWire() }, cancellationToken);
+        return SkipAsync(BuildParkedRequest(stream, group, null, before), cancellationToken);
     }
 
     /// <summary>
@@ -560,7 +507,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     public async Task<IReadOnlyList<ParkedMessageInfo>> ListParkedMessagesAsync(string stream, string group, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _persistent.ListParkedAsync(BuildPageRequest(stream, group, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Messages.Select(message => message.ToParkedMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
@@ -580,7 +527,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="GroupNotFoundException">No such group.</exception>
     public async Task<IReadOnlyList<OutboxMessageInfo>> ListOutboxMessagesAsync(string stream, string group, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _persistent.ListOutboxAsync(BuildPageRequest(stream, group, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Messages.Select(message => message.ToOutboxMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
@@ -617,7 +564,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <returns>The groups, ordered by stream and then by group.</returns>
     public async Task<IReadOnlyList<PersistentSubscriptionInfo>> ListPersistentSubscriptionsAsync(string? stream = null, CancellationToken cancellationToken = default)
     {
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _persistent.ListAsync(new ListRequest { Stream = stream ?? string.Empty }, cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Groups.Select(info => info.ToPersistentSubscriptionInfo()).ToList();
@@ -676,11 +623,35 @@ public sealed class NightingaleClient : IAsyncDisposable
 
     private static async Task<GroupSettings> UpdateAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, UpdateRequest request, CancellationToken cancellationToken)
     {
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await client.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Settings.ToGroupSettings();
         }).ConfigureAwait(false);
+    }
+
+    // The parked messages a replay or a skip names: the one at a position, those below one, or all.
+    private static ParkedMessagesRequest BuildParkedRequest(string stream, string group, StreamPosition? position, StreamPosition? before)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(stream);
+        ArgumentException.ThrowIfNullOrEmpty(group);
+        var request = new ParkedMessagesRequest { Stream = stream, Group = group };
+        if (position is { } one)
+        {
+            request.Position = one.Value;
+            request.StreamPositionKind = one.Kind.ToWire();
+        }
+        else if (before is { } below)
+        {
+            request.Before = below.Value;
+            request.StreamPositionKind = below.Kind.ToWire();
+        }
+        else
+        {
+            request.All = new Google.Protobuf.WellKnownTypes.Empty();
+        }
+
+        return request;
     }
 
     private static ListMessagesRequest BuildPageRequest(string stream, string group, StreamPosition? after, int limit)
@@ -689,20 +660,20 @@ public sealed class NightingaleClient : IAsyncDisposable
         ArgumentException.ThrowIfNullOrEmpty(group);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
         var request = new ListMessagesRequest { Stream = stream, Group = group, Limit = limit };
-        if (after is { } number)
+        if (after is { } position)
         {
-            request.After = number.Value;
-            request.StreamPositionKind = number.Kind.ToWire();
+            request.After = position.Value;
+            request.StreamPositionKind = position.Kind.ToWire();
         }
 
         return request;
     }
 
-    private async Task<int> SkipAsync(SkipParkedRequest request, CancellationToken cancellationToken)
+    private async Task<int> SkipAsync(ParkedMessagesRequest request, CancellationToken cancellationToken)
     {
         // Asked of whichever instance answers, with no owner to follow: parked messages are rows
         // that any instance removes, so the server never refuses this call with an owner's address.
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _persistent.SkipParkedAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Skipped;
@@ -711,16 +682,16 @@ public sealed class NightingaleClient : IAsyncDisposable
 
     private static async Task<PersistentSubscriptionInfo> InfoAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, GetInfoRequest request, CancellationToken cancellationToken)
     {
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await client.GetInfoAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Info.ToPersistentSubscriptionInfo();
         }).ConfigureAwait(false);
     }
 
-    private static async Task<int> ReplayAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, ReplayParkedRequest request, CancellationToken cancellationToken)
+    private static async Task<int> ReplayAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, ParkedMessagesRequest request, CancellationToken cancellationToken)
     {
-        return await CallWithErrorMappingAsync(async () =>
+        return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await client.ReplayParkedAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Replayed;

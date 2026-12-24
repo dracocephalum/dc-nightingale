@@ -104,6 +104,13 @@ public readonly struct StreamPosition : IEquatable<StreamPosition>, IComparable<
     /// <exception cref="ArgumentOutOfRangeException">The number is negative, or is the one kept for an end.</exception>
     public static StreamPosition From(long value) => Create(value, StreamPositionKind.Any);
 
+    /// <summary>Creates a position of a kind, as a number and its kind come apart from a store or a wire.</summary>
+    /// <param name="value">The number, zero or more.</param>
+    /// <param name="kind">The kind; <see cref="StreamPositionKind.Any"/> leaves it to the stream the position is used on.</param>
+    /// <returns>The position.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The number is negative, or is the one kept for an end.</exception>
+    public static StreamPosition From(long value, StreamPositionKind kind) => Create(value, kind);
+
     /// <summary>
     /// The position as a kind: itself where it is of that kind already, and of that kind where it
     /// stated none. What a call does with a position it was given, once it knows its stream.

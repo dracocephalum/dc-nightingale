@@ -160,7 +160,7 @@ public sealed class PersistentSubscriptionInfoTests
                 {
                     Groups =
                     {
-                        new GroupInfo { Stream = "orders-1", Group = "billing", Checkpoint = 9, ParkedCount = 3, Running = true, OwnerAddress = "http://node-2:5000/" },
+                        new GroupInfo { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision }, Checkpoint = 9, ParkedCount = 3, Running = true, OwnerAddress = "http://node-2:5000/" },
                         new GroupInfo { Stream = "orders-1", Group = "shipping" },
                     },
                 }));

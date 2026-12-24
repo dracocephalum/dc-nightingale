@@ -12,7 +12,7 @@ namespace Dracocephalum.Nightingale;
 /// </remarks>
 /// <param name="Stream">The stream, <c>$all</c>, or a virtual stream, as the group was created with it.</param>
 /// <param name="Group">The group name, as the group was created with it.</param>
-/// <param name="Settings">The group's settings, its numbering among them.</param>
+/// <param name="Settings">The group's settings, whose start states the group's kind of position.</param>
 /// <param name="CreatedAt">When the group was created.</param>
 /// <param name="Checkpoint">The last position every event up to which is done, of the group's kind; <see langword="null"/> when none is yet.</param>
 /// <param name="ParkedCount">How many messages are parked.</param>

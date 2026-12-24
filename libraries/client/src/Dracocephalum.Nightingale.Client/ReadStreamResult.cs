@@ -76,7 +76,7 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
         catch (Exception)
         {
             // Disposal cancels the call; whatever the pump saw was already handed to the consumer
-            // through the state, the head, or the channel, so there is nothing left to report here.
+            // through the state, the range, or the channel, so there is nothing left to report here.
         }
 
         _stopping.Dispose();

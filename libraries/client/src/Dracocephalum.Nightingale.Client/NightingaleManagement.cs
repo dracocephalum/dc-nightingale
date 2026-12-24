@@ -35,7 +35,7 @@ public sealed class NightingaleManagement
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(password);
         var request = new CreateCredentialRequest { Name = name, Password = password, Role = role.ToWire(), Tenant = tenantId?.ToString("D") ?? string.Empty };
-        return CallAsync(async () => (await _credentials.CreateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false)).Credential.ToCredentialInfo());
+        return NightingaleErrorMapping.CallAsync(async () => (await _credentials.CreateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false)).Credential.ToCredentialInfo());
     }
 
     /// <summary>Changes a credential's role, tenant or disabled flag; an argument left <see langword="null"/> keeps the value.</summary>
@@ -55,7 +55,7 @@ public sealed class NightingaleManagement
             request.Disabled = flag;
         }
 
-        return CallAsync(async () => (await _credentials.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false)).Credential.ToCredentialInfo());
+        return NightingaleErrorMapping.CallAsync(async () => (await _credentials.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false)).Credential.ToCredentialInfo());
     }
 
     /// <summary>Sets a credential's password and clears its lockout.</summary>
@@ -67,7 +67,7 @@ public sealed class NightingaleManagement
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(password);
-        return CallAsync(async () => (await _credentials.SetPasswordAsync(new SetPasswordRequest { Name = name, Password = password }, cancellationToken: cancellationToken).ConfigureAwait(false)).Credential.ToCredentialInfo());
+        return NightingaleErrorMapping.CallAsync(async () => (await _credentials.SetPasswordAsync(new SetPasswordRequest { Name = name, Password = password }, cancellationToken: cancellationToken).ConfigureAwait(false)).Credential.ToCredentialInfo());
     }
 
     /// <summary>Deletes a credential.</summary>
@@ -78,14 +78,14 @@ public sealed class NightingaleManagement
     public Task DeleteCredentialAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return CallAsync(async () => await _credentials.DeleteAsync(new DeleteCredentialRequest { Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return NightingaleErrorMapping.CallAsync(async () => await _credentials.DeleteAsync(new DeleteCredentialRequest { Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Lists the credentials the caller may manage, by name.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The credentials.</returns>
     public Task<IReadOnlyList<CredentialInfo>> ListCredentialsAsync(CancellationToken cancellationToken = default) =>
-        CallAsync(async () => (IReadOnlyList<CredentialInfo>)(await _credentials.ListAsync(new ListCredentialsRequest(), cancellationToken: cancellationToken).ConfigureAwait(false)).Credentials.Select(info => info.ToCredentialInfo()).ToList());
+        NightingaleErrorMapping.CallAsync(async () => (IReadOnlyList<CredentialInfo>)(await _credentials.ListAsync(new ListCredentialsRequest(), cancellationToken: cancellationToken).ConfigureAwait(false)).Credentials.Select(info => info.ToCredentialInfo()).ToList());
 
     /// <summary>Sets the caller's own password, given the current one; any role.</summary>
     /// <param name="currentPassword">The password as it is.</param>
@@ -97,7 +97,7 @@ public sealed class NightingaleManagement
     {
         ArgumentNullException.ThrowIfNull(currentPassword);
         ArgumentNullException.ThrowIfNull(newPassword);
-        return CallAsync(async () => await _credentials.ChangeOwnPasswordAsync(new ChangeOwnPasswordRequest { CurrentPassword = currentPassword, NewPassword = newPassword }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return NightingaleErrorMapping.CallAsync(async () => await _credentials.ChangeOwnPasswordAsync(new ChangeOwnPasswordRequest { CurrentPassword = currentPassword, NewPassword = newPassword }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
     /// <summary>Creates a tenant under a name; global admin only.</summary>
@@ -108,7 +108,7 @@ public sealed class NightingaleManagement
     public Task<TenantInfo> CreateTenantAsync(string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return CallAsync(async () => (await _tenants.CreateAsync(new CreateTenantRequest { Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false)).Tenant.ToTenantInfo());
+        return NightingaleErrorMapping.CallAsync(async () => (await _tenants.CreateAsync(new CreateTenantRequest { Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false)).Tenant.ToTenantInfo());
     }
 
     /// <summary>Renames a tenant, or disables or enables it; an argument left <see langword="null"/> keeps the value. Global admin only.</summary>
@@ -126,24 +126,12 @@ public sealed class NightingaleManagement
             request.Disabled = flag;
         }
 
-        return CallAsync(async () => (await _tenants.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false)).Tenant.ToTenantInfo());
+        return NightingaleErrorMapping.CallAsync(async () => (await _tenants.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false)).Tenant.ToTenantInfo());
     }
 
     /// <summary>Lists the tenants, by name; global admin only.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The tenants.</returns>
     public Task<IReadOnlyList<TenantInfo>> ListTenantsAsync(CancellationToken cancellationToken = default) =>
-        CallAsync(async () => (IReadOnlyList<TenantInfo>)(await _tenants.ListAsync(new ListTenantsRequest(), cancellationToken: cancellationToken).ConfigureAwait(false)).Tenants.Select(info => info.ToTenantInfo()).ToList());
-
-    private static async Task<T> CallAsync<T>(Func<Task<T>> call)
-    {
-        try
-        {
-            return await call().ConfigureAwait(false);
-        }
-        catch (RpcException exception)
-        {
-            throw NightingaleErrorMapping.ToException(exception);
-        }
-    }
+        NightingaleErrorMapping.CallAsync(async () => (IReadOnlyList<TenantInfo>)(await _tenants.ListAsync(new ListTenantsRequest(), cancellationToken: cancellationToken).ConfigureAwait(false)).Tenants.Select(info => info.ToTenantInfo()).ToList());
 }

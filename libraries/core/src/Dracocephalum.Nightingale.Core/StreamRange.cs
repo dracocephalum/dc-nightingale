@@ -43,7 +43,7 @@ public sealed record StreamRange
     /// <param name="last">Where the stream ends.</param>
     /// <returns>The range.</returns>
     public static StreamRange From(StreamPositionKind kind, long first, long last) =>
-        new(StreamPosition.From(first).ToKind(kind), StreamPosition.From(last).ToKind(kind));
+        new(StreamPosition.From(first, kind), StreamPosition.From(last, kind));
 
     /// <inheritdoc/>
     public override string ToString() => $"{Kind} {First.Value} to {Last.Value}";

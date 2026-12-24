@@ -43,6 +43,10 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
     /// </summary>
     private const int MetadataWriteAttempts = 3;
 
+    // How often an append to several streams is written: again after a deadlock chose it as
+    // the victim, or after a refusal that no condition explained once the streams were read.
+    private const int AppendToStreamsAttempts = 3;
+
     private readonly VirtualStreamReader _virtual = new(events.CreateDbContext, tenantId, partitionedByTenant);
     private readonly VirtualStreamReader? _replica = readOnlyEvents is null ? null : new(readOnlyEvents.CreateDbContext, tenantId, partitionedByTenant);
     private readonly ReplicaRouter _router = new(timeProvider, logger);

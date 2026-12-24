@@ -78,7 +78,7 @@ public sealed class RedirectTests : IAsyncLifetime
             await call.ResponseStream.MoveNext(TestContext.Current.CancellationToken);
         });
         var refusedReplay = await Should.ThrowAsync<RpcException>(async () =>
-            await onSecond.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken));
+            await onSecond.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken));
         var address = new Uri(Detail(refusedReplay).Metadata["address"]);
         var replayed = await ReplayWhenParkedAsync(new PersistentSubscriptions.PersistentSubscriptionsClient(ChannelTo(address)));
         var again = (await NextAsync(consumer)).Event;
@@ -196,7 +196,7 @@ public sealed class RedirectTests : IAsyncLifetime
     {
         for (var attempt = 1; ; attempt++)
         {
-            var response = await owner.ReplayParkedAsync(new ReplayParkedRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
+            var response = await owner.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
             if (response.Replayed > 0 || attempt >= 100)
             {
                 return response.Replayed;

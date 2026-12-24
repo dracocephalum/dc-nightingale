@@ -29,6 +29,19 @@ public sealed class StreamPositionTests
     }
 
     [Fact]
+    public void From_WithAKind_ShouldMakeAPositionOfItAndLeaveAnyUnstated()
+    {
+        // Act
+        var ordinal = StreamPosition.From(7, StreamPositionKind.Ordinal);
+        var unstated = StreamPosition.From(7, StreamPositionKind.Any);
+
+        // Assert
+        ordinal.Equals(StreamPosition.Ordinal.From(7)).ShouldBeTrue();
+        unstated.Equals(StreamPosition.From(7)).ShouldBeTrue();
+        Should.Throw<ArgumentOutOfRangeException>(() => StreamPosition.From(-1, StreamPositionKind.Revision));
+    }
+
+    [Fact]
     public void Numbering_ShouldMakePositionsOfItsKind()
     {
         // Act

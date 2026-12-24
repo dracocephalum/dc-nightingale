@@ -28,8 +28,7 @@ public abstract class NightingaleOptionsBase
     /// Gets or sets the most events one append may carry. An append with more is refused before
     /// anything is written, and its caller sends several. An append is received in full and
     /// written in one transaction, which holds back live delivery until it commits, so its size
-    /// is bounded; and a backend can take only so many events in one write, which is the most
-    /// this may be set to.
+    /// is bounded. The backend sets no ceiling of its own.
     /// </summary>
     public int MaxEventsPerAppend { get; set; } = DefaultMaxEventsPerAppend;
 
