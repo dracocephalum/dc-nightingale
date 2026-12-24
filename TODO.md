@@ -175,25 +175,14 @@ rebuild, which they make a re-shaping and no more.
   those reads begin (`VirtualStreamReader.QueryLive`) and in
   `SqlServerSequencePositions`, held by a test that forces the seek, as the
   stream's read is.
-- **Small things.** A public `StreamPosition.From(value, kind)` for the five
-  spellings of it; `NackAction` and `Direction` converted in
-  `WireConversions` as the other enums are; one request for a replay and a
-  skip, which are the same message twice; the client's two reads, its two
-  error wrappers and its two parked-message requests built once each; the
-  parked and the outbox queries written once; `-1` for "none" in the
-  group's definition, the runtime and a conflict's revision; "head",
-  "numbering" and "marker table" in some seventy comments, and two comments
-  of `IStreamStore` a replacement of words broke; `JsonEvent.GetMetadata`,
-  which nothing calls; the fallbacks for a clock and a logger in the
-  backend's registration, which are always there. Close by: one pull request
-  or two.
-- **Two faults found on the way, not fixed.** `StreamRouter.FailEveryone`
-  empties the followers and leaves the count of followed correlations, so
-  correlation ids go on being looked up; and the check of streams' states in
-  an append to several takes a parameter a check, so past 2,099 checks the
-  statement is refused by the database, now that the most events in an
-  append has no ceiling. Close by: reset the count; page the checks as the
-  binary bodies are, or refuse the setting above what one statement takes.
+- **Small things, left of a first pass.** `-1` for "none" in the group's
+  definition, the runtime and a conflict's revision, which goes with the
+  server's own types under the rule for a number's name (`PLANNED.md`); the
+  parked and the outbox queries written once, if the mapping takes an
+  interface in a query; and "head" and "numbering" in the server's own
+  comments and in the groups' wire comments, where the client's, Core's and
+  the shared wire glossary are done. Close by: each with the change it sits
+  beside.
 - **Every event read has its body parsed and written again.** The reason
   given is a read path that is gone. Close by: decide whether the bytes a
   client reads have to be the gateway's own spelling, by the tests that hold

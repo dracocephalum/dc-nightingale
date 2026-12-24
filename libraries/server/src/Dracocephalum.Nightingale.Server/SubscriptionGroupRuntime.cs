@@ -408,7 +408,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
 
     private long GetKey(EventRecord record) =>
         _byOrdinal
-            ? record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.")
+            ? record.RequireOrdinal()
             : _byPosition
                 ? record.Sequence
                 : record.Revision;

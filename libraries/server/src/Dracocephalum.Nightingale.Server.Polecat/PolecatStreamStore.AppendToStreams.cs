@@ -47,12 +47,12 @@ internal sealed partial class PolecatStreamStore
 
                 // Refused with no condition broken by the time it was read again, or a deadlock's
                 // victim: written again, as a caller would.
-                if (attempt == MetadataWriteAttempts)
+                if (attempt == AppendToStreamsAttempts)
                 {
-                    throw new InvalidOperationException("The store refused an append to several streams, and when every stream was read again each was in its expected state; the append was tried as many times as a metadata write is.");
+                    throw new InvalidOperationException($"The store refused an append to several streams, and when every stream was read again each was in its expected state; the append was tried {AppendToStreamsAttempts} times.");
                 }
             }
-            catch (StreamConflictsException conflicts) when (attempt < MetadataWriteAttempts)
+            catch (StreamConflictsException conflicts) when (attempt < AppendToStreamsAttempts)
             {
                 // Decided again on what landed, and written again; anything else is the answer.
                 if (!await TryDecideAgainAsync(streams, appends, conflicts, continued, cancellationToken).ConfigureAwait(false))

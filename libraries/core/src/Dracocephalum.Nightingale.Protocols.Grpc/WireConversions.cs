@@ -116,6 +116,38 @@ public static class WireConversions
         _ => StreamPositionKind.Any,
     };
 
+    /// <summary>Maps a reading direction to its wire form.</summary>
+    /// <param name="direction">The direction.</param>
+    /// <returns>The wire value.</returns>
+    public static ReadDirection ToWire(this Direction direction) =>
+        direction == Direction.Backwards ? ReadDirection.Backwards : ReadDirection.Forwards;
+
+    /// <summary>Maps a wire reading direction to the domain type.</summary>
+    /// <param name="direction">The wire value.</param>
+    /// <returns>The direction.</returns>
+    public static Direction ToDirection(this ReadDirection direction) =>
+        direction == ReadDirection.Backwards ? Direction.Backwards : Direction.Forwards;
+
+    /// <summary>Maps what a consumer asks for an event it refused to its wire form.</summary>
+    /// <param name="action">The action.</param>
+    /// <returns>The wire value.</returns>
+    public static Protocols.Grpc.V1.NackAction ToWire(this NackAction action) => action switch
+    {
+        NackAction.Park => Protocols.Grpc.V1.NackAction.Park,
+        NackAction.Skip => Protocols.Grpc.V1.NackAction.Skip,
+        _ => Protocols.Grpc.V1.NackAction.Retry,
+    };
+
+    /// <summary>Maps a wire action for a refused event to the domain type; one this version does not know is a retry.</summary>
+    /// <param name="action">The wire value.</param>
+    /// <returns>The action.</returns>
+    public static NackAction ToNackAction(this Protocols.Grpc.V1.NackAction action) => action switch
+    {
+        Protocols.Grpc.V1.NackAction.Park => NackAction.Park,
+        Protocols.Grpc.V1.NackAction.Skip => NackAction.Skip,
+        _ => NackAction.Retry,
+    };
+
     /// <summary>
     /// Maps a filter from the wire, checking it as the server does: it looks at the stream name or
     /// the event type, and has prefixes, a regular expression or exact values, one of the three.
@@ -325,20 +357,19 @@ public static class WireConversions
         ArgumentNullException.ThrowIfNull(info);
         var settings = (info.Settings ?? new Protocols.Grpc.V1.GroupSettings()).ToGroupSettings();
 
-        // A group's numbers are of its kind, which its settings' start states; a description
-        // that states none leaves it to the stream.
-        var kind = StreamNames.ResolvePositionKind(info.Stream, settings.Start.Kind);
+        // A group's numbers are of its kind, which its settings' start states.
+        var kind = settings.Start.Kind;
         return new PersistentSubscriptionInfo(
             info.Stream,
             info.Group,
             settings,
             info.CreatedAt?.ToDateTimeOffset() ?? default,
-            info.HasCheckpoint ? StreamPosition.From(info.Checkpoint).ToKind(kind) : null,
+            info.HasCheckpoint ? StreamPosition.From(info.Checkpoint, kind) : null,
             info.ParkedCount,
             info.OutboxCount,
             info.Running,
             info.OwnerAddress.Length == 0 ? null : new Uri(info.OwnerAddress, UriKind.Absolute),
-            info.HasLastKnownPosition ? StreamPosition.From(info.LastKnownPosition).ToKind(kind) : null,
+            info.HasLastKnownPosition ? StreamPosition.From(info.LastKnownPosition, kind) : null,
             info.Live is null
                 ? null
                 : new PersistentSubscriptionLiveInfo(
@@ -346,7 +377,7 @@ public static class WireConversions
                     info.Live.InFlightCount,
                     info.Live.AwaitingRetryCount,
                     info.Live.ConsumerBufferSize,
-                    info.Live.HasCheckpoint ? StreamPosition.From(info.Live.Checkpoint).ToKind(kind) : null,
+                    info.Live.HasCheckpoint ? StreamPosition.From(info.Live.Checkpoint, kind) : null,
                     info.Live.OldestInFlightAt?.ToDateTimeOffset(),
                     info.Live.ConsumerAddress.Length == 0 ? null : info.Live.ConsumerAddress,
                     info.Live.AsOf?.ToDateTimeOffset() ?? default,
@@ -355,16 +386,6 @@ public static class WireConversions
                     info.Live.Consumers.Select(consumer => new PersistentSubscriptionConsumerInfo(consumer.ConnectedAt?.ToDateTimeOffset() ?? default, consumer.Address.Length == 0 ? null : consumer.Address, consumer.BufferSize, consumer.InFlightCount)).ToList()));
     }
 
-    /// <summary>
-    /// A number from the wire as a position of the kind said beside it; of no stated kind where
-    /// none was said, as by a server from before the kind was sent.
-    /// </summary>
-    /// <param name="value">The number.</param>
-    /// <param name="kind">The kind, or <see cref="StreamPositionKind.Any"/>.</param>
-    /// <returns>The position.</returns>
-    public static StreamPosition ToStreamPosition(this long value, StreamPositionKind kind) =>
-        kind == StreamPositionKind.Any ? StreamPosition.From(value) : StreamPosition.From(value).ToKind(kind);
-
     /// <summary>Maps a parked message from its wire form.</summary>
     /// <param name="message">The wire message.</param>
     /// <param name="kind">The kind the message's position is, as its listing says: the group's.</param>
@@ -372,7 +393,7 @@ public static class WireConversions
     public static ParkedMessageInfo ToParkedMessageInfo(this ParkedMessage message, StreamPositionKind kind)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return new ParkedMessageInfo(message.Position.ToStreamPosition(kind), Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.ParkedAt?.ToDateTimeOffset() ?? default, message.Sequence, message.Revision);
+        return new ParkedMessageInfo(StreamPosition.From(message.Position, kind), Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.ParkedAt?.ToDateTimeOffset() ?? default, message.Sequence, message.Revision);
     }
 
     /// <summary>Maps an outbox message from its wire form.</summary>
@@ -382,7 +403,7 @@ public static class WireConversions
     public static OutboxMessageInfo ToOutboxMessageInfo(this OutboxMessage message, StreamPositionKind kind)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return new OutboxMessageInfo(message.Position.ToStreamPosition(kind), Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.DueAt?.ToDateTimeOffset() ?? default, message.Sequence, message.Revision);
+        return new OutboxMessageInfo(StreamPosition.From(message.Position, kind), Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.DueAt?.ToDateTimeOffset() ?? default, message.Sequence, message.Revision);
     }
 
     /// <summary>Maps a stream's metadata to its wire form. Nothing is checked here; the server checks what it stores.</summary>

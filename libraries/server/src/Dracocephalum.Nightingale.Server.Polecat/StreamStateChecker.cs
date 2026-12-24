@@ -21,19 +21,28 @@ namespace Dracocephalum.Nightingale.Server.Polecat;
 /// <param name="firstIndex">The index of the first check among the append's conditions: the number of appends before it.</param>
 internal sealed class StreamStateChecker(string schema, string tenantId, bool partitionedByTenant, IReadOnlyList<StreamCheck> checks, int firstIndex) : global::Polecat.ITransactionParticipant
 {
+    /// <summary>
+    /// The most checks one command makes: a parameter a check and one besides stay under the
+    /// database's 2100 in a command. More checks take as many commands as they need, in the same
+    /// transaction, each holding its locks to the commit.
+    /// </summary>
+    public const int ChecksPerCommand = 2000;
+
     /// <inheritdoc/>
     public async Task BeforeCommitAsync(SqlConnection connection, SqlTransaction transaction, CancellationToken token)
     {
-        await using var command = new SqlCommand(BuildSql(), connection, transaction);
-        command.Parameters.Add("@tenant", SqlDbType.VarChar, 250).Value = tenantId;
-        for (var i = 0; i < checks.Count; i++)
-        {
-            command.Parameters.Add($"@stream{i}", SqlDbType.VarChar, 250).Value = checks[i].Stream;
-        }
-
         var found = new Dictionary<string, long>(StringComparer.Ordinal);
-        await using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
+        for (var first = 0; first < checks.Count; first += ChecksPerCommand)
         {
+            var count = Math.Min(ChecksPerCommand, checks.Count - first);
+            await using var command = new SqlCommand(BuildSql(count), connection, transaction);
+            command.Parameters.Add("@tenant", SqlDbType.VarChar, 250).Value = tenantId;
+            for (var i = 0; i < count; i++)
+            {
+                command.Parameters.Add($"@stream{i}", SqlDbType.VarChar, 250).Value = checks[first + i].Stream;
+            }
+
+            await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 found[reader.GetString(0)] = reader.GetInt64(1) - 1;
@@ -56,15 +65,15 @@ internal sealed class StreamStateChecker(string schema, string tenantId, bool pa
         }
     }
 
-    private string BuildSql()
+    private string BuildSql(int count)
     {
-        // One statement for every check, its own command, over the streams' key, in the tenant's
+        // One statement for a command's checks, its own command, over the streams' key, in the tenant's
         // partition on a store partitioned by tenant. The update lock is held to the commit, and
         // is a range lock where a stream has no row, so no stream can be begun under a checked
         // name either.
         var sql = new StringBuilder();
         sql.Append(CultureInfo.InvariantCulture, $"SELECT s.id, s.version FROM {SqlIdentifier.Quote(schema)}.[pc_streams] AS s WITH (UPDLOCK, HOLDLOCK) WHERE s.tenant_id = @tenant AND s.id IN (");
-        for (var i = 0; i < checks.Count; i++)
+        for (var i = 0; i < count; i++)
         {
             sql.Append(CultureInfo.InvariantCulture, $"{(i == 0 ? string.Empty : ", ")}@stream{i}");
         }

@@ -115,6 +115,33 @@ public sealed class AppendToStreamsTests(SqlServerTestDatabase database)
     }
 
     [Fact]
+    public async Task AppendToStreams_WithMoreChecksThanOneCommandOfTheStoreHolds_ShouldMakeThemAllAndReportTheOneThatFails()
+    {
+        // Arrange: more checks than a command has parameters for, every one on a name nobody
+        // has used, and a ledger that exists, checked last, past the first command's checks.
+        var sut = database.Store;
+        var (ledger, written, unused) = (NewName("ledger"), NewName("orders"), NewName("unused"));
+        await sut.AppendAsync(ledger, StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
+        var count = StreamStateChecker.ChecksPerCommand + 150;
+        var holding = Enumerable.Range(0, count).Select(i => new StreamCheck(unused + "-" + i, StreamState.NoStream)).ToList();
+
+        // Act
+        var appended = await sut.AppendToStreamsAsync(
+            [new StreamAppend.OfEvents(written, StreamState.NoStream, [TestEvents.Event()])],
+            [.. holding, new StreamCheck(ledger, StreamState.StreamRevision(0))],
+            TestContext.Current.CancellationToken);
+        var refused = await Should.ThrowAsync<StreamConflictsException>(() => sut.AppendToStreamsAsync(
+            [new StreamAppend.OfEvents(written, StreamState.StreamRevision(0), [TestEvents.Event()])],
+            [.. holding, new StreamCheck(ledger, StreamState.NoStream)],
+            TestContext.Current.CancellationToken));
+
+        // Assert: the check in the second command is made, and numbered after the append and
+        // the checks before it.
+        appended.ShouldHaveSingleItem().Revision.ShouldBe(0);
+        refused.Conflicts.ShouldBe([new StreamConflict(count + 1, ledger, StreamState.NoStream, 0)]);
+    }
+
+    [Fact]
     public async Task AppendToStreams_WithACheck_ShouldHoldTheCheckedStreamUntilItCommits()
     {
         // Arrange: another transaction holds the checked stream's row as an append to it would.

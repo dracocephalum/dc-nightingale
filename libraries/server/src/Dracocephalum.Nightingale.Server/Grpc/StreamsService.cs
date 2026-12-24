@@ -110,7 +110,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             throw refused;
         }
 
-        var direction = request.Direction == ReadDirection.Backwards ? Direction.Backwards : Direction.Forwards;
+        var direction = request.Direction.ToDirection();
         if (request.FromCase == ReadRequest.FromOneofCase.Position && request.Position < 0)
         {
             throw NightingaleErrors.InvalidArgument("A position is never negative.");

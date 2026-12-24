@@ -14,7 +14,7 @@ namespace Dracocephalum.Nightingale;
 /// <param name="Start">Where the group starts: <see cref="StreamPosition.Start"/>, <see cref="StreamPosition.End"/>, or a position, inclusive.
 /// Its kind is how the group's numbers are meant, fixed when it is created: its start, its checkpoint and the position a parked message
 /// is replayed by. Not stated, it is the stream's own, and the server's description of the group states it. An ordinal, as
-/// <c>StreamPosition.Ordinal.End</c>, only over a virtual stream on a store with ordinals; a consumer that wants the other numbering
+/// <c>StreamPosition.Ordinal.End</c>, only over a virtual stream on a store with ordinals; a consumer that wants the other kind
 /// creates another group.</param>
 /// <param name="MessageTimeout">How long a delivered event may stay unacknowledged before it is redelivered.</param>
 /// <param name="MaxRetryCount">How many times an event is redelivered before it is parked.</param>

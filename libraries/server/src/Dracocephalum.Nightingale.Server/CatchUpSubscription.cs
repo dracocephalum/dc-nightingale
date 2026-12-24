@@ -241,7 +241,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
                 foreach (var record in page)
                 {
                     yield return new CatchUpSubscriptionMessage.Recorded(record);
-                    next = (record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.")) + 1;
+                    next = record.RequireOrdinal() + 1;
                 }
 
                 if (page.Count < pageSize)

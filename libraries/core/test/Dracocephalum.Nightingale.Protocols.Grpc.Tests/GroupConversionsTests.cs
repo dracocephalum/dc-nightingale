@@ -134,7 +134,7 @@ public sealed class GroupConversionsTests
         {
             Stream = "orders-1",
             Group = "billing",
-            Settings = (GroupSettings.Default with { BufferSize = 50 }).ToWire(),
+            Settings = (GroupSettings.Default with { BufferSize = 50, Start = StreamPosition.Revision.End }).ToWire(),
             Checkpoint = 12,
             Running = true,
             OwnerAddress = "http://node-2.example:2113",

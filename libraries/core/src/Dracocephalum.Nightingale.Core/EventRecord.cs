@@ -17,7 +17,7 @@ namespace Dracocephalum.Nightingale;
 /// <param name="Data">The JSON data, UTF-8; <c>{}</c> when the event was appended with binary data only.</param>
 /// <param name="Metadata">User-supplied properties; empty when none were supplied.</param>
 /// <param name="Ordinal">The event's zero-based, dense place within the virtual stream it was read from, or
-/// <see langword="null"/> when the read was numbered globally.</param>
+/// <see langword="null"/> when the read was by sequence.</param>
 /// <param name="BinaryData">The binary data as it was appended; empty for none. <see cref="MetadataKeys.BinaryContentType"/> in the metadata says what it is.</param>
 public sealed record EventRecord(
     Guid Id,

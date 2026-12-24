@@ -111,7 +111,7 @@ internal interface IStreamStore
     /// Scans a stretch of <c>$all</c> for the events a filter keeps: forwards, the positions from
     /// <paramref name="from"/> up to the lower of <paramref name="head"/> and
     /// <paramref name="from"/> plus the window; backwards, from <paramref name="from"/> down through
-    /// the window. The stretch range what one call examines, whatever the filter keeps of it, so a
+    /// the window. The stretch bounds what one call examines, whatever the filter keeps of it, so a
     /// selective filter over a large store answers in bounded time and says how far it looked. A
     /// prefix filter is the database's to evaluate, through the indexes where a prefix is a whole
     /// category or type; a regular expression is evaluated in process over the stretch's names.
@@ -195,7 +195,7 @@ internal interface IStreamStore
     /// <summary>
     /// Reads one page of a virtual stream by ordinal, live events only, each record carrying its
     /// ordinal. Forwards from <paramref name="from"/> upwards, backwards from it downwards; no head
-    /// range the page, because a batch of ordinals is assigned atomically and every assigned
+    /// bounds the page, because a batch of ordinals is assigned atomically and every assigned
     /// ordinal is committed.
     /// </summary>
     /// <param name="stream">The virtual stream.</param>

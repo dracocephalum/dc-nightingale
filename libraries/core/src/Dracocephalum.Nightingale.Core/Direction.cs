@@ -1,7 +1,7 @@
 namespace Dracocephalum.Nightingale;
 
 /// <summary>
-/// The direction of a read: from a position towards the head, or from a position towards the start.
+/// The direction of a read: from a position towards the end, or from a position towards the start.
 /// </summary>
 public enum Direction
 {

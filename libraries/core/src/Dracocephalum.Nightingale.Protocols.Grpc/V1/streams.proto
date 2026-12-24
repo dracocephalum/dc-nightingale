@@ -112,9 +112,9 @@ message ReadRequest {
   ReadDirection direction = 2;
 
   // Where to begin, inclusive, in the reading direction. For a stream the
-  // number is a revision; for $all and the virtual streams it is a position.
-  // A subscription with `end` delivers only events appended after it was
-  // confirmed; a client that wants "everything after X" sends X + 1.
+  // number is a revision; for $all and the virtual streams it is a sequence
+  // position. A subscription with `end` delivers only events appended after
+  // it was confirmed; a client that wants "everything after X" sends X + 1.
   oneof from {
     sint64 position = 3;
     google.protobuf.Empty start = 4;
@@ -135,7 +135,7 @@ message ReadRequest {
 
   // The kind of position the numbers in this conversation are: the stream's
   // own where none is stated, or the dense ordinals of a virtual stream. See
-  // "Numbering" in shared.proto. Under ORDINAL, `position` above is an
+  // "Kinds of position" in shared.proto. Under ORDINAL, `position` above is an
   // ordinal, and so is every range, last, checkpoint and count the responses
   // carry. A kind the stream is not read in is refused.
   StreamPositionKind stream_position_kind = 9;

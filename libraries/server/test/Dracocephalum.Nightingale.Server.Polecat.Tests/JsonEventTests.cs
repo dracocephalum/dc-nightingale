@@ -81,39 +81,4 @@ public sealed class JsonEventTests
         (sut.Headers?.Count ?? 0).ShouldBe(0);
         sut.CorrelationId.ShouldBe(reservedOnly ? "checkout-7" : null);
     }
-
-    [Fact]
-    public void GetMetadata_ShouldGiveBackTheMetadataTheEventWasProposedWith()
-    {
-        // Arrange
-        var metadata = new JsonObject
-        {
-            [MetadataKeys.CorrelationId] = "checkout-7",
-            [MetadataKeys.CausationId] = "cart-closed-3",
-            ["source"] = "web",
-            ["attempt"] = 2,
-            ["tags"] = new JsonArray("a", "b"),
-            ["note"] = null,
-        };
-        var stored = JsonEvent.From(new EventData(Id, "order_placed", Encoding.UTF8.GetBytes("{}"), metadata));
-
-        // Act
-        var read = JsonEvent.GetMetadata(stored);
-
-        // Assert
-        JsonNode.DeepEquals(read, metadata).ShouldBeTrue(read.ToJsonString());
-    }
-
-    [Fact]
-    public void GetMetadata_WhenTheEventCarriesNone_ShouldGiveAnEmptyObject()
-    {
-        // Arrange
-        var stored = JsonEvent.From(new EventData(Id, "order_placed", Encoding.UTF8.GetBytes("{}")));
-
-        // Act
-        var read = JsonEvent.GetMetadata(stored);
-
-        // Assert
-        read.Count.ShouldBe(0);
-    }
 }

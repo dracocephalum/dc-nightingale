@@ -103,7 +103,7 @@ public static class ServiceCollectionExtensions
         // unless the setting is shorter still, and is what the numbering follower reads on too.
         var slowInterval = options.TailPollingInterval;
         var fastInterval = slowInterval < SequenceTails.FastInterval ? slowInterval : SequenceTails.FastInterval;
-        services.AddSingleton(provider => new AppendSignal(provider.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddSingleton(provider => new AppendSignal(provider.GetRequiredService<TimeProvider>()));
 
         // How names are compared, as the initializer learns it from the database's collation.
         services.AddSingleton<NameComparison>();
@@ -138,7 +138,7 @@ public static class ServiceCollectionExtensions
                 cancellationToken => SqlServerHeadStrategy.SelectAsync(partitions, transactions, events, loggers.CreateLogger<SequenceTails>(), cancellationToken),
                 provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(),
                 provider.GetRequiredService<AppendSignal>(),
-                provider.GetService<TimeProvider>() ?? TimeProvider.System,
+                provider.GetRequiredService<TimeProvider>(),
                 loggers.CreateLogger<SequenceTails>(),
                 fastInterval,
                 slowInterval);
@@ -161,7 +161,7 @@ public static class ServiceCollectionExtensions
                 : _ => provider.GetRequiredService<IStoreTail>(),
             provider.GetRequiredService<AppendSignal>(),
             provider.GetRequiredService<NameComparison>(),
-            provider.GetService<TimeProvider>() ?? TimeProvider.System,
+            provider.GetRequiredService<TimeProvider>(),
             provider.GetService<ILogger<PolecatStreamStore>>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PolecatStreamStore>.Instance));
         services.AddSingleton<ITenantStores>(provider => provider.GetRequiredService<PolecatTenantStores>());
         services.AddSingleton(provider => provider.GetRequiredService<PolecatTenantStores>().GetStreams(TenantScope.Default));
@@ -173,14 +173,14 @@ public static class ServiceCollectionExtensions
             provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(),
             provider.GetRequiredService<IStoreDatabase>(),
             options,
-            provider.GetService<TimeProvider>() ?? TimeProvider.System,
+            provider.GetRequiredService<TimeProvider>(),
             provider.GetService<ILogger<StoreSchema>>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<StoreSchema>.Instance));
         services.AddSingleton(provider => new StoreInitializer(
             provider.GetRequiredService<IStoreDatabase>(),
             provider.GetRequiredService<StoreSchema>(),
             options,
             provider.GetRequiredService<NameComparison>(),
-            provider.GetService<TimeProvider>() ?? TimeProvider.System,
+            provider.GetRequiredService<TimeProvider>(),
             provider.GetService<ILogger<StoreInitializer>>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<StoreInitializer>.Instance));
         services.AddSingleton<IHostedService>(provider => provider.GetRequiredService<StoreInitializer>());
 

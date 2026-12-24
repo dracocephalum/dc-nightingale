@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
 using Dracocephalum.Nightingale.Protocols.Grpc;
@@ -42,7 +41,7 @@ public sealed class StreamSubscription : IAsyncEnumerable<EventRecord>, IAsyncDi
     public Task<SubscriptionMessage.Confirmed> Confirmed => _confirmed.Task;
 
     /// <summary>Gets every message the server sends, in order.</summary>
-    public IAsyncEnumerable<SubscriptionMessage> Messages => new MessageEnumerable(this);
+    public IAsyncEnumerable<SubscriptionMessage> Messages => _messages.Reader.ReadAllAsync();
 
     /// <inheritdoc/>
     public async IAsyncEnumerator<EventRecord> GetAsyncEnumerator(CancellationToken cancellationToken = default)
@@ -84,24 +83,13 @@ public sealed class StreamSubscription : IAsyncEnumerable<EventRecord>, IAsyncDi
 
     private SubscriptionMessage? ToMessage(ReadResponse message) => message.ContentCase switch
     {
-        ReadResponse.ContentOneofCase.Confirmed => new SubscriptionMessage.Confirmed(message.Confirmed.SubscriptionId, message.Confirmed.HasStreamLast ? ToPosition(message.Confirmed.StreamLast) : null),
+        ReadResponse.ContentOneofCase.Confirmed => new SubscriptionMessage.Confirmed(message.Confirmed.SubscriptionId, message.Confirmed.HasStreamLast ? StreamPosition.From(message.Confirmed.StreamLast, _kind) : null),
         ReadResponse.ContentOneofCase.Event => new SubscriptionMessage.Recorded(message.Event.ToEventRecord()),
-        ReadResponse.ContentOneofCase.CaughtUp => new SubscriptionMessage.CaughtUp(message.CaughtUp.HasStreamLast ? ToPosition(message.CaughtUp.StreamLast) : null, message.CaughtUp.At.ToDateTimeOffset()),
-        ReadResponse.ContentOneofCase.FellBehind => new SubscriptionMessage.FellBehind(ToPosition(message.FellBehind.StreamLast), message.FellBehind.EventsBehind, message.FellBehind.At.ToDateTimeOffset()),
-        ReadResponse.ContentOneofCase.Checkpoint => new SubscriptionMessage.Checkpoint(ToPosition(message.Checkpoint.Position), message.Checkpoint.At.ToDateTimeOffset()),
+        ReadResponse.ContentOneofCase.CaughtUp => new SubscriptionMessage.CaughtUp(message.CaughtUp.HasStreamLast ? StreamPosition.From(message.CaughtUp.StreamLast, _kind) : null, message.CaughtUp.At.ToDateTimeOffset()),
+        ReadResponse.ContentOneofCase.FellBehind => new SubscriptionMessage.FellBehind(StreamPosition.From(message.FellBehind.StreamLast, _kind), message.FellBehind.EventsBehind, message.FellBehind.At.ToDateTimeOffset()),
+        ReadResponse.ContentOneofCase.Checkpoint => new SubscriptionMessage.Checkpoint(StreamPosition.From(message.Checkpoint.Position, _kind), message.Checkpoint.At.ToDateTimeOffset()),
         _ => null,
     };
-
-    // The wire carries a number; its kind is the one the subscription reads in: a stream's last, a checkpoint.
-    private StreamPosition ToPosition(long number) => StreamPosition.From(number).ToKind(_kind);
-
-    private async IAsyncEnumerable<SubscriptionMessage> ReadMessages([EnumeratorCancellation] CancellationToken cancellationToken)
-    {
-        await foreach (var message in _messages.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
-        {
-            yield return message;
-        }
-    }
 
     private async Task PumpAsync(CancellationToken cancellationToken)
     {
@@ -140,11 +128,5 @@ public sealed class StreamSubscription : IAsyncEnumerable<EventRecord>, IAsyncDi
         {
             _confirmed.TrySetException(new InvalidOperationException("The subscription ended before the server confirmed it."));
         }
-    }
-
-    private sealed class MessageEnumerable(StreamSubscription subscription) : IAsyncEnumerable<SubscriptionMessage>
-    {
-        public IAsyncEnumerator<SubscriptionMessage> GetAsyncEnumerator(CancellationToken cancellationToken = default) =>
-            subscription.ReadMessages(cancellationToken).GetAsyncEnumerator(cancellationToken);
     }
 }

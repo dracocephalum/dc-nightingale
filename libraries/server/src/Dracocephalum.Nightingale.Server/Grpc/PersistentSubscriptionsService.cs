@@ -262,23 +262,15 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     }
 
     /// <inheritdoc/>
-    public override async Task<ReplayParkedResponse> ReplayParked(ReplayParkedRequest request, ServerCallContext context)
+    public override async Task<ReplayParkedResponse> ReplayParked(ParkedMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var stream = RequireReadableStreamName(request.Stream);
-        var group = RequireGroupName(request.Group);
-        var definition = await groups.GetAsync(stream, group, context.CancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.GroupNotFound(stream, group);
-
-        // Which names are the same group is the store's to say, under whatever collation it has:
-        // a case-insensitive database answers "Billing" with the group created as "billing". From
-        // here on the group is its id, which the registry, the lease, the parked rows and the
-        // outbox go by, and its names are the ones in its own row.
-        stream = definition.Stream;
-        group = definition.Group;
+        var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
+        var stream = definition.Stream;
+        var group = definition.Group;
 
         // A running group's consumer is woken by the instance that runs it, so a replay goes
         // there: refused with the owner's address, and the client repeats it there. With no
@@ -290,8 +282,8 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
 
         var by = RequireKind(definition, request.StreamPositionKind);
-        long? position = request.WhichCase == ReplayParkedRequest.WhichOneofCase.Position ? request.Position : null;
-        var replayed = request.WhichCase == ReplayParkedRequest.WhichOneofCase.Before
+        long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
+        var replayed = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before
             ? await groups.ReplayBeforeAsync(definition.Id, request.Before, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false)
             : await groups.ReplayAsync(definition.Id, position, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false);
         if (position is { } wanted && replayed == 0)
@@ -360,7 +352,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     }
 
     /// <inheritdoc/>
-    public override async Task<SkipParkedResponse> SkipParked(SkipParkedRequest request, ServerCallContext context)
+    public override async Task<SkipParkedResponse> SkipParked(ParkedMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
@@ -369,8 +361,8 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         // Parked messages are rows and no running group holds them in memory, so any instance
         // removes them; there is no consumer to wake and nowhere to send the caller.
         var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
-        long? position = request.WhichCase == SkipParkedRequest.WhichOneofCase.Position ? request.Position : null;
-        long? before = request.WhichCase == SkipParkedRequest.WhichOneofCase.Before ? request.Before : null;
+        long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
+        long? before = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? request.Before : null;
         var skipped = await groups.SkipAsync(definition.Id, position, before, RequireKind(definition, request.StreamPositionKind), context.CancellationToken).ConfigureAwait(false);
         if (position is { } wanted && skipped == 0)
         {
@@ -497,11 +489,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
     }
 
-    /// <summary>
-    /// The number a group's caller addresses a message by: a revision for a group over a plain
-    /// stream, a position over <c>$all</c> or a virtual stream, an ordinal for a group created
-    /// under ordinal numbering.
-    /// </summary>
+    /// <summary>The size of a page of messages: the default where none is asked, and never above the most.</summary>
     private static int ClampLimit(int asked) => asked switch
     {
         <= 0 => DefaultPageSize,
@@ -509,7 +497,11 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         _ => asked,
     };
 
-    /// <summary>The group two names find, known from here on by the names in its own row.</summary>
+    /// <summary>
+    /// The group two names find, known from here on by the names in its own row. Which names are
+    /// the same group is the store's to say, under whatever collation it has: a case-insensitive
+    /// database answers "Billing" with the group created as "billing".
+    /// </summary>
     private static async Task<SubscriptionGroupDefinition> GroupAsync(ISubscriptionGroupRepository groups, string streamName, string groupName, CancellationToken cancellationToken)
     {
         var stream = RequireReadableStreamName(streamName);
@@ -682,13 +674,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
                     break;
                 case PersistentReadRequest.ContentOneofCase.Nack:
                     var nack = requestStream.Current.Nack;
-                    var action = nack.Action switch
-                    {
-                        Protocols.Grpc.V1.NackAction.Park => Nightingale.NackAction.Park,
-                        Protocols.Grpc.V1.NackAction.Skip => Nightingale.NackAction.Skip,
-                        _ => Nightingale.NackAction.Retry,
-                    };
-                    await live.RefuseAsync(ParseIds(nack.Ids), action, nack.Reason).ConfigureAwait(false);
+                    await live.RefuseAsync(ParseIds(nack.Ids), nack.Action.ToNackAction(), nack.Reason).ConfigureAwait(false);
                     break;
                 default:
                     throw NightingaleErrors.InvalidArgument("After the options, every message of a persistent read acknowledges or refuses events.");
