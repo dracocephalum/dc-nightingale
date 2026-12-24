@@ -96,7 +96,7 @@ public sealed partial class StreamsServiceTests
         var messages = await ReadAll(client, new ReadRequest { Stream = "$all", Position = 6, Count = 5 });
 
         // Assert
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([7, 9]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([7, 9]);
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed partial class StreamsServiceTests
         var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Direction = ReadDirection.Backwards, End = new(), Count = 10 });
 
         // Assert
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([17, 9]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([17, 9]);
     }
 
     [Fact]

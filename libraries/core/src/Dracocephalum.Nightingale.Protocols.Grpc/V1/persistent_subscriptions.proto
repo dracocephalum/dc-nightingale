@@ -402,9 +402,9 @@ message ParkedMessage {
   // delivered again. A replay delivers it with this count.
   int32 retry_count = 4;
   google.protobuf.Timestamp parked_at = 5;
-  // The event's global position and its revision within its own stream,
+  // The event's sequence and its revision within its own stream,
   // whichever the group counts by.
-  sint64 position = 6;
+  sint64 sequence = 6;
   sint64 revision = 7;
 }
 
@@ -420,7 +420,7 @@ message OutboxMessage {
   int32 retry_count = 4;
   // When it becomes deliverable.
   google.protobuf.Timestamp due_at = 5;
-  sint64 position = 6;
+  sint64 sequence = 6;
   sint64 revision = 7;
 }
 

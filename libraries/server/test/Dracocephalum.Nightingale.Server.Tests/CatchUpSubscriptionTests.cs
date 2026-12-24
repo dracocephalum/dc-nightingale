@@ -115,7 +115,7 @@ public sealed class CatchUpSubscriptionTests
 
         // Assert: found on the look the numbering woke, not waited for behind an append that never comes.
         delivered.ShouldNotBeNull().Ordinal.ShouldBe(8);
-        delivered.Position.ShouldBe(20);
+        delivered.Sequence.ShouldBe(20);
         reads.ShouldBe(2);
     }
 

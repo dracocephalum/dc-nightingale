@@ -9,6 +9,6 @@ namespace Dracocephalum.Nightingale;
 /// <param name="Reason">Why it was parked before it was put back.</param>
 /// <param name="RetryCount">The retry count it is delivered with: how many times it had been delivered again before it was parked.</param>
 /// <param name="DueAt">When it becomes deliverable.</param>
-/// <param name="Position">The event's global position.</param>
+/// <param name="Sequence">The event's sequence: its number in its store partition's sequence.</param>
 /// <param name="Revision">The event's revision within its own stream.</param>
-public sealed record OutboxMessageInfo(long Number, Guid EventId, string Reason, int RetryCount, DateTimeOffset DueAt, long Position, long Revision);
+public sealed record OutboxMessageInfo(long Number, Guid EventId, string Reason, int RetryCount, DateTimeOffset DueAt, long Sequence, long Revision);

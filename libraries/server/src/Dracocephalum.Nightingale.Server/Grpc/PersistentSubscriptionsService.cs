@@ -327,7 +327,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
                 Reason = message.Reason,
                 RetryCount = message.Attempts,
                 ParkedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.ParkedAt),
-                Position = message.Position,
+                Sequence = message.Position,
                 Revision = message.Revision,
             });
         }
@@ -354,7 +354,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
                 Reason = message.Reason,
                 RetryCount = message.Attempts,
                 DueAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.DueAt),
-                Position = message.Position,
+                Sequence = message.Position,
                 Revision = message.Revision,
             });
         }

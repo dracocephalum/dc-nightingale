@@ -25,13 +25,13 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
         var first = await sut.AppendAsync(orders + "-1", StreamState.NoStream, [TestEvents.Event(placed)], TestContext.Current.CancellationToken);
         var last = await sut.AppendAsync(orders + "-2", StreamState.NoStream, [TestEvents.Event(placed)], TestContext.Current.CancellationToken);
         var elsewhere = await sut.AppendAsync("other-" + Guid.NewGuid().ToString("N"), StreamState.NoStream, [TestEvents.Event("unrelated")], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(elsewhere.Position);
+        var head = await ReachAsync(elsewhere.Sequence);
 
         // Act
         var bounds = await sut.GetVirtualStreamRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, orders), head, TestContext.Current.CancellationToken);
 
         // Assert
-        bounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, first.Position, last.Position));
+        bounds.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, first.Sequence, last.Sequence));
         bounds!.Last.Value.ShouldBeLessThan(head);
     }
 
@@ -44,7 +44,7 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
         var a = await sut.AppendAsync(orders + "-1", StreamState.NoStream, [TestEvents.Event(placed), TestEvents.Event("paid_" + placed)], TestContext.Current.CancellationToken);
         var b = await sut.AppendAsync(orders + "-2", StreamState.NoStream, [TestEvents.Event(placed)], TestContext.Current.CancellationToken);
         var c = await sut.AppendAsync(shipments + "-1", StreamState.NoStream, [TestEvents.Event(placed)], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(c.Position);
+        var head = await ReachAsync(c.Sequence);
         var category = new VirtualStreamName(VirtualStreamKind.Category, orders);
         var type = new VirtualStreamName(VirtualStreamKind.EventType, placed);
 
@@ -53,13 +53,13 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
         var firstTwo = await sut.ReadVirtualAsync(category, Direction.Forwards, 0, head, 2, TestContext.Current.CancellationToken);
         var backwards = await sut.ReadVirtualAsync(category, Direction.Backwards, head, head, 10, TestContext.Current.CancellationToken);
         var byType = await sut.ReadVirtualAsync(type, Direction.Forwards, 0, head, 10, TestContext.Current.CancellationToken);
-        var count = await sut.CountVirtualAsync(category, a.Position - 1, head, TestContext.Current.CancellationToken);
+        var count = await sut.CountVirtualAsync(category, a.Sequence - 1, head, TestContext.Current.CancellationToken);
 
         // Assert
         byCategory.Select(record => record.Stream).ShouldBe([orders + "-1", orders + "-1", orders + "-2"]);
-        byCategory.Select(record => record.Position).ShouldBe([a.Position - 1, a.Position, b.Position]);
+        byCategory.Select(record => record.Sequence).ShouldBe([a.Sequence - 1, a.Sequence, b.Sequence]);
         firstTwo.Count.ShouldBe(2);
-        backwards.Select(record => record.Position).ShouldBe([b.Position, a.Position, a.Position - 1]);
+        backwards.Select(record => record.Sequence).ShouldBe([b.Sequence, a.Sequence, a.Sequence - 1]);
         byType.Select(record => record.Stream).ShouldBe([orders + "-1", orders + "-2", shipments + "-1"]);
         count.ShouldBe(2);
     }
@@ -74,7 +74,7 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
         var metadata = JsonNode.Parse("{\"Source\":\"Checkout\",\"$correlationId\":\"c-1\",\"Tags\":[\"Café\"]}").ShouldBeOfType<JsonObject>();
         var proposed = new EventData(Guid.NewGuid(), placed, Encoding.UTF8.GetBytes(body), metadata);
         var appended = await sut.AppendAsync(orders + "-1", StreamState.NoStream, [proposed], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(appended.Position);
+        var head = await ReachAsync(appended.Sequence);
 
         // Act
         var viaStream = (await sut.ReadAsync(orders + "-1", Direction.Forwards, null, 1, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events.ShouldHaveSingleItem();
@@ -85,7 +85,7 @@ public sealed class VirtualStreamTests(SqlServerTestDatabase database)
             record => record.Id.ShouldBe(viaStream.Id),
             record => record.Stream.ShouldBe(viaStream.Stream),
             record => record.Revision.ShouldBe(viaStream.Revision),
-            record => record.Position.ShouldBe(viaStream.Position),
+            record => record.Sequence.ShouldBe(viaStream.Sequence),
             record => record.Type.ShouldBe(viaStream.Type),
             record => record.Created.ShouldBe(viaStream.Created),
             record => Encoding.UTF8.GetString(record.Data.Span).ShouldBe(body),

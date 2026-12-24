@@ -89,7 +89,7 @@ public static class Scenario
         var decryptable = keys.ContainsKey("person-1");
         await output.WriteLineAsync($"5. Destroyed the person's key: the store still holds the event and its JSON still says country {countryAfter}, but nothing can decrypt the personal data any more, though nothing was deleted.").ConfigureAwait(false);
 
-        await ExampleMark.WaitUntilCoversAsync(client, appended.Position, cancellationToken).ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         var category = await ReadAsync(client, "$ce-people", cancellationToken).ConfigureAwait(false);
         var withBinaryData = category.Count(e => !e.BinaryData.IsEmpty);
         await output.WriteLineAsync($"6. Read $ce-people once the store's mark covered the append: {withBinaryData} of its {category.Count} events carry binary data, the same bytes as the stream's.").ConfigureAwait(false);

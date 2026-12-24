@@ -29,7 +29,7 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
         var category = "replica" + Guid.NewGuid().ToString("N")[..8];
         var stream = new VirtualStreamName(VirtualStreamKind.Category, category);
         var appended = await database.Store.AppendAsync(category + "-1", StreamState.NoStream, [Event(), Event(), Event()], TestContext.Current.CancellationToken);
-        var last = appended.Position;
+        var last = appended.Sequence;
         await ReachAsync(last);
 
         // Act
@@ -40,9 +40,9 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
 
         // Assert: a backwards page that begins above the mark is not this connection's to answer.
         mark.ShouldBeGreaterThanOrEqualTo(last);
-        upToHead.Select(record => record.Position).ShouldBe([last - 2, last - 1]);
-        all.Select(record => record.Position).ShouldBe([last - 2, last - 1, last]);
-        backwards.Select(record => record.Position).ShouldBe([last, last - 1, last - 2]);
+        upToHead.Select(record => record.Sequence).ShouldBe([last - 2, last - 1]);
+        all.Select(record => record.Sequence).ShouldBe([last - 2, last - 1, last]);
+        backwards.Select(record => record.Sequence).ShouldBe([last, last - 1, last - 2]);
         aboveMark.ShouldBeLessThan(long.MaxValue);
         none.ShouldBeEmpty();
     }
@@ -55,12 +55,12 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
         const string body = "{\"OrderId\":1,\"Total\":42.50,\"Note\":\"Café ☕\"}";
         var metadata = System.Text.Json.Nodes.JsonNode.Parse("{\"Source\":\"Checkout\",\"$correlationId\":\"c-1\"}")!.AsObject();
         var appended = await database.Store.AppendAsync(name, StreamState.NoStream, [new EventData(Guid.NewGuid(), "order_placed", Encoding.UTF8.GetBytes(body), metadata)], TestContext.Current.CancellationToken);
-        await ReachAsync(appended.Position);
+        await ReachAsync(appended.Sequence);
 
         // Act
         var viaStore = (await database.Store.ReadAsync(name, Direction.Forwards, null, 1, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events.ShouldHaveSingleItem();
-        var (_, raw) = await _reader.ReadBelowMarkAsync(null, Direction.Forwards, appended.Position, appended.Position, 1, TestContext.Current.CancellationToken);
-        var viaAll = (await database.Store.ReadAllAsync(Direction.Forwards, appended.Position, appended.Position, 1, TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+        var (_, raw) = await _reader.ReadBelowMarkAsync(null, Direction.Forwards, appended.Sequence, appended.Sequence, 1, TestContext.Current.CancellationToken);
+        var viaAll = (await database.Store.ReadAllAsync(Direction.Forwards, appended.Sequence, appended.Sequence, 1, TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
 
         // Assert
         foreach (var record in new[] { raw.ShouldHaveSingleItem(), viaAll })
@@ -69,7 +69,7 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
                 read => read.Id.ShouldBe(viaStore.Id),
                 read => read.Stream.ShouldBe(viaStore.Stream),
                 read => read.Revision.ShouldBe(viaStore.Revision),
-                read => read.Position.ShouldBe(viaStore.Position),
+                read => read.Sequence.ShouldBe(viaStore.Sequence),
                 read => read.Type.ShouldBe(viaStore.Type),
                 read => read.Created.ShouldBe(viaStore.Created),
                 read => Encoding.UTF8.GetString(read.Data.Span).ShouldBe(body),
@@ -86,13 +86,13 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
         var name = "replica" + Guid.NewGuid().ToString("N")[..8] + "-1";
         var metadata = System.Text.Json.Nodes.JsonNode.Parse("{\"Source\":\"Checkout\",\"$correlationId\":\"c-1\"}")!.AsObject();
         var appended = await database.Store.AppendAsync(name, StreamState.NoStream, [new EventData(Guid.NewGuid(), "order_placed", Encoding.UTF8.GetBytes("{\"orderId\":1}"), metadata)], TestContext.Current.CancellationToken);
-        await ReachAsync(appended.Position);
+        await ReachAsync(appended.Sequence);
         using var host = await TestDatabases.StartHostAsync(database.Name, options => options.UseReadOnlyConnection = false);
         try
         {
             // Act
             var viaStream = (await host.Store().ReadAsync(name, Direction.Forwards, null, 1, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events.ShouldHaveSingleItem();
-            var viaAll = (await host.Store().ReadAllAsync(Direction.Forwards, appended.Position, appended.Position, 1, TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
+            var viaAll = (await host.Store().ReadAllAsync(Direction.Forwards, appended.Sequence, appended.Sequence, 1, TestContext.Current.CancellationToken)).ShouldHaveSingleItem();
 
             // Assert
             viaAll.Metadata.ToJsonString(NightingaleJson.Default).ShouldBe("{\"Source\":\"Checkout\",\"$correlationId\":\"c-1\"}");
@@ -140,16 +140,16 @@ public sealed class ReadOnlyConnectionTests(SqlServerTestDatabase database)
         var before = await IndexUseAsync(Index);
 
         // Act: a page, the bounds and a count, each by tenant, category and position.
-        var page = await _reader.ReadAsync(stream, Direction.Forwards, 0, appended.Position, 10, TestContext.Current.CancellationToken);
+        var page = await _reader.ReadAsync(stream, Direction.Forwards, 0, appended.Sequence, 10, TestContext.Current.CancellationToken);
         var afterPage = await IndexUseAsync(Index);
-        var head = await _reader.GetRangeAsync(stream, appended.Position, TestContext.Current.CancellationToken);
+        var head = await _reader.GetRangeAsync(stream, appended.Sequence, TestContext.Current.CancellationToken);
         var afterHead = await IndexUseAsync(Index);
-        var count = await _reader.CountAsync(stream, 0, appended.Position, TestContext.Current.CancellationToken);
+        var count = await _reader.CountAsync(stream, 0, appended.Sequence, TestContext.Current.CancellationToken);
         var after = await IndexUseAsync(Index);
 
         // Assert
         page.Count.ShouldBe(2);
-        head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, appended.Position - 1, appended.Position));
+        head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, appended.Sequence - 1, appended.Sequence));
         count.ShouldBe(2);
 
         // The bounds and the count are answered from the index alone, so they seek it at any size.

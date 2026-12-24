@@ -163,7 +163,7 @@ public sealed class ReplicaRouterTests
                 return Task.FromResult<IReadOnlyList<EventRecord>>((primary ?? []).Select(At).ToList());
             },
             TestContext.Current.CancellationToken);
-        return page.Select(record => record.Position).ToArray();
+        return page.Select(record => record.Sequence).ToArray();
     }
 
     private sealed class ScriptedDbException : DbException

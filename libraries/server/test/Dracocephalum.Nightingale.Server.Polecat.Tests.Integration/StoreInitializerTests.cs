@@ -213,7 +213,7 @@ public sealed class StoreInitializerTests : IAsyncLifetime
         using (var first = await TestDatabases.StartHostAsync(_name, Schemas))
         {
             var appended = await first.Store().AppendAsync("orders-1", StreamState.NoStream, [new EventData(Guid.NewGuid(), "order_placed", Body)], TestContext.Current.CancellationToken);
-            appended.Position.ShouldBe(1);
+            appended.Sequence.ShouldBe(1);
             await first.StopAsync(TestContext.Current.CancellationToken);
         }
 

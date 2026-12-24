@@ -85,10 +85,10 @@ public sealed class StreamRouterTests : IAsyncDisposable
         var toAudit = await NextAsync(audit, 1);
 
         // Assert
-        toEverything.Select(record => record.Position).ShouldBe([1, 2, 3]);
-        toEverythingToo.Select(record => record.Position).ShouldBe([1, 2, 3]);
-        toOrders.Select(record => record.Position).ShouldBe([1, 3]);
-        toAudit.Single().Position.ShouldBe(2);
+        toEverything.Select(record => record.Sequence).ShouldBe([1, 2, 3]);
+        toEverythingToo.Select(record => record.Sequence).ShouldBe([1, 2, 3]);
+        toOrders.Select(record => record.Sequence).ShouldBe([1, 3]);
+        toAudit.Single().Sequence.ShouldBe(2);
         A.CallTo(() => _store.ReadAllAsync(A<Direction>._, A<long>._, A<long>._, A<int>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => _store.ReadPointersAsync(A<long>._, A<long>._, A<int>._, A<CancellationToken>._)).MustNotHaveHappened();
         A.CallTo(() => _store.ReadAsStoredAsync(A<string>._, A<long>._, A<int>._, A<CancellationToken>._)).MustNotHaveHappened();
@@ -110,7 +110,7 @@ public sealed class StreamRouterTests : IAsyncDisposable
         var toMetadata = await NextAsync(metadata, 1);
 
         // Assert
-        toData.Select(record => record.Position).ShouldBe([1, 3]);
+        toData.Select(record => record.Sequence).ShouldBe([1, 3]);
         toMetadata.Single().Stream.ShouldBe("$$orders-1");
         data.Events.TryRead(out _).ShouldBeFalse();
         A.CallTo(() => _store.ReadPointersAsync(A<long>._, A<long>._, A<int>._, A<CancellationToken>._)).MustNotHaveHappened();
@@ -141,7 +141,7 @@ public sealed class StreamRouterTests : IAsyncDisposable
         // Assert
         toStream.Single().Stream.ShouldBe("orders-1");
         toCategory.Select(record => record.Stream).ShouldBe(["orders-1", "Orders-2"]);
-        toType.Select(record => record.Position).ShouldBe([1, 2]);
+        toType.Select(record => record.Sequence).ShouldBe([1, 2]);
     }
 
     [Fact]
@@ -164,9 +164,9 @@ public sealed class StreamRouterTests : IAsyncDisposable
         var records = Enumerable.Range(0, count).Select(revision => Record("orders-1", revision, revision + 1)).ToList();
         var last = Record("orders-2", 0, count + 1);
         A.CallTo(() => _store.ReadPointersAsync(1, count + 1, StreamRouter.PointerPage, A<CancellationToken>._))
-            .Returns(records.Take(StreamRouter.PointerPage).Select(record => Pointer("orders-1", record.Revision, record.Position)).ToList());
+            .Returns(records.Take(StreamRouter.PointerPage).Select(record => Pointer("orders-1", record.Revision, record.Sequence)).ToList());
         A.CallTo(() => _store.ReadPointersAsync(StreamRouter.PointerPage + 1, count + 1, StreamRouter.PointerPage, A<CancellationToken>._))
-            .Returns([.. records.Skip(StreamRouter.PointerPage).Select(record => Pointer("orders-1", record.Revision, record.Position)), Pointer("orders-2", 0, count + 1)]);
+            .Returns([.. records.Skip(StreamRouter.PointerPage).Select(record => Pointer("orders-1", record.Revision, record.Sequence)), Pointer("orders-2", 0, count + 1)]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 0, StreamRouter.PointerPage, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, count - 1), records.Take(StreamRouter.PointerPage).ToList()));
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", StreamRouter.PointerPage, 1, A<CancellationToken>._))

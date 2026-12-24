@@ -26,8 +26,8 @@ public sealed class DeletionTests(SqlServerTestDatabase database)
         // Assert
         await Should.ThrowAsync<StreamDeletedException>(() => sut.ReadAsync(stream, Direction.Forwards, null, 10, TestContext.Current.CancellationToken));
         await Should.ThrowAsync<StreamDeletedException>(() => sut.AppendAsync(stream, StreamState.Any, [TestEvents.Event()], TestContext.Current.CancellationToken));
-        (await sut.ReadAllAsync(Direction.Forwards, appended.Position - 1, appended.Position, 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
-        (await sut.GetVirtualStreamRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, category), appended.Position, TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await sut.ReadAllAsync(Direction.Forwards, appended.Sequence - 1, appended.Sequence, 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await sut.GetVirtualStreamRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, category), appended.Sequence, TestContext.Current.CancellationToken)).ShouldBeNull();
         await Should.ThrowAsync<StreamDeletedException>(() => sut.ArchiveAsync(stream, StreamState.Any, TestContext.Current.CancellationToken));
     }
 

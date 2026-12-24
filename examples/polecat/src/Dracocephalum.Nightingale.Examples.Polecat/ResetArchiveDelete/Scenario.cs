@@ -71,7 +71,7 @@ public static class Scenario
 
         await client.AppendToStreamAsync(stream, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
         var appended = await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
-        await ExampleMark.WaitUntilCoversAsync(client, appended.Position, cancellationToken).ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         var before = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended two events to {stream} and one to orders-2; once the store's mark covered them, $ce-orders holds {before}.").ConfigureAwait(false);
 

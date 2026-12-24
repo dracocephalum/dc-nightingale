@@ -6,5 +6,5 @@ namespace Dracocephalum.Nightingale;
 /// </summary>
 /// <param name="Stream">The stream written: the stream itself, or for a metadata set its metadata stream.</param>
 /// <param name="Revision">Zero-based revision of the last event written to it.</param>
-/// <param name="Position">Global position of the last event written to it.</param>
-public sealed record StreamAppendResult(string Stream, long Revision, long Position);
+/// <param name="Sequence">The sequence of the last event written to it: its number in its store partition's sequence.</param>
+public sealed record StreamAppendResult(string Stream, long Revision, long Sequence);

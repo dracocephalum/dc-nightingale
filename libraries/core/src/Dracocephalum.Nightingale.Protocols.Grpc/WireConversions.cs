@@ -58,7 +58,7 @@ public static class WireConversions
             Id = record.Id.ToString("D"),
             Stream = record.Stream,
             Revision = record.Revision,
-            Position = record.Position,
+            Sequence = record.Sequence,
             EventType = record.Type,
             Created = Timestamp.FromDateTimeOffset(record.Created),
             Data = ByteString.CopyFrom(record.Data.Span),
@@ -85,7 +85,7 @@ public static class WireConversions
             Guid.ParseExact(recorded.Id, "D"),
             recorded.Stream,
             recorded.Revision,
-            recorded.Position,
+            recorded.Sequence,
             recorded.EventType,
             recorded.Created.ToDateTimeOffset(),
             recorded.Data.Memory,
@@ -356,7 +356,7 @@ public static class WireConversions
     public static ParkedMessageInfo ToParkedMessageInfo(this ParkedMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return new ParkedMessageInfo(message.Number, Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.ParkedAt?.ToDateTimeOffset() ?? default, message.Position, message.Revision);
+        return new ParkedMessageInfo(message.Number, Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.ParkedAt?.ToDateTimeOffset() ?? default, message.Sequence, message.Revision);
     }
 
     /// <summary>Maps an outbox message from its wire form.</summary>
@@ -365,7 +365,7 @@ public static class WireConversions
     public static OutboxMessageInfo ToOutboxMessageInfo(this OutboxMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return new OutboxMessageInfo(message.Number, Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.DueAt?.ToDateTimeOffset() ?? default, message.Position, message.Revision);
+        return new OutboxMessageInfo(message.Number, Guid.Parse(message.EventId), message.Reason, message.RetryCount, message.DueAt?.ToDateTimeOffset() ?? default, message.Sequence, message.Revision);
     }
 
     /// <summary>Maps a stream's metadata to its wire form. Nothing is checked here; the server checks what it stores.</summary>

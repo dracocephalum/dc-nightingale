@@ -93,7 +93,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         response.Revision.ShouldBe(1);
-        response.Position.ShouldBe(40);
+        response.Sequence.ShouldBe(40);
         var appended = captured.ShouldNotBeNull();
         appended.Count.ShouldBe(2);
         appended[0].Id.ShouldBe(id);
@@ -142,7 +142,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         (metadata.Stream, metadata.Expected, metadata.Metadata.MaxCount).ShouldBe(("payments-1", StreamState.Any, 5));
         appends[2].ShouldBeOfType<StreamAppend.OfEvents>().Events.ShouldHaveSingleItem().Type.ShouldBe("refund_issued");
         checks.ShouldNotBeNull().ShouldBe([new StreamCheck("ledger-1", StreamState.NoStream)]);
-        response.Appended.Select(appended => (appended.Stream, appended.Revision, appended.Position)).ShouldBe([("orders-1", 5L, 41L), ("$$payments-1", 0L, 42L), ("refunds-1", 0L, 43L)]);
+        response.Appended.Select(appended => (appended.Stream, appended.Revision, appended.Sequence)).ShouldBe([("orders-1", 5L, 41L), ("$$payments-1", 0L, 42L), ("refunds-1", 0L, 43L)]);
     }
 
     [Fact]
@@ -426,7 +426,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         messages[1].Event.ShouldSatisfyAllConditions(
             record => record.Id.ShouldBe(first.Id.ToString("D")),
             record => record.Revision.ShouldBe(0),
-            record => record.Position.ShouldBe(10),
+            record => record.Sequence.ShouldBe(10),
             record => record.EventType.ShouldBe("order_placed"),
             record => record.Created.ToDateTimeOffset().ShouldBe(Created),
             record => record.Metadata.ToStringUtf8().ShouldBe("{\"source\":\"test\"}"));
@@ -498,7 +498,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages[0].Range.Last.ShouldBe(5000);
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([7, 900, 4500]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([7, 900, 4500]);
     }
 
     [Fact]
@@ -527,7 +527,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         catchUp[0].Confirmed.StreamLast.ShouldBe(3000);
         catchUp[1].Checkpoint.Position.ShouldBe(3000);
         catchUp[2].CaughtUp.StreamLast.ShouldBe(3000);
-        live[0].Event.Position.ShouldBe(3001);
+        live[0].Event.Sequence.ShouldBe(3001);
         live[1].Checkpoint.Position.ShouldBe(3003);
         live[2].CaughtUp.StreamLast.ShouldBe(3003);
     }
@@ -546,7 +546,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(20));
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 7, 9]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([5, 7, 9]);
     }
 
     [Fact]
@@ -562,7 +562,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$all", Direction = ReadDirection.Backwards, End = new(), Count = 2 });
 
         // Assert
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([20, 18]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([20, 18]);
     }
 
     [Fact]
@@ -734,9 +734,9 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         catchUp[0].Confirmed.StreamLast.ShouldBe(2);
-        catchUp.Skip(1).Take(2).Select(message => message.Event.Position).ShouldBe([1, 2]);
+        catchUp.Skip(1).Take(2).Select(message => message.Event.Sequence).ShouldBe([1, 2]);
         catchUp[3].CaughtUp.StreamLast.ShouldBe(2);
-        live[0].Event.Position.ShouldBe(3);
+        live[0].Event.Sequence.ShouldBe(3);
         live[1].CaughtUp.StreamLast.ShouldBe(3);
     }
 
@@ -756,7 +756,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(5), head => head.Last.ShouldBe(17));
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 9, 17]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([5, 9, 17]);
     }
 
     [Fact]
@@ -806,9 +806,9 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert: never the global head, 20, 30 or 40.
         catchUp[0].Confirmed.StreamLast.ShouldBe(17);
-        catchUp.Skip(1).Take(2).Select(message => message.Event.Position).ShouldBe([5, 17]);
+        catchUp.Skip(1).Take(2).Select(message => message.Event.Sequence).ShouldBe([5, 17]);
         catchUp[3].CaughtUp.StreamLast.ShouldBe(17);
-        live[0].Event.Position.ShouldBe(35);
+        live[0].Event.Sequence.ShouldBe(35);
         live[1].CaughtUp.StreamLast.ShouldBe(35);
     }
 
@@ -943,7 +943,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Assert
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(2));
         messages.Skip(1).Select(message => message.Event.Ordinal).ShouldBe([0, 1, 2]);
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 9, 17]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([5, 9, 17]);
         messages.Skip(1).ShouldAllBe(message => message.Event.HasOrdinal);
     }
 
@@ -1063,7 +1063,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         catchUp.Skip(1).Take(2).Select(message => message.Event.Ordinal).ShouldBe([0, 1]);
         catchUp[3].CaughtUp.StreamLast.ShouldBe(1);
         live[0].Event.Ordinal.ShouldBe(2);
-        live[0].Event.Position.ShouldBe(25);
+        live[0].Event.Sequence.ShouldBe(25);
         live[1].CaughtUp.StreamLast.ShouldBe(2);
         reads.ShouldBe(2);
     }
@@ -1103,7 +1103,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Assert: found on the next look, not waited for behind an append that never comes.
         messages.Count.ShouldBe(3);
         messages[^1].Event.Ordinal.ShouldBe(8);
-        messages[^1].Event.Position.ShouldBe(20);
+        messages[^1].Event.Sequence.ShouldBe(20);
     }
 
     [Fact]
@@ -1149,7 +1149,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         response.Revision.ShouldBe(0);
-        response.Position.ShouldBe(41);
+        response.Sequence.ShouldBe(41);
         var stored = captured.ShouldNotBeNull();
         stored.MaxAge.ShouldBe(TimeSpan.FromHours(1));
         stored.MaxCount.ShouldBe(10);
@@ -1305,7 +1305,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Assert
         _serverOptions.Deletion.Allowed.ShouldBe(DeletionLevel.None);
         response.Revision.ShouldBe(2);
-        response.Position.ShouldBe(40);
+        response.Sequence.ShouldBe(40);
     }
 
     [Theory]
@@ -1406,7 +1406,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var messages = await ReadAll(client, new ReadRequest { Stream = "$de", Start = new(), Count = 10 });
 
         // Assert
-        messages.Skip(1).Select(message => message.Event.Position).ShouldBe([5, 17]);
+        messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([5, 17]);
     }
 
     [Fact]

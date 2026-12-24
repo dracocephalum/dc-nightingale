@@ -125,8 +125,10 @@ says stop and in fact skips would lose events in the name of stopping.
 
 **Reference:** a position in `$all` is a pair, commit and prepare.
 
-**Nightingale:** a single signed 64-bit number, the store's global sequence.
-The client type keeps the name `Position` but holds one value. The head of
+**Nightingale:** a single signed 64-bit number, an event's number in its
+store partition's sequence. An event carries it as `Sequence`, the store
+providers' own name for it, and `$all` is read by it as a `StreamPosition`
+of that kind; the reference's `Position` type has no counterpart. The head of
 `$all` is the sequence head, the position up to which every event is
 committed; 0 means no events yet.
 

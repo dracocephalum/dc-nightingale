@@ -266,7 +266,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
                 MarkDone(GetKey(flight.Record));
                 if (flight.FromOutbox)
                 {
-                    toDequeue.Add(flight.Record.Position);
+                    toDequeue.Add(flight.Record.Sequence);
                 }
             }
         }
@@ -306,7 +306,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
                         MarkDone(GetKey(flight.Record));
                         if (flight.FromOutbox)
                         {
-                            toDequeue.Add(flight.Record.Position);
+                            toDequeue.Add(flight.Record.Sequence);
                         }
 
                         break;
@@ -410,7 +410,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         _byOrdinal
             ? record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.")
             : _byPosition
-                ? record.Position
+                ? record.Sequence
                 : record.Revision;
 
     private void MarkDone(long key)
@@ -495,7 +495,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
             // Parking moves a message off the outbox in the same write, so one that came from
             // there and failed again is back where it was, with its new reason and count.
             var parked = await _groups.ParkAsync(
-                new SubscriptionParkedMessage(_definition.Id, flight.Record.Position, flight.Record.Revision, flight.Record.Ordinal, flight.Record.Id, reason, flight.Attempts, _time.GetUtcNow()),
+                new SubscriptionParkedMessage(_definition.Id, flight.Record.Sequence, flight.Record.Revision, flight.Record.Ordinal, flight.Record.Id, reason, flight.Attempts, _time.GetUtcNow()),
                 _owner,
                 CancellationToken.None).ConfigureAwait(false);
             await RequireOwnedAsync(parked).ConfigureAwait(false);

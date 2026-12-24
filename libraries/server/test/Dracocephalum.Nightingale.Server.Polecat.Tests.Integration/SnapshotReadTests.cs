@@ -65,12 +65,12 @@ public sealed class SnapshotReadTests : IAsyncLifetime
         await Task.Delay(HeldFor, TestContext.Current.CancellationToken);
         var whileOpen = await tail.RefreshAsync(TestContext.Current.CancellationToken);
         await held.Transaction.CommitAsync(TestContext.Current.CancellationToken);
-        var after = await ReachAsync(tail, above.Position);
+        var after = await ReachAsync(tail, above.Sequence);
 
         // Assert
         Host.Services.GetRequiredService<SequenceTails>().Strategy.ShouldNotBeNull().Kind.ShouldBe(HeadStrategyKind.PartitionHorizon);
         whileOpen.ShouldBeLessThan(held.Position, "the open append is a gap the head must not pass");
-        after.ShouldBeGreaterThanOrEqualTo(above.Position);
+        after.ShouldBeGreaterThanOrEqualTo(above.Sequence);
     }
 
     [Fact]
@@ -84,11 +84,11 @@ public sealed class SnapshotReadTests : IAsyncLifetime
         // Act
         var clock = Stopwatch.StartNew();
         await held.DisposeAsync();
-        var after = await ReachAsync(tail, above.Position);
+        var after = await ReachAsync(tail, above.Sequence);
         clock.Stop();
 
         // Assert: given up at the next look, the slow interval at most, not after the threshold.
-        after.ShouldBeGreaterThanOrEqualTo(above.Position);
+        after.ShouldBeGreaterThanOrEqualTo(above.Sequence);
         clock.Elapsed.ShouldBeLessThan(StaleThresholdHorizon.DefaultThreshold);
     }
 
@@ -112,12 +112,12 @@ public sealed class SnapshotReadTests : IAsyncLifetime
         await Task.Delay(HeldFor, TestContext.Current.CancellationToken);
         var whileOpen = tail.Head;
         await held.Transaction.CommitAsync(TestContext.Current.CancellationToken);
-        var after = await ReachAsync(tail, above.Position);
+        var after = await ReachAsync(tail, above.Sequence);
         await tails.StopAsync(TestContext.Current.CancellationToken);
 
         // Assert
         whileOpen.ShouldBeLessThan(held.Position, "the reads wait on the open row, so the threshold never runs");
-        after.ShouldBeGreaterThanOrEqualTo(above.Position);
+        after.ShouldBeGreaterThanOrEqualTo(above.Sequence);
     }
 
     [Fact]
@@ -132,10 +132,10 @@ public sealed class SnapshotReadTests : IAsyncLifetime
         // Act
         await held.Transaction.CommitAsync(TestContext.Current.CancellationToken);
         await held.DisposeAsync();
-        await ReachAsync(tail, above.Position);
+        await ReachAsync(tail, above.Sequence);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        await tail.WaitForNumberedAsync(above.Position, timeout.Token);
+        await tail.WaitForNumberedAsync(above.Sequence, timeout.Token);
         var ordinals = await ReadCategoryOrdinalsAsync("late");
 
         // Assert: the late append first, as its position says; under a head that had given it up

@@ -103,7 +103,7 @@ public static class Scenario
         var aclRefusal = await CaptureFailureAsync(() => client.SetStreamMetadataAsync(stream, StreamState.Any, new Nightingale.StreamMetadata { Custom = new JsonObject { ["$acl"] = new JsonObject { ["$r"] = "$all" } } }, cancellationToken)).ConfigureAwait(false);
         await output.WriteLineAsync($"7. A set carrying $acl was refused with {aclRefusal}: this server does not enforce stream access control lists, and does not store one as if it did.").ConfigureAwait(false);
 
-        await ExampleMark.WaitUntilCoversAsync(client, second.Position, cancellationToken).ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, second.Sequence, cancellationToken).ConfigureAwait(false);
         var all = await CountAsync(client, StreamNames.All, cancellationToken).ConfigureAwait(false);
         var dataEvents = await CountAsync(client, StreamNames.DataEvents, cancellationToken).ConfigureAwait(false);
         var metadataEvents = await CountAsync(client, StreamNames.MetadataEvents, cancellationToken).ConfigureAwait(false);
@@ -121,7 +121,7 @@ public static class Scenario
             }
         }
 
-        await ExampleMark.WaitUntilCoversAsync(client, trim.Position, cancellationToken).ConfigureAwait(false);
+        await ExampleMark.WaitUntilCoversAsync(client, trim.Sequence, cancellationToken).ConfigureAwait(false);
         var category = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"9. Appended five events to {trimmed} and set a $maxCount of 2: a read from the start returns revisions {string.Join(", ", kept)}, the last two; $ce-orders still holds all {category} events of the category, since metadata is the business of the stream's own reads.").ConfigureAwait(false);
 

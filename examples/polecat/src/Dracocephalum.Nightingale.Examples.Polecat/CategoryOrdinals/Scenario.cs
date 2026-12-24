@@ -159,7 +159,7 @@ public static class Scenario
                 head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(timeout.Token).ConfigureAwait(false))
                 {
-                    events.Add((record.Ordinal ?? throw new InvalidOperationException("An ordinal read returned an event without its ordinal."), record.Position));
+                    events.Add((record.Ordinal ?? throw new InvalidOperationException("An ordinal read returned an event without its ordinal."), record.Sequence));
                 }
             }
 

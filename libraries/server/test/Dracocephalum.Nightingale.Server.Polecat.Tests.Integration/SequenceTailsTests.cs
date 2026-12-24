@@ -30,14 +30,14 @@ public sealed class SequenceTailsTests(SqlServerTestDatabase database)
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var head = tail.Head;
-        while (head < appended.Position)
+        while (head < appended.Sequence)
         {
             head = await tail.WaitForAdvanceAsync(head, timeout.Token);
         }
 
         // Assert
-        appended.Position.ShouldBeGreaterThan(before);
-        head.ShouldBeGreaterThanOrEqualTo(appended.Position);
+        appended.Sequence.ShouldBeGreaterThan(before);
+        head.ShouldBeGreaterThanOrEqualTo(appended.Sequence);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class SequenceTailsTests(SqlServerTestDatabase database)
 
         // Act: the row is written at the look after the one that reached the append, or at it.
         var kept = 0L;
-        for (var attempt = 0; attempt < 100 && kept < appended.Position; attempt++)
+        for (var attempt = 0; attempt < 100 && kept < appended.Sequence; attempt++)
         {
             await Task.Delay(100, TestContext.Current.CancellationToken);
             await using var context = await contexts.CreateDbContextAsync(TestContext.Current.CancellationToken);
@@ -59,7 +59,7 @@ public sealed class SequenceTailsTests(SqlServerTestDatabase database)
 
         // Assert
         tails.Strategy.ShouldNotBeNull().Kind.ShouldBe(HeadStrategyKind.PartitionHorizon);
-        kept.ShouldBeGreaterThanOrEqualTo(appended.Position);
+        kept.ShouldBeGreaterThanOrEqualTo(appended.Sequence);
     }
 
     [Fact]
@@ -72,14 +72,14 @@ public sealed class SequenceTailsTests(SqlServerTestDatabase database)
         var last = await sut.AppendAsync(stream, StreamState.StreamRevision(0), [TestEvents.Event(), TestEvents.Event()], TestContext.Current.CancellationToken);
 
         // Act
-        var forwards = await sut.ReadAllAsync(Direction.Forwards, first.Position, last.Position, 2, TestContext.Current.CancellationToken);
-        var rest = await sut.ReadAllAsync(Direction.Forwards, forwards[^1].Position + 1, last.Position, 2, TestContext.Current.CancellationToken);
-        var backwards = await sut.ReadAllAsync(Direction.Backwards, last.Position, last.Position, 3, TestContext.Current.CancellationToken);
-        var bounded = await sut.ReadAllAsync(Direction.Forwards, first.Position, first.Position, 10, TestContext.Current.CancellationToken);
+        var forwards = await sut.ReadAllAsync(Direction.Forwards, first.Sequence, last.Sequence, 2, TestContext.Current.CancellationToken);
+        var rest = await sut.ReadAllAsync(Direction.Forwards, forwards[^1].Sequence + 1, last.Sequence, 2, TestContext.Current.CancellationToken);
+        var backwards = await sut.ReadAllAsync(Direction.Backwards, last.Sequence, last.Sequence, 3, TestContext.Current.CancellationToken);
+        var bounded = await sut.ReadAllAsync(Direction.Forwards, first.Sequence, first.Sequence, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        forwards.Select(record => record.Position).ShouldBe([first.Position, first.Position + 1]);
-        rest.ShouldHaveSingleItem().Position.ShouldBe(last.Position);
+        forwards.Select(record => record.Sequence).ShouldBe([first.Sequence, first.Sequence + 1]);
+        rest.ShouldHaveSingleItem().Sequence.ShouldBe(last.Sequence);
         backwards.Select(record => record.Revision).ShouldBe([2, 1, 0]);
         bounded.ShouldHaveSingleItem().Stream.ShouldBe(stream);
     }

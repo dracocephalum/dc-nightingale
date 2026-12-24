@@ -52,7 +52,7 @@ public sealed class AppendOrderTests
                 later.ShouldNotBeNull().SessionId.ShouldBe(holder.SessionId);
 
                 await hold.RollbackAsync(TestContext.Current.CancellationToken);
-                (await appending).Position.ShouldBeGreaterThan(0);
+                (await appending).Sequence.ShouldBeGreaterThan(0);
             }
 
             await host.StopAsync(TestContext.Current.CancellationToken);

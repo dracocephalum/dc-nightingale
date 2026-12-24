@@ -28,10 +28,10 @@ public sealed class AllFilterTests(SqlServerTestDatabase database)
         await sut.AppendAsync(category, StreamState.NoStream, [TestEvents.Event("placed")], TestContext.Current.CancellationToken);
         await sut.AppendAsync(category + "x-1", StreamState.NoStream, [TestEvents.Event("placed")], TestContext.Current.CancellationToken);
         var last = await sut.AppendAsync(category + "-2", StreamState.NoStream, [TestEvents.Event("placed")], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(last.Position);
+        var head = await ReachAsync(last.Sequence);
 
         // Act
-        var scanned = await sut.ScanAllAsync(StreamFilter.Prefix(category + "-"), Direction.Forwards, first.Position, head, 1000, 10, TestContext.Current.CancellationToken);
+        var scanned = await sut.ScanAllAsync(StreamFilter.Prefix(category + "-"), Direction.Forwards, first.Sequence, head, 1000, 10, TestContext.Current.CancellationToken);
 
         // Assert
         scanned.Events.Select(record => record.Stream).ShouldBe([category + "-1", category + "-2"]);
@@ -46,10 +46,10 @@ public sealed class AllFilterTests(SqlServerTestDatabase database)
         var sut = database.Store;
         var literal = await sut.AppendAsync(stem + "_a-1", StreamState.NoStream, [TestEvents.Event("placed")], TestContext.Current.CancellationToken);
         var lookalike = await sut.AppendAsync(stem + "xa-1", StreamState.NoStream, [TestEvents.Event("placed")], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(lookalike.Position);
+        var head = await ReachAsync(lookalike.Sequence);
 
         // Act
-        var scanned = await sut.ScanAllAsync(StreamFilter.Prefix(stem + "_"), Direction.Forwards, literal.Position, head, 1000, 10, TestContext.Current.CancellationToken);
+        var scanned = await sut.ScanAllAsync(StreamFilter.Prefix(stem + "_"), Direction.Forwards, literal.Sequence, head, 1000, 10, TestContext.Current.CancellationToken);
 
         // Assert
         scanned.Events.ShouldHaveSingleItem().Stream.ShouldBe(stem + "_a-1");
@@ -63,8 +63,8 @@ public sealed class AllFilterTests(SqlServerTestDatabase database)
         var sut = database.Store;
         var a = await sut.AppendAsync("flt" + suffix + "-1", StreamState.NoStream, [TestEvents.Event("placed_" + suffix), TestEvents.Event("paid_" + suffix)], TestContext.Current.CancellationToken);
         var b = await sut.AppendAsync("flt" + suffix + "-2", StreamState.NoStream, [TestEvents.Event("placed_" + suffix)], TestContext.Current.CancellationToken);
-        var head = await ReachAsync(b.Position);
-        var from = a.Position - 1;
+        var head = await ReachAsync(b.Sequence);
+        var from = a.Sequence - 1;
 
         // Act
         var byType = await sut.ScanAllAsync(EventTypeFilter.Prefix("placed_" + suffix), Direction.Forwards, from, head, 1000, 10, TestContext.Current.CancellationToken);
@@ -72,9 +72,9 @@ public sealed class AllFilterTests(SqlServerTestDatabase database)
         var backwards = await sut.ScanAllAsync(StreamFilter.Prefix("flt" + suffix + "-"), Direction.Backwards, head, head, (int)(head - from + 1), 10, TestContext.Current.CancellationToken);
 
         // Assert
-        byType.Events.Select(record => record.Position).ShouldBe([a.Position - 1, b.Position]);
-        byRegex.Events.ShouldHaveSingleItem().Position.ShouldBe(a.Position);
-        backwards.Events.Select(record => record.Position).ShouldBe([b.Position, a.Position, a.Position - 1]);
+        byType.Events.Select(record => record.Sequence).ShouldBe([a.Sequence - 1, b.Sequence]);
+        byRegex.Events.ShouldHaveSingleItem().Sequence.ShouldBe(a.Sequence);
+        backwards.Events.Select(record => record.Sequence).ShouldBe([b.Sequence, a.Sequence, a.Sequence - 1]);
         backwards.Through.ShouldBe(from);
     }
 

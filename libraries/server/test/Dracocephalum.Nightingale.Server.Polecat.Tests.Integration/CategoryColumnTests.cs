@@ -30,7 +30,7 @@ public sealed class CategoryColumnTests(SqlServerTestDatabase database)
 
         // Act
         await using var context = await database.Services.GetRequiredService<IDbContextFactory<EventsDbContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
-        var stored = await context.EventRows.AsNoTracking().Where(row => row.SeqId == appended.Position).Select(row => row.Category).SingleAsync(TestContext.Current.CancellationToken);
+        var stored = await context.EventRows.AsNoTracking().Where(row => row.SeqId == appended.Sequence).Select(row => row.Category).SingleAsync(TestContext.Current.CancellationToken);
 
         // Assert
         stored.ShouldBe(StreamNames.CategoryOf(stream));

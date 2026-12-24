@@ -81,9 +81,9 @@ public sealed class VirtualStreamReaderTests
 
         // Assert: a stream's first event only, the deleted stream's at 4 and the other tenant's
         // at 5 left out; and one correlation's events.
-        streams.Select(record => record.Position).ShouldBe([1, 2, 6]);
-        orders.Select(record => record.Position).ShouldBe([1, 6]);
-        correlation.Select(record => record.Position).ShouldBe([3]);
+        streams.Select(record => record.Sequence).ShouldBe([1, 2, 6]);
+        orders.Select(record => record.Sequence).ShouldBe([1, 6]);
+        correlation.Select(record => record.Sequence).ShouldBe([3]);
     }
 
     [Fact]
@@ -98,8 +98,8 @@ public sealed class VirtualStreamReaderTests
         var head = await every.GetRangeAsync(Orders, 100, TestContext.Current.CancellationToken);
 
         // Assert: the archived event at 4 is in neither; the other tenant's at 5 is in the wildcard's.
-        own.Select(record => record.Position).ShouldBe([1, 2, 3, 6, 7, 8]);
-        all.Select(record => record.Position).ShouldBe([1, 2, 3, 5, 6, 7, 8]);
+        own.Select(record => record.Sequence).ShouldBe([1, 2, 3, 6, 7, 8]);
+        all.Select(record => record.Sequence).ShouldBe([1, 2, 3, 5, 6, 7, 8]);
         head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 1, 8));
     }
 
@@ -126,15 +126,15 @@ public sealed class VirtualStreamReaderTests
         // Assert: not the shipment at 2, the deleted stream's event at 4, the other tenant's at 5
         // nor the bare name at 9; the stretch ends at the window, the head, or the last event kept
         // when as many were kept as asked for.
-        whole.Events.Select(record => record.Position).ShouldBe([1, 3, 6, 7, 8]);
+        whole.Events.Select(record => record.Sequence).ShouldBe([1, 3, 6, 7, 8]);
         whole.Through.ShouldBe(100);
-        counted.Events.Select(record => record.Position).ShouldBe([1, 3]);
+        counted.Events.Select(record => record.Sequence).ShouldBe([1, 3]);
         counted.Through.ShouldBe(3);
-        windowed.Events.Select(record => record.Position).ShouldBe([1, 3]);
+        windowed.Events.Select(record => record.Sequence).ShouldBe([1, 3]);
         windowed.Through.ShouldBe(4);
-        toTheHead.Events.Select(record => record.Position).ShouldBe([7, 8]);
+        toTheHead.Events.Select(record => record.Sequence).ShouldBe([7, 8]);
         toTheHead.Through.ShouldBe(8);
-        backwards.Events.Select(record => record.Position).ShouldBe([8, 7, 6]);
+        backwards.Events.Select(record => record.Sequence).ShouldBe([8, 7, 6]);
         backwards.Through.ShouldBe(6);
     }
 
@@ -154,9 +154,9 @@ public sealed class VirtualStreamReaderTests
 
         // Assert: the regular expression is matched in process, and the events it kept come back
         // hydrated like any other, in position order, as many as asked for.
-        byType.Events.Select(record => record.Position).ShouldBe([1, 3, 6, 7]);
-        byStreamRegex.Events.Select(record => record.Position).ShouldBe([6, 7, 8]);
-        byTypeRegexCounted.Events.ShouldHaveSingleItem().Position.ShouldBe(3);
+        byType.Events.Select(record => record.Sequence).ShouldBe([1, 3, 6, 7]);
+        byStreamRegex.Events.Select(record => record.Sequence).ShouldBe([6, 7, 8]);
+        byTypeRegexCounted.Events.ShouldHaveSingleItem().Sequence.ShouldBe(3);
         byTypeRegexCounted.Through.ShouldBe(3);
         byTypeRegexCounted.Events[0].Stream.ShouldBe("orders-1");
         nothing.Events.ShouldBeEmpty();
@@ -185,9 +185,9 @@ public sealed class VirtualStreamReaderTests
         var byType = await _sut.ReadAsync(Placed, Direction.Forwards, 0, 100, 10, TestContext.Current.CancellationToken);
 
         // Assert
-        forwards.Select(record => record.Position).ShouldBe([3, 6, 7]);
-        firstTwo.Select(record => record.Position).ShouldBe([1, 3]);
-        backwards.Select(record => record.Position).ShouldBe([7, 6]);
+        forwards.Select(record => record.Sequence).ShouldBe([3, 6, 7]);
+        firstTwo.Select(record => record.Sequence).ShouldBe([1, 3]);
+        backwards.Select(record => record.Sequence).ShouldBe([7, 6]);
         byType.Select(record => record.Stream).ShouldBe(["orders-1", "orders-4"]);
         forwards.ShouldAllBe(record => record.Ordinal == null);
     }
@@ -202,7 +202,7 @@ public sealed class VirtualStreamReaderTests
         // reserved metadata keys come last.
         record.Stream.ShouldBe("orders-1");
         record.Revision.ShouldBe(1);
-        record.Position.ShouldBe(3);
+        record.Sequence.ShouldBe(3);
         record.Type.ShouldBe("order_paid");
         Encoding.UTF8.GetString(record.Data.Span).ShouldBe("{\"n\":3}");
         record.Metadata.ToJsonString().ShouldBe("{\"source\":\"test\",\"$correlationId\":\"c-3\",\"$causationId\":\"k-3\"}");
@@ -243,7 +243,7 @@ public sealed class VirtualStreamReaderTests
         // Assert: ordinal 2 is the deleted event, a hole; the event at 8 is not numbered yet.
         forwards.Select(record => record.Ordinal).ShouldBe([1, 3, 4]);
         backwards.Select(record => record.Ordinal).ShouldBe([3, 1]);
-        byType.Select(record => (record.Position, record.Ordinal)).ShouldBe([(1, 0), (6, 2)]);
+        byType.Select(record => (record.Sequence, record.Ordinal)).ShouldBe([(1, 0), (6, 2)]);
     }
 
     [Fact]
@@ -257,10 +257,10 @@ public sealed class VirtualStreamReaderTests
 
         // Assert: $all is every live event of the tenant, whatever its stream.
         mark.ShouldBe(6);
-        toMark.Select(record => record.Position).ShouldBe([1, 3, 6]);
-        toHead.Select(record => record.Position).ShouldBe([1, 3]);
+        toMark.Select(record => record.Sequence).ShouldBe([1, 3, 6]);
+        toHead.Select(record => record.Sequence).ShouldBe([1, 3]);
         above.ShouldBeEmpty();
-        all.Select(record => record.Position).ShouldBe([1, 2, 3, 6]);
+        all.Select(record => record.Sequence).ShouldBe([1, 2, 3, 6]);
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class VirtualStreamReaderTests
         var (mark, aboveMark) = await _sut.ReadBelowMarkAsync(Orders, Direction.Backwards, 7, 100, 2, TestContext.Current.CancellationToken);
 
         // Assert: between the mark and 7 this connection cannot say what there is.
-        covered.Select(record => record.Position).ShouldBe([6, 3]);
+        covered.Select(record => record.Sequence).ShouldBe([6, 3]);
         mark.ShouldBe(6);
         aboveMark.ShouldBeEmpty();
     }
@@ -289,7 +289,7 @@ public sealed class VirtualStreamReaderTests
 
         // Assert
         mark.ShouldBe(2);
-        page.Select(record => record.Position).ShouldBe([1]);
+        page.Select(record => record.Sequence).ShouldBe([1]);
         none.ShouldBe(0);
     }
 
@@ -334,10 +334,10 @@ public sealed class VirtualStreamReaderTests
         var metadataEvents = await _sut.ReadAsync(metadata, Direction.Forwards, 1, 100, 10, TestContext.Current.CancellationToken);
 
         // Assert: $all holds the metadata event, the data events do not, $mde holds only it.
-        page.Select(record => record.Position).ShouldBe([10, 8, 7]);
+        page.Select(record => record.Sequence).ShouldBe([10, 8, 7]);
         head.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 1, 8));
         count.ShouldBe(2);
-        all.Select(record => record.Position).ShouldBe([10, 9, 8]);
+        all.Select(record => record.Sequence).ShouldBe([10, 9, 8]);
         metadataEvents.ShouldHaveSingleItem().Stream.ShouldBe("$$orders-1");
     }
 
@@ -373,7 +373,7 @@ public sealed class VirtualStreamReaderTests
 
         // Assert: ordinal 1 is a hole the page goes past, and the head counts it; the other
         // tenant's link is not this tenant's; each record carries the link's ordinal.
-        forwards.Select(record => (record.Position, record.Ordinal)).ShouldBe([(1, 0), (6, 2)]);
+        forwards.Select(record => (record.Sequence, record.Ordinal)).ShouldBe([(1, 0), (6, 2)]);
         backwards.Select(record => record.Ordinal).ShouldBe([2]);
         head.ShouldBe(StreamRange.From(StreamPositionKind.Ordinal, 0, 2));
         listed.Select(record => (record.Stream, record.Ordinal)).ShouldBe([("shipments-1", 1), ("orders-4", 3)]);

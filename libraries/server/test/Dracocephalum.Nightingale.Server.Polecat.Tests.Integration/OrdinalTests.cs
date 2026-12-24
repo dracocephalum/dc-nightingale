@@ -61,7 +61,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         await sut.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed"), TestEvents.Event("order_paid")], TestContext.Current.CancellationToken);
         await sut.AppendAsync("shipments-1", StreamState.NoStream, [TestEvents.Event("shipment_dispatched")], TestContext.Current.CancellationToken);
         var last = await sut.AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-        await NumberedAsync(last.Position);
+        await NumberedAsync(last.Sequence);
 
         // Act
         var byCategory = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
@@ -74,7 +74,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         sut.OrdinalsEnabled.ShouldBeTrue();
         byCategory.Select(record => record.Ordinal).ShouldBe([0L, 1L, 2L]);
         byCategory.Select(record => record.Stream).ShouldBe(["orders-1", "orders-1", "orders-2"]);
-        byCategory.Select(record => record.Position).ShouldBe([1L, 2L, 4L]);
+        byCategory.Select(record => record.Sequence).ShouldBe([1L, 2L, 4L]);
         byType.Select(record => record.Ordinal).ShouldBe([0L, 1L]);
         byType.Select(record => record.Stream).ShouldBe(["orders-1", "orders-2"]);
         backwards.Select(record => record.Ordinal).ShouldBe([2L, 1L]);
@@ -90,13 +90,13 @@ public sealed class OrdinalTests : IAsyncLifetime
         await sut.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
         await sut.AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
         var third = await sut.AppendAsync("orders-3", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-        await NumberedAsync(third.Position);
+        await NumberedAsync(third.Sequence);
         await sut.ArchiveAsync("orders-2", StreamState.Any, TestContext.Current.CancellationToken);
 
         // Act
         var withHole = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         var fourth = await sut.AppendAsync("orders-4", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-        await NumberedAsync(fourth.Position);
+        await NumberedAsync(fourth.Sequence);
         var afterFourth = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         await sut.DeleteAsync("orders-1", StreamState.Any, TestContext.Current.CancellationToken);
         var afterTombstone = await sut.ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
@@ -121,7 +121,7 @@ public sealed class OrdinalTests : IAsyncLifetime
         await sut.AppendAsync("shipments-1", StreamState.NoStream, [Correlated("shipment_dispatched", "checkout-1")], TestContext.Current.CancellationToken);
         await sut.AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
         var last = await sut.AppendAsync("orders-1", StreamState.Any, [TestEvents.Event("order_shipped")], TestContext.Current.CancellationToken);
-        await NumberedAsync(last.Position);
+        await NumberedAsync(last.Sequence);
         var workflow = new VirtualStreamName(VirtualStreamKind.Correlation, "checkout-1");
         var streams = new VirtualStreamName(VirtualStreamKind.Streams, string.Empty);
         var orderStreams = new VirtualStreamName(VirtualStreamKind.CategoryStreams, "orders");
@@ -159,12 +159,12 @@ public sealed class OrdinalTests : IAsyncLifetime
         await sut.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
         await sut.AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
         var third = await sut.AppendAsync("orders-3", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-        await NumberedAsync(third.Position);
+        await NumberedAsync(third.Sequence);
         await sut.DeleteAsync("orders-2", StreamState.Any, TestContext.Current.CancellationToken);
 
         // Act
         var again = await sut.AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-        await NumberedAsync(again.Position);
+        await NumberedAsync(again.Sequence);
         var listed = await sut.ReadByOrdinalAsync(orderStreams, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
         var bounds = await sut.GetOrdinalRangeAsync(orderStreams, TestContext.Current.CancellationToken);
 
@@ -213,13 +213,13 @@ public sealed class OrdinalTests : IAsyncLifetime
             using var first = await TestDatabases.StartProvisionedHostAsync(name, Ordinals);
             using var second = await TestDatabases.StartHostAsync(name, TestDatabases.FastBoot(Ordinals));
             var before = await first.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed"), TestEvents.Event("order_paid")], TestContext.Current.CancellationToken);
-            await NumberedAsync(first.Tail(), before.Position);
+            await NumberedAsync(first.Tail(), before.Sequence);
 
             // Act: the first instance stops, by itself numbering or not; whatever is appended
             // from then on is the second's to number.
             await first.StopAsync(TestContext.Current.CancellationToken);
             var after = await second.Store().AppendAsync("orders-2", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-            await NumberedAsync(second.Tail(), after.Position);
+            await NumberedAsync(second.Tail(), after.Sequence);
             var byCategory = await second.Store().ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
             var byType = await second.Store().ReadByOrdinalAsync(Placed, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
 
@@ -265,11 +265,11 @@ public sealed class OrdinalTests : IAsyncLifetime
             // Act
             var appended = await host.Store().AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
             var whileHeld = host.Tail().Numbered;
-            await NumberedAsync(host.Tail(), appended.Position);
+            await NumberedAsync(host.Tail(), appended.Sequence);
             var byCategory = await host.Store().ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
 
             // Assert: nothing is numbered under another's lease, and everything after it lapses.
-            whileHeld.ShouldBeLessThan(appended.Position);
+            whileHeld.ShouldBeLessThan(appended.Sequence);
             byCategory.Select(record => record.Ordinal).ShouldBe([0L]);
             await host.StopAsync(TestContext.Current.CancellationToken);
         }
@@ -289,12 +289,12 @@ public sealed class OrdinalTests : IAsyncLifetime
         {
             // Act: appended through the first instance, numbered by it, and seen by the second.
             var appended = await Store.AppendAsync("orders-1", StreamState.NoStream, [TestEvents.Event("order_placed")], TestContext.Current.CancellationToken);
-            await NumberedAsync(appended.Position);
-            var theirs = await NumberedAsync(other.Tail(), appended.Position);
+            await NumberedAsync(appended.Sequence);
+            var theirs = await NumberedAsync(other.Tail(), appended.Sequence);
             var byCategory = await other.Store().ReadByOrdinalAsync(Orders, Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
 
             // Assert
-            theirs.ShouldBeGreaterThanOrEqualTo(appended.Position);
+            theirs.ShouldBeGreaterThanOrEqualTo(appended.Sequence);
             byCategory.Select(record => record.Ordinal).ShouldBe([0L]);
         }
         finally
@@ -314,17 +314,17 @@ public sealed class OrdinalTests : IAsyncLifetime
         var pastTheGap = await sut.AppendAsync("shipments-1", StreamState.NoStream, [TestEvents.Event("shipment_sent"), TestEvents.Event("shipment_sent")], TestContext.Current.CancellationToken);
 
         // Act
-        await NumberedAsync(pastTheGap.Position);
+        await NumberedAsync(pastTheGap.Sequence);
         var typeLinks = await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM nightingale.OrdinalLink WHERE [Type] = 1");
         var categoryLinks = await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM nightingale.OrdinalLink WHERE [Type] = 2");
         var shipments = await sut.ReadByOrdinalAsync(new VirtualStreamName(VirtualStreamKind.EventType, "shipment_sent"), Direction.Forwards, 0, 10, TestContext.Current.CancellationToken);
 
         // Assert: one type link and one category link an event, the type's the witness that it is
         // numbered, and nothing for the position given up.
-        pastTheGap.Position.ShouldBe(4, "the refused append's number is gone");
+        pastTheGap.Sequence.ShouldBe(4, "the refused append's number is gone");
         typeLinks.ShouldBe(3);
         categoryLinks.ShouldBe(3);
-        shipments.Select(record => (record.Position, record.Ordinal)).ShouldBe([(3L, (long?)0), (4L, 1)]);
+        shipments.Select(record => (record.Sequence, record.Ordinal)).ShouldBe([(3L, (long?)0), (4L, 1)]);
     }
 
     private IStreamStore Store => _host!.Store();

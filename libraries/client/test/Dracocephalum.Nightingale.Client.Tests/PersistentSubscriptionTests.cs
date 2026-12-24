@@ -159,7 +159,7 @@ public sealed class PersistentSubscriptionTests
         Id = Guid.NewGuid().ToString("D"),
         Stream = stream,
         Revision = revision,
-        Position = position,
+        Sequence = position,
         EventType = "order_placed",
         Created = Timestamp.FromDateTimeOffset(At),
         Data = ByteString.CopyFromUtf8("{}"),

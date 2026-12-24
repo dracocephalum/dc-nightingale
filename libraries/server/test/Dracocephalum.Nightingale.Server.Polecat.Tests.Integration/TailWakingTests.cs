@@ -40,7 +40,7 @@ public sealed class TailWakingTests
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             var head = tail.Head;
-            while (head < appended.Position)
+            while (head < appended.Sequence)
             {
                 head = await tail.WaitForAdvanceAsync(head, timeout.Token);
             }
@@ -49,7 +49,7 @@ public sealed class TailWakingTests
             // its loop when stopped, and the loop is waiting on the tail's signal; the tail tells
             // the signal first, so the loop comes round at once. Without that, this stop lasted
             // the five minutes.
-            head.ShouldBeGreaterThanOrEqualTo(appended.Position);
+            head.ShouldBeGreaterThanOrEqualTo(appended.Sequence);
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             stopping.CancelAfter(TimeSpan.FromSeconds(30));
             await host.StopAsync(stopping.Token);

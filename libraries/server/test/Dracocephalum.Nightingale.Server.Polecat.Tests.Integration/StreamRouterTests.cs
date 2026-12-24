@@ -42,15 +42,15 @@ public sealed class StreamRouterTests
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             var toTheirs = await theirs.Events.ReadAsync(timeout.Token);
             var toTheirCategory = await theirCategory.Events.ReadAsync(timeout.Token);
-            while (routers.For(TenantScope.Default).Routed < marker.Position)
+            while (routers.For(TenantScope.Default).Routed < marker.Sequence)
             {
                 await Task.Delay(50, timeout.Token);
             }
 
             // Assert
             toTheirs.Stream.ShouldBe("orders-1");
-            toTheirs.Position.ShouldBe(appended.Position);
-            toTheirCategory.Position.ShouldBe(appended.Position);
+            toTheirs.Sequence.ShouldBe(appended.Sequence);
+            toTheirCategory.Sequence.ShouldBe(appended.Sequence);
             mine.Events.TryRead(out _).ShouldBeFalse("the other tenant's orders-1 is not mine");
             myCategory.Events.TryRead(out _).ShouldBeFalse("the other tenant's orders are not my category's");
             await host.StopAsync(TestContext.Current.CancellationToken);

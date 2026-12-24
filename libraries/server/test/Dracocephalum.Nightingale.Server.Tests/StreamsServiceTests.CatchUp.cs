@@ -88,7 +88,7 @@ public sealed partial class StreamsServiceTests
                 behind => behind.EventsBehind.ShouldBe(188));
         }
 
-        messages.Where(message => message.ContentCase == ReadResponse.ContentOneofCase.Event).Select(message => message.Event.Position)
+        messages.Where(message => message.ContentCase == ReadResponse.ContentOneofCase.Event).Select(message => message.Event.Sequence)
             .ShouldBe(Enumerable.Range(1, (int)head).Select(position => (long)position));
         messages[^1].CaughtUp.StreamLast.ShouldBe(head);
     }
@@ -206,7 +206,7 @@ public sealed partial class StreamsServiceTests
         var messages = await ReadThroughCaughtUpAsync(call);
 
         // Assert
-        messages[1].Event.Position.ShouldBe(40);
+        messages[1].Event.Sequence.ShouldBe(40);
         messages.Where(message => message.ContentCase == ReadResponse.ContentOneofCase.Checkpoint).Select(message => message.Checkpoint.Position).ShouldBe(checkpointed ? [100] : []);
         messages[^1].CaughtUp.StreamLast.ShouldBe(100);
     }
