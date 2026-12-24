@@ -65,8 +65,10 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             throw NightingaleErrors.FilterNotAllowed(stream);
         }
 
-        // The numbering is the group's for life, so it is checked once, here, the way a read checks it.
-        if (settings.Numbering == Numbering.Ordinal)
+        // The kind of position the group's numbers are is the group's for life, so it is checked
+        // once, here, the way a read checks it, and kept with the start: the stream's own where
+        // none was stated.
+        if (settings.Start.Kind == StreamPositionKind.Ordinal)
         {
             if (!StreamNames.TryParseVirtual(stream, out var numbered) || !numbered.HasOrdinals)
             {
@@ -77,6 +79,15 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             {
                 throw NightingaleErrors.OrdinalsNotEnabled(stream);
             }
+        }
+
+        try
+        {
+            settings = settings with { Start = StreamNames.ResolvePosition(stream, settings.Start) };
+        }
+        catch (ArgumentException exception)
+        {
+            throw NightingaleErrors.InvalidArgument(exception.Message);
         }
 
         try
@@ -129,7 +140,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             throw NightingaleErrors.InvalidArgument("Where a group starts is fixed when it is created; delete the group and create it again to start elsewhere.");
         }
 
-        if (asked.Numbering != Protocols.Grpc.V1.Numbering.Unspecified && asked.Numbering.ToNumbering() != current.Numbering)
+        if (asked.StreamPositionKind.ToStreamPositionKind() is var askedKind and not StreamPositionKind.Any && askedKind != current.Start.Kind)
         {
             throw NightingaleErrors.InvalidArgument("A group's numbering is fixed when it is created; a consumer that wants the other numbering creates another group.");
         }
@@ -404,7 +415,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         // A group numbered by ordinal delivers nothing while its sequence is not numbered: refused
         // with the reason, as a subscription by ordinal is. One that stops later ends its
         // consumers with the reason through the group's own failure.
-        if (definition.Settings.Numbering == Numbering.Ordinal && GetTail(definition).NumberingStopped is { } stopped && NightingaleErrors.TryTranslate(stopped, out var refused))
+        if (definition.Settings.Start.Kind == StreamPositionKind.Ordinal && GetTail(definition).NumberingStopped is { } stopped && NightingaleErrors.TryTranslate(stopped, out var refused))
         {
             throw refused;
         }
@@ -520,7 +531,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var tail = GetTail(definition);
         if (StreamNames.TryParseVirtual(definition.Stream, out var virtualStream))
         {
-            var head = definition.Settings.Numbering == Numbering.Ordinal
+            var head = definition.Settings.Start.Kind == StreamPositionKind.Ordinal
                 ? await store.GetOrdinalRangeAsync(virtualStream, cancellationToken).ConfigureAwait(false)
                 : await store.GetVirtualStreamRangeAsync(virtualStream, tail.Head, cancellationToken).ConfigureAwait(false);
             return head?.Last.Value;

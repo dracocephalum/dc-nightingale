@@ -26,7 +26,7 @@ public sealed partial class SubscriptionGroupRepositoryTests
     {
         // Arrange
         var sut = Store();
-        var settings = GroupSettings.Default with { Start = StreamPosition.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7), Numbering = Numbering.Ordinal, ConsumerStrategy = ConsumerStrategy.Pinned };
+        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7), ConsumerStrategy = ConsumerStrategy.Pinned };
 
         // Act
         await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", settings, -1) { Id = Billing }, TestContext.Current.CancellationToken);
@@ -180,7 +180,7 @@ public sealed partial class SubscriptionGroupRepositoryTests
     {
         // Arrange
         var sut = Store();
-        var created = GroupSettings.Default with { Start = StreamPosition.From(3), Numbering = Numbering.Ordinal };
+        var created = GroupSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
         var changed = created with { MessageTimeout = TimeSpan.FromSeconds(7), MaxRetryCount = 4, CheckpointUpperBound = 50, CheckpointAfter = TimeSpan.FromSeconds(1), CheckpointLowerBound = 5, BufferSize = 20, MaxSubscriberCount = 1 };
         await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", created, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);

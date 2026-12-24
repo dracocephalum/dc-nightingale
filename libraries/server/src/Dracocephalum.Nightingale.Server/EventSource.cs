@@ -21,10 +21,10 @@ internal static class EventSource
     /// <param name="stream">The stream name.</param>
     /// <param name="from">Where to begin, inclusive: a revision for a stream, a position otherwise, an ordinal under ordinal numbering.</param>
     /// <param name="pageSize">How many events one store call asks for.</param>
-    /// <param name="numbering">How <paramref name="from"/> and the feed are numbered; ordinal only for a virtual stream.</param>
+    /// <param name="kind">The kind of position <paramref name="from"/> and the feed's numbers are; ordinals only for a virtual stream.</param>
     /// <param name="filter">What to keep of <c>$all</c>; <see langword="null"/> for everything, and for any other stream.</param>
     /// <returns>The events, in order, without end; under a filter, the stretches examined that held none for it as well.</returns>
-    public static IAsyncEnumerable<FeedItem> FollowAsync(IStreamStore store, IStoreTail tail, StreamRouter router, string stream, long from, int pageSize, Numbering numbering, EventFilter? filter, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<FeedItem> FollowAsync(IStreamStore store, IStoreTail tail, StreamRouter router, string stream, long from, int pageSize, StreamPositionKind kind, EventFilter? filter, CancellationToken cancellationToken)
     {
         if (stream == StreamNames.All)
         {
@@ -35,7 +35,7 @@ internal static class EventSource
 
         if (StreamNames.TryParseVirtual(stream, out var virtualStream))
         {
-            return numbering == Numbering.Ordinal
+            return kind == StreamPositionKind.Ordinal
                 ? FollowOrdinal(store, tail, virtualStream, from, pageSize, cancellationToken)
                 : FollowByPosition(store, tail, router, virtualStream, from, pageSize, cancellationToken);
         }

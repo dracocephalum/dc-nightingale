@@ -32,7 +32,7 @@ public sealed class EventSourceTests
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(2, 20)]));
         A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 1, 10, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(1, 22), Record(2, 20)]));
-        var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, Numbering.Global, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, StreamPositionKind.Any, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
         var delivered = new List<long>();
@@ -65,7 +65,7 @@ public sealed class EventSourceTests
             .Returns([new EventPointer("orders-1", 6, 20, "order_placed")]);
         A.CallTo(() => store.ReadAsStoredAsync("orders-1", 6, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 6), [Record(6, 20)]));
-        var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, Numbering.Global, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        var feed = EventSource.FollowAsync(store, tail, router, "orders-1", 0, 10, StreamPositionKind.Any, null, TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
         var next = feed.MoveNextAsync();
@@ -109,7 +109,7 @@ public sealed class EventSourceTests
 
         // Act: the first event the feed yields. A feed that waits on an advance instead is
         // waiting on something that never comes, and is abandoned.
-        var feed = EventSource.FollowAsync(store, tail, router, "$ce-orders", 8, 10, Numbering.Ordinal, null, abandon.Token).GetAsyncEnumerator(abandon.Token);
+        var feed = EventSource.FollowAsync(store, tail, router, "$ce-orders", 8, 10, StreamPositionKind.Ordinal, null, abandon.Token).GetAsyncEnumerator(abandon.Token);
         var delivered = await feed.MoveNextAsync() ? feed.Current.Record : null;
         await feed.DisposeAsync();
 

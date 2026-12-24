@@ -56,7 +56,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("$ce-orders", StreamPosition.Start, Numbering.Ordinal, TestContext.Current.CancellationToken);
+        await using var subscription = sut.SubscribeToStreamAsync("$ce-orders", StreamPosition.Ordinal.Start, TestContext.Current.CancellationToken);
         var records = new List<EventRecord>();
         await foreach (var record in subscription.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -64,7 +64,7 @@ public sealed class StreamSubscriptionTests
         }
 
         // Assert
-        request()!.Numbering.ShouldBe(Protocols.Grpc.V1.Numbering.Ordinal);
+        request()!.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Ordinal);
         records.ShouldHaveSingleItem().Ordinal.ShouldBe(4);
     }
 
@@ -302,4 +302,23 @@ public sealed class StreamSubscriptionTests
         Data = ByteString.CopyFromUtf8("{}"),
         Metadata = ByteString.Empty,
     };
+
+    [Fact]
+    public async Task ReadStreamAsync_ShouldSendTheStreamsKindWhereThePositionStatesNoneAndRefuseAKindTheStreamIsNotReadIn()
+    {
+        // Arrange
+        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } }]);
+        await using var sut = new NightingaleClient(invoker);
+
+        // Act
+        await using (var read = sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.From(0), cancellationToken: TestContext.Current.CancellationToken))
+        {
+            (await read.StreamRange).ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 0));
+        }
+
+        // Assert: a contradiction never reaches the server.
+        request()!.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Revision);
+        Should.Throw<ArgumentException>(() => sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Sequence.From(0), cancellationToken: TestContext.Current.CancellationToken));
+        Should.Throw<ArgumentException>(() => sut.SubscribeToAllAsync(StreamPosition.Ordinal.End, cancellationToken: TestContext.Current.CancellationToken));
+    }
 }

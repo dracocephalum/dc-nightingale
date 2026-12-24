@@ -20,7 +20,7 @@ public sealed class UpdatePersistentSubscriptionTests
         var asked = new List<UpdateRequest>();
         var after = GroupSettings.Default with { Start = StreamPosition.From(3), MaxRetryCount = 7 };
         var invoker = Answering(asked, new UpdateResponse { Settings = after.ToWire() });
-        var settings = GroupSettings.Default with { Start = StreamPosition.Start, Numbering = Numbering.Ordinal, MaxRetryCount = 7, MessageTimeout = TimeSpan.FromSeconds(5) };
+        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.Start, MaxRetryCount = 7, MessageTimeout = TimeSpan.FromSeconds(5) };
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -31,7 +31,7 @@ public sealed class UpdatePersistentSubscriptionTests
         request.Stream.ShouldBe("orders-1");
         request.Group.ShouldBe("billing");
         request.Settings.StartCase.ShouldBe(Protocols.Grpc.V1.GroupSettings.StartOneofCase.None);
-        request.Settings.Numbering.ShouldBe(Protocols.Grpc.V1.Numbering.Unspecified);
+        request.Settings.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Any);
         request.Settings.MaxRetryCount.ShouldBe(7);
         request.Settings.MessageTimeout.ToTimeSpan().ShouldBe(TimeSpan.FromSeconds(5));
         request.Settings.BufferSize.ShouldBe(GroupSettings.Default.BufferSize);

@@ -19,9 +19,10 @@
 //             reader skips.
 //
 // Numbering
-//   A read or subscription of a virtual stream chooses how it is numbered.
-//   Under GLOBAL, the default, every number in the conversation is a global
-//   position and the recorded events carry no ordinal. Under ORDINAL, every
+//   A read or subscription of a virtual stream chooses how it is numbered,
+//   by the kind of position it states. Under SEQUENCE, the default, every
+//   number in the conversation is a sequence position and the recorded
+//   events carry no ordinal. Under ORDINAL, every
 //   number in the conversation is an ordinal: the start, the range, the last
 //   in the confirmation and the progress notes, and each recorded event
 //   carries its ordinal beside the position it always carries. A consumer
@@ -161,16 +162,19 @@ enum ConsumerStrategy {
   CONSUMER_STRATEGY_PINNED_BY_CORRELATION = 4;
 }
 
-// How a read or subscription of a virtual stream is numbered; see
-// "Numbering" above.
-enum Numbering {
-  // Treated as GLOBAL.
-  NUMBERING_UNSPECIFIED = 0;
-  // Global positions, sparse; the ordinal is absent from every event.
-  NUMBERING_GLOBAL = 1;
+// The kind of position the numbers of a conversation are; see "Numbering"
+// above. A kind the stream is not read in is refused with INVALID_ARGUMENT.
+enum StreamPositionKind {
+  // Not stated: the stream's own. Revisions for a stream; sequence positions
+  // for $all and for a virtual stream.
+  STREAM_POSITION_KIND_ANY = 0;
+  // An event's place in its own stream, dense from 0: a stream's only kind.
+  STREAM_POSITION_KIND_REVISION = 1;
+  // Sequence positions, sparse; the ordinal is absent from every event.
+  STREAM_POSITION_KIND_SEQUENCE = 2;
   // Ordinals, dense; every virtual stream but $de, on a store with the
   // feature.
-  NUMBERING_ORDINAL = 2;
+  STREAM_POSITION_KIND_ORDINAL = 3;
 }
 
 // An event as a client proposes it.

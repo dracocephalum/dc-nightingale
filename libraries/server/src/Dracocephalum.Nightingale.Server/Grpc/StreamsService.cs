@@ -84,7 +84,15 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             }
         }
 
-        var ordinal = request.Numbering.ToNumbering() == Numbering.Ordinal;
+        // The kind of position the request states is the stream's own or, for a virtual stream,
+        // ordinals; one the stream is not read in is refused before anything is read.
+        var stated = request.StreamPositionKind.ToStreamPositionKind();
+        var ordinal = stated == StreamPositionKind.Ordinal;
+        if (!ordinal && stated != StreamPositionKind.Any && stated != StreamNames.GetPositionKind(stream))
+        {
+            throw NightingaleErrors.InvalidArgument($"The stream '{stream}' is not read in positions of the kind {stated}.");
+        }
+
         if (ordinal && !(isVirtual && virtualStream.HasOrdinals))
         {
             throw NightingaleErrors.InvalidArgument("Ordinal numbering applies to $ce-, $et- and $mde streams only.");

@@ -84,7 +84,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         group.Stream.ShouldBe("orders-1");
         group.Group.ShouldBe("billing");
         group.Checkpoint.ShouldBe(-1);
-        group.Settings.Start.ShouldBe(StreamPosition.Start);
+        group.Settings.Start.ShouldBe(StreamPosition.Revision.Start);
         group.Settings.MaxRetryCount.ShouldBe(3);
         group.Settings.MessageTimeout.ShouldBe(TimeSpan.FromSeconds(30));
     }
@@ -99,10 +99,10 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        await client.CreateAsync(new CreateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken);
+        await client.CreateAsync(new CreateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        captured.ShouldNotBeNull().Settings.Numbering.ShouldBe(Numbering.Ordinal);
+        captured.ShouldNotBeNull().Settings.Start.Kind.ShouldBe(StreamPositionKind.Ordinal);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var exception = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(new CreateRequest { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { Numbering = Protocols.Grpc.V1.Numbering.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(new CreateRequest { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         exception.StatusCode.ShouldBe(StatusCode.InvalidArgument);
@@ -162,7 +162,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
-        var exception = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(new CreateRequest { Stream = "$et-order_placed", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { Numbering = Protocols.Grpc.V1.Numbering.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(new CreateRequest { Stream = "$et-order_placed", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         exception.StatusCode.ShouldBe(StatusCode.FailedPrecondition);
@@ -238,7 +238,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     public async Task ListParked_ShouldGiveEachMessageItsNumberInTheGroupsNumberingAPageAtATime()
     {
         // Arrange: a group over a category under ordinal numbering; a parked row keeps all three numbers.
-        var definition = new SubscriptionGroupDefinition("$ce-orders", "billing", GroupSettings.Default with { Numbering = Numbering.Ordinal }, -1);
+        var definition = new SubscriptionGroupDefinition("$ce-orders", "billing", GroupSettings.Default with { Start = StreamPosition.Ordinal.End }, -1);
         var eventId = Guid.NewGuid();
         A.CallTo(() => _groups.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
         A.CallTo(() => _groups.ListParkedAsync(definition.Id, SubscriptionParkedNumber.Ordinal, 7, 2, A<CancellationToken>._))
@@ -318,7 +318,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     public async Task Update_ShouldChangeWhatIsNamedKeepTheRestAndAnswerWithAllOfIt()
     {
         // Arrange: a group from the start of a category, by ordinal, with a retry limit of its own.
-        var settings = GroupSettings.Default with { Start = StreamPosition.Start, Numbering = Numbering.Ordinal, MaxRetryCount = 3, BufferSize = 40 };
+        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.Start, MaxRetryCount = 3, BufferSize = 40 };
         var definition = new SubscriptionGroupDefinition("$ce-orders", "billing", settings, 9);
         GroupSettings? written = null;
         A.CallTo(() => _groups.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
@@ -385,10 +385,10 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Act: the same start named again is no change; another one is, and so is another numbering.
         A.CallTo(() => _groups.UpdateSettingsAsync(definition.Id, A<GroupSettings>._, A<CancellationToken>._)).Returns(true);
-        await client.UpdateAsync(new UpdateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new(), Numbering = Protocols.Grpc.V1.Numbering.Global } }, cancellationToken: TestContext.Current.CancellationToken);
+        await client.UpdateAsync(new UpdateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new() } }, cancellationToken: TestContext.Current.CancellationToken);
         Fake.ClearRecordedCalls(_groups);
         var otherStart = await Should.ThrowAsync<RpcException>(async () => await client.UpdateAsync(new UpdateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { FromPosition = 40 } }, cancellationToken: TestContext.Current.CancellationToken));
-        var otherNumbering = await Should.ThrowAsync<RpcException>(async () => await client.UpdateAsync(new UpdateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { Numbering = Protocols.Grpc.V1.Numbering.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken));
+        var otherNumbering = await Should.ThrowAsync<RpcException>(async () => await client.UpdateAsync(new UpdateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal } }, cancellationToken: TestContext.Current.CancellationToken));
         var aFilter = await Should.ThrowAsync<RpcException>(async () => await client.UpdateAsync(new UpdateRequest { Stream = "$ce-orders", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { Filter = EventTypeFilter.Prefix("order").ToWire() } }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
@@ -665,7 +665,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     public async Task GetInfo_WhenTheGroupHasNoCheckpointAndItsStreamHoldsNothing_ShouldLeaveBothNumbersOut()
     {
         // Arrange: a group over a category by ordinal, created and never read.
-        var settings = GroupSettings.Default with { Numbering = Numbering.Ordinal };
+        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.End };
         A.CallTo(() => _groups.DescribeAsync("$ce-orders", "billing", A<CancellationToken>._))
             .Returns(new SubscriptionGroupSummary(new SubscriptionGroupDefinition("$ce-orders", "billing", settings, -1), Created, 0, 0, null));
         A.CallTo(() => _store.GetOrdinalRangeAsync(new VirtualStreamName(VirtualStreamKind.Category, "orders"), A<CancellationToken>._)).Returns((StreamRange?)null);
@@ -677,7 +677,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Assert
         info.HasCheckpoint.ShouldBeFalse();
         info.HasLastKnownPosition.ShouldBeFalse();
-        info.Settings.Numbering.ShouldBe(Protocols.Grpc.V1.Numbering.Ordinal);
+        info.Settings.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Ordinal);
     }
 
     [Fact]

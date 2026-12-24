@@ -38,5 +38,6 @@ Ordinals are assigned after commit by one sequencer per cluster, behind the
 sequence head, so a read by ordinal made right after an append may not see
 the event yet; the sample waits for the range to reach what it
 expects, which is what a consumer that needs the number would do. Ordinal
-numbering is the caller's explicit choice per read or subscription and is
-refused on a store initialized without it.
+numbering is the caller's explicit choice per read or subscription, made by
+starting from an ordinal, as `StreamPosition.Ordinal.Start`, and is refused
+on a store initialized without it.

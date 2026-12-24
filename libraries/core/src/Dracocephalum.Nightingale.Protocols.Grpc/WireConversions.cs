@@ -94,17 +94,27 @@ public static class WireConversions
             recorded.BinaryData.Memory);
     }
 
-    /// <summary>Maps a numbering to its wire form.</summary>
-    /// <param name="numbering">The numbering.</param>
+    /// <summary>Maps a kind of position to its wire form.</summary>
+    /// <param name="kind">The kind.</param>
     /// <returns>The wire value.</returns>
-    public static Protocols.Grpc.V1.Numbering ToWire(this Numbering numbering) =>
-        numbering == Numbering.Ordinal ? Protocols.Grpc.V1.Numbering.Ordinal : Protocols.Grpc.V1.Numbering.Global;
+    public static Protocols.Grpc.V1.StreamPositionKind ToWire(this StreamPositionKind kind) => kind switch
+    {
+        StreamPositionKind.Revision => Protocols.Grpc.V1.StreamPositionKind.Revision,
+        StreamPositionKind.Sequence => Protocols.Grpc.V1.StreamPositionKind.Sequence,
+        StreamPositionKind.Ordinal => Protocols.Grpc.V1.StreamPositionKind.Ordinal,
+        _ => Protocols.Grpc.V1.StreamPositionKind.Any,
+    };
 
-    /// <summary>Maps a wire numbering to the domain type; unspecified is global.</summary>
-    /// <param name="numbering">The wire value.</param>
-    /// <returns>The numbering.</returns>
-    public static Numbering ToNumbering(this Protocols.Grpc.V1.Numbering numbering) =>
-        numbering == Protocols.Grpc.V1.Numbering.Ordinal ? Numbering.Ordinal : Numbering.Global;
+    /// <summary>Maps a wire kind of position to the domain type; one this version does not know is not stated.</summary>
+    /// <param name="kind">The wire value.</param>
+    /// <returns>The kind.</returns>
+    public static StreamPositionKind ToStreamPositionKind(this Protocols.Grpc.V1.StreamPositionKind kind) => kind switch
+    {
+        Protocols.Grpc.V1.StreamPositionKind.Revision => StreamPositionKind.Revision,
+        Protocols.Grpc.V1.StreamPositionKind.Sequence => StreamPositionKind.Sequence,
+        Protocols.Grpc.V1.StreamPositionKind.Ordinal => StreamPositionKind.Ordinal,
+        _ => StreamPositionKind.Any,
+    };
 
     /// <summary>
     /// Maps a filter from the wire, checking it as the server does: it looks at the stream name or
@@ -248,12 +258,17 @@ public static class WireConversions
     {
         ArgumentNullException.ThrowIfNull(settings);
         var defaults = GroupSettings.Default;
-        var start = settings.StartCase switch
+        StreamPosition start = settings.StartCase switch
         {
             Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromStart => StreamPosition.Start,
             Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromPosition => StreamPosition.From(settings.FromPosition),
             _ => StreamPosition.End,
         };
+        if (settings.StreamPositionKind.ToStreamPositionKind() is var kind and not StreamPositionKind.Any)
+        {
+            start = start.ToKind(kind);
+        }
+
         return new GroupSettings(
             start,
             settings.MessageTimeout?.ToTimeSpan() ?? defaults.MessageTimeout,
@@ -263,7 +278,6 @@ public static class WireConversions
             settings.CheckpointLowerBound > 0 ? settings.CheckpointLowerBound : defaults.CheckpointLowerBound,
             settings.BufferSize > 0 ? settings.BufferSize : defaults.BufferSize,
             settings.HasMaxSubscriberCount ? settings.MaxSubscriberCount : defaults.MaxSubscriberCount,
-            settings.Numbering.ToNumbering(),
             settings.ConsumerStrategy.ToConsumerStrategy(),
             settings.Filter?.ToEventFilter());
     }
@@ -283,7 +297,7 @@ public static class WireConversions
             CheckpointLowerBound = settings.CheckpointLowerBound,
             BufferSize = settings.BufferSize,
             MaxSubscriberCount = settings.MaxSubscriberCount,
-            Numbering = settings.Numbering.ToWire(),
+            StreamPositionKind = settings.Start.Kind.ToWire(),
             ConsumerStrategy = settings.ConsumerStrategy.ToWire(),
             Filter = settings.Filter?.ToWire(),
         };

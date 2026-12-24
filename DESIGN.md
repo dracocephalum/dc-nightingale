@@ -569,8 +569,9 @@ succeeds lifts the stop and clears the row, and a host that takes the lease
 over clears what an earlier holder recorded as it numbers again. The server
 features call reports the state for the caller's sequence.
 
-The numbering is the caller's explicit choice per read or subscription,
-global by default, refused for `$all` and `$de`, and with
+The numbering is the caller's explicit choice per read or subscription, by
+the kind of position it starts from, `StreamPosition.Ordinal.End`; sequence
+positions where none is stated; refused for `$all` and `$de`, and with
 `ORDINALS_NOT_ENABLED` on a store without the feature, before anything is
 delivered; a persistent-subscription group chooses once, when it is created,
 and keeps it for life, since its start, its checkpoint and the key of a

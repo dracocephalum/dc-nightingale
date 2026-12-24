@@ -874,7 +874,7 @@ positions above.
   `UNSUPPORTED.md`; this type is what it would be made of, as one more
   property the client sets, and it stays there until asked for.
 - A group's row keeps its start as a nullable number, null for the end, and
-  its `Numbering` column becomes the kind; the migration is generated again.
+  its `Numbering` column holds the kind, by name; the migration stays.
 - A group's settings do not come back equal to what was sent: `Start` is
   sent as `Any` and held with its kind.
 
@@ -902,12 +902,15 @@ follow.
 **Built so far.** The type, its kinds and its comparisons; `Next()`, which
 the type had, is the next position of the same kind, in place of a
 caller's own `+ 1`. `StreamRange`, `StreamLast`, and the wire's `range` and
-`stream_last`; the client gives them the kind the read is in, by the stream
-and the numbering asked for.
+`stream_last`. A stated kind checked against the stream, by the client
+before the call and by the server; `stream_position_kind` on the wire; the
+`Numbering` enum and every `numbering` parameter gone, a group's among
+them. A group's row keeps its kind in the `Numbering` column, by name, as
+it kept its numbering: the column's name still says what it is, so the
+migration is as it was.
 
-**Left.** A stated kind checked against the stream, on the client and the
-server; `stream_position_kind` on the wire and the `Numbering` enum gone;
-`SubscriptionParkedNumber` gone; the glossary's *Position*.
+**Left.** `SubscriptionParkedNumber` gone; the glossary's *Position*, and
+"position" for a sequence position through `DESIGN.md` and `VARIANCES.md`.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on
 top of it, and before a first release, after which a rename costs an alias.

@@ -143,7 +143,7 @@ public sealed partial class StreamsServiceTests
         var client = new Streams.StreamsClient(_channel);
 
         // Act
-        var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10, Numbering = Protocols.Grpc.V1.Numbering.Ordinal });
+        var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal });
 
         // Assert
         var head = messages.ShouldHaveSingleItem().Range;
@@ -164,7 +164,7 @@ public sealed partial class StreamsServiceTests
         var client = new Streams.StreamsClient(_channel);
 
         // Act
-        var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Position = from, Count = 10, Numbering = Protocols.Grpc.V1.Numbering.Ordinal });
+        var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Position = from, Count = 10, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal });
 
         // Assert
         messages.Count.ShouldBe(1 + delivered);
@@ -361,5 +361,22 @@ public sealed partial class StreamsServiceTests
         {
             // The response says why.
         }
+    }
+
+    [Theory]
+    [InlineData("orders-1", Protocols.Grpc.V1.StreamPositionKind.Sequence)]
+    [InlineData("$ce-orders", Protocols.Grpc.V1.StreamPositionKind.Revision)]
+    [InlineData("$all", Protocols.Grpc.V1.StreamPositionKind.Revision)]
+    public async Task Read_WhenTheRequestStatesAKindOfPositionTheStreamIsNotReadIn_ShouldRefuseIt(string stream, Protocols.Grpc.V1.StreamPositionKind stated)
+    {
+        // Arrange
+        var client = new Streams.StreamsClient(_channel);
+
+        // Act
+        var refusal = await Should.ThrowAsync<RpcException>(() => ReadAll(client, new ReadRequest { Stream = stream, Start = new(), Count = 1, StreamPositionKind = stated }));
+
+        // Assert
+        refusal.StatusCode.ShouldBe(StatusCode.InvalidArgument);
+        refusal.Status.Detail.ShouldContain(stream);
     }
 }

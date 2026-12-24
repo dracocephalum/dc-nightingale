@@ -29,7 +29,7 @@ internal sealed record SubscriptionGroupDefinition(string Stream, string Group, 
     /// </summary>
     /// <returns>The kind of number.</returns>
     public SubscriptionParkedNumber GetNumberKind() =>
-        Settings.Numbering == Numbering.Ordinal
+        Settings.Start.Kind == StreamPositionKind.Ordinal
             ? SubscriptionParkedNumber.Ordinal
             : StreamNames.IsReserved(Stream)
                 ? SubscriptionParkedNumber.Position

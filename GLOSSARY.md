@@ -78,6 +78,7 @@ How the tenancy modes fill the levels:
 | **Category** | A stream name up to its first hyphen after at least one character, otherwise the whole name; never empty. | |
 | **Link** | A row of `OrdinalLink`: an event's ordinal in one virtual stream. Every ordinal is one; an event's type link is the witness that it is numbered. | |
 | **Last revision**, **last event** | Where a stream ends: a stream at its last revision, a virtual stream at its last event, or its last ordinal under ordinal numbering. A subscription reports it as `StreamLast`. | never a stream's "head" |
+| **Kind** (of a position) | Which numbers a `StreamPosition` counts in, `StreamPositionKind`: a revision, a sequence position or an ordinal; `Any` where a caller stated none and the stream decides, never in what the server or the client hands back. A stream is read in one kind: a plain stream in revisions, `$all` in sequence positions, a virtual stream in sequence positions or, where a position states it, in ordinals. | not a `VirtualStreamKind`, which is the predicate a virtual stream is |
 | **Stream range** | What a stream holds as it is read, `StreamRange`: the position reading it begins at, `First`, and the one it ends at, `Last`, of one kind. Neither is promised to be an event: a stream whose metadata hides every event begins beyond its end, and `$all` begins at 0 and ends at the sequence head. | not a range a read asks for; never a stream's "head" or "bounds" |
 
 ## Sequencing
@@ -107,6 +108,6 @@ How the tenancy modes fill the levels:
 |---|---|---|
 | **All tenants** | The scope of a read across every tenant of one store (`TenantScope.AllTenants`). | never across stores |
 | **Wildcard** | The `*` value of the tenant header that asks for all tenants. | |
-| **Global** | Reserved for two things: a credential not bound to a tenant, and *global numbering* (`Numbering.Global`, `GLOBAL` on the wire), a read numbered by position rather than by ordinal. "Global position" and "global sequence" in older text mean a position and a sequence. | not a synonym for all tenants; a position is global only within its store partition |
+| **Global** | Reserved for one thing: a credential not bound to a tenant. "Global position", "global sequence" and "global numbering" in older text mean a sequence position, a sequence, and a read numbered by sequence position rather than by ordinal. | not a synonym for all tenants; a position is global only within its store partition |
 | **Tier** | How a feature of a client target is served: the first (appends, reads, subscriptions) is never slowed for parity, the second has a path of its own at best effort, the third is a variance with a client-side workaround. | not "class" |
 | **Variance** | A deliberate difference from a client target, recorded in `VARIANCES.md`. | |

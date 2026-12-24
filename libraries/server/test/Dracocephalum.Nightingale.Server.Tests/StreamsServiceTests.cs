@@ -938,7 +938,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var client = new Streams.StreamsClient(_channel);
 
         // Act
-        var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10, Numbering = Protocols.Grpc.V1.Numbering.Ordinal });
+        var messages = await ReadAll(client, new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 10, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal });
 
         // Assert
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(2));
@@ -959,7 +959,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var client = new Streams.StreamsClient(_channel);
 
         // Act
-        var messages = await ReadAll(client, new ReadRequest { Stream = "$et-OrderPlaced", Direction = ReadDirection.Backwards, End = new(), Count = 2, Numbering = Protocols.Grpc.V1.Numbering.Ordinal });
+        var messages = await ReadAll(client, new ReadRequest { Stream = "$et-OrderPlaced", Direction = ReadDirection.Backwards, End = new(), Count = 2, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal });
 
         // Assert
         messages.Skip(1).Select(message => message.Event.Ordinal).ShouldBe([7, 6]);
@@ -971,7 +971,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange
         A.CallTo(() => _store.OrdinalsEnabled).Returns(false);
         var client = new Streams.StreamsClient(_channel);
-        var request = new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 1, Numbering = Protocols.Grpc.V1.Numbering.Ordinal };
+        var request = new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal };
 
         // Act
         var exception = await Should.ThrowAsync<RpcException>(() => ReadAll(client, request));
@@ -987,8 +987,8 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Arrange
         A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
         var client = new Streams.StreamsClient(_channel);
-        var read = new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 1, Numbering = Protocols.Grpc.V1.Numbering.Ordinal };
-        var subscribe = new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal };
+        var read = new ReadRequest { Stream = "$ce-orders", Start = new(), Count = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal };
+        var subscribe = new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal };
 
         // Act
         _tail.NumberingStopped = new OrdinalSequencerDisabledException();
@@ -1013,7 +1013,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
-        var request = new ReadRequest { Stream = stream, Start = new(), Count = 1, Numbering = Protocols.Grpc.V1.Numbering.Ordinal };
+        var request = new ReadRequest { Stream = stream, Start = new(), Count = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal };
 
         // Act
         var exception = await Should.ThrowAsync<RpcException>(() => ReadAll(client, request));
@@ -1051,7 +1051,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
                 return Task.FromResult<IReadOnlyList<EventRecord>>(read < 2 ? [] : [Numbered("orders-2", 0, 25, 2)]);
             });
         var client = new Streams.StreamsClient(_channel);
-        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Act
         var catchUp = await Next(call, 4);
@@ -1095,7 +1095,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var client = new Streams.StreamsClient(_channel);
         using var giveUp = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         giveUp.CancelAfter(TimeSpan.FromSeconds(20));
-        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", End = new(), Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal }, cancellationToken: giveUp.Token);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", End = new(), Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: giveUp.Token);
 
         // Act: the confirmation, the caught-up note, then the event.
         var messages = await Next(call, 3);
@@ -1117,7 +1117,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 8, StreamsService.PageSize, A<CancellationToken>._)).Returns([]);
         _tail.Number(20);
         var client = new Streams.StreamsClient(_channel);
-        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", End = new(), Subscription = new SubscriptionOptions(), Numbering = Protocols.Grpc.V1.Numbering.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", End = new(), Subscription = new SubscriptionOptions(), StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Act
         var confirmed = await Next(call, 1);
@@ -1414,7 +1414,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
-        var request = new ReadRequest { Stream = "$de", Start = new(), Count = 1, Numbering = Protocols.Grpc.V1.Numbering.Ordinal };
+        var request = new ReadRequest { Stream = "$de", Start = new(), Count = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal };
 
         // Act
         var exception = await Should.ThrowAsync<RpcException>(() => ReadAll(client, request));

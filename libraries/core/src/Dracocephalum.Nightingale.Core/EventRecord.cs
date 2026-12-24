@@ -6,7 +6,7 @@ namespace Dracocephalum.Nightingale;
 /// An event as the store holds it. <see cref="Revision"/> is zero-based within the stream;
 /// <see cref="Position"/> is the store's global sequence, the same number wherever the event appears;
 /// <see cref="Ordinal"/> is its place within the virtual stream it was read from, present only
-/// under <see cref="Numbering.Ordinal"/>.
+/// under <see cref="StreamPositionKind.Ordinal"/>.
 /// </summary>
 /// <param name="Id">The event's id.</param>
 /// <param name="Stream">The stream it was appended to.</param>

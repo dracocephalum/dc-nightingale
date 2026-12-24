@@ -31,7 +31,7 @@ public sealed partial class SubscriptionGroupRepositoryTests
         // Arrange: three parked messages whose ordinals run the other way from their positions,
         // so the order shows which number was used; all three are then put on the outbox too.
         var sut = Store();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("$ce-orders", "billing", GroupSettings.Default with { Numbering = Numbering.Ordinal }, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition("$ce-orders", "billing", GroupSettings.Default with { Start = StreamPosition.Ordinal.End }, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 100, 0, 3, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 200, 0, 2, Guid.NewGuid(), "b", 1, Now), Owner, TestContext.Current.CancellationToken);

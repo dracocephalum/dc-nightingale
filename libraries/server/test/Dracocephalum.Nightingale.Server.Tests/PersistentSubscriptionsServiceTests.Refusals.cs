@@ -154,7 +154,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
     public async Task Read_OfAGroupByOrdinal_WhileTheSequencerIsDisabled_ShouldRefuseWithItsReason()
     {
         // Arrange
-        var settings = GroupSettings.Default with { Numbering = Numbering.Ordinal };
+        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.End };
         A.CallTo(() => _groups.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("$ce-orders", "billing", settings, -1));
         _tail.NumberingStopped = new OrdinalSequencerDisabledException();
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);

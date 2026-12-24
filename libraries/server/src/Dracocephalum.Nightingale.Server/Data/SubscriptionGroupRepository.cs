@@ -52,7 +52,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             CheckpointLowerBound = settings.CheckpointLowerBound,
             BufferSize = settings.BufferSize,
             MaxSubscriberCount = settings.MaxSubscriberCount,
-            Numbering = settings.Numbering,
+            Numbering = settings.Start.Kind,
             ConsumerStrategy = settings.ConsumerStrategy,
             Filter = FilterColumn.ToColumn(settings.Filter),
             CheckpointPosition = group.Checkpoint,
@@ -113,7 +113,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         row.CheckpointLowerBound = settings.CheckpointLowerBound;
         row.BufferSize = settings.BufferSize;
         row.MaxSubscriberCount = settings.MaxSubscriberCount;
-        row.Numbering = settings.Numbering;
+        row.Numbering = settings.Start.Kind;
         row.ConsumerStrategy = settings.ConsumerStrategy;
         row.Filter = FilterColumn.ToColumn(settings.Filter);
         try

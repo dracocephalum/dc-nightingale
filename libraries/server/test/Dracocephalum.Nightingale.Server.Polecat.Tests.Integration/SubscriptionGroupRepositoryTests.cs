@@ -28,7 +28,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        var settings = GroupSettings.Default with { Start = StreamPosition.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7), Numbering = Numbering.Ordinal };
+        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7) };
 
         // Act
         await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1) { Id = id }, TestContext.Current.CancellationToken);
@@ -164,7 +164,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        var created = GroupSettings.Default with { Start = StreamPosition.From(3), Numbering = Numbering.Ordinal };
+        var created = GroupSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
         var changed = created with { MessageTimeout = TimeSpan.FromSeconds(7), MaxRetryCount = 4, CheckpointUpperBound = 50, CheckpointAfter = TimeSpan.FromSeconds(1), CheckpointLowerBound = 5, BufferSize = 20, MaxSubscriberCount = 1 };
         await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, created, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);

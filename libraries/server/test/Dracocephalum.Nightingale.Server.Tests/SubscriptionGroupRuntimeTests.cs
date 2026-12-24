@@ -398,7 +398,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         _tail.Number(20);
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns([Record("orders-1", 0, 5) with { Ordinal = 0 }, Record("orders-2", 0, 17) with { Ordinal = 1 }]);
-        await using var sut = Group("$ce-orders", -1, 2, settings => settings with { Start = StreamPosition.Start, Numbering = Numbering.Ordinal, CheckpointUpperBound = 1 });
+        await using var sut = Group("$ce-orders", -1, 2, settings => settings with { Start = StreamPosition.Ordinal.Start, CheckpointUpperBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -424,7 +424,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 4));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 5, 500, A<CancellationToken>._))
             .Returns([Record("orders-9", 0, 33) with { Ordinal = 5 }]);
-        await using var sut = Group("$ce-orders", -1, 1, settings => settings with { Numbering = Numbering.Ordinal });
+        await using var sut = Group("$ce-orders", -1, 1, settings => settings with { Start = StreamPosition.Ordinal.End });
 
         // Act
         var first = await Next(sut);
