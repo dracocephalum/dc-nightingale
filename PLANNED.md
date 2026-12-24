@@ -1014,11 +1014,54 @@ description, connecting a consumer, and its parked messages and its outbox,
 none of which then repeats the stream and the group. A group over `$all` or
 a virtual stream is got from that stream's client.
 
+**Getting a client checks nothing.** `GetStream` and
+`GetPersistentSubscription` build an object from a name and the channel and
+make no call. Code that knows its group is there connects to it at once; a
+group that is not there is the server's not-found on the first call made.
+
+**Creating a group only where there is none:
+`CreateIfNotExistsAsync(settings)`**, beside `CreateAsync`, for the code that
+sets a group up each time it starts. It gives whether this call created the
+group. It replaces what an application writes around the reference client's
+create, which only throws: a catch for the group being there already.
+
+- **A group there under other settings is refused**, with the error a create
+  gives for a group that exists and a message that the settings differ. The
+  call does not promise to succeed: a deployment with settings gone stale
+  fails as it starts, and neither changes the group nor runs against one it
+  did not describe. `UpdateAsync` is how settings are changed.
+- **The kind of `Start` is compared as `StreamPosition.Matches` compares.** A
+  start of no stated kind creates the group in the stream's own kind, and
+  matches a group there of any kind; a stated kind has to be the group's. A
+  caller that stated none loses nothing: what the group hands back is of the
+  group's kind, and a bare number given to it takes that kind.
+- **Everything else is compared exactly**: the number of `Start`, the
+  timeouts, the counts, the strategy, the filter. A start at the end is
+  compared as stated, an end against an end, and not by the number the end
+  was when the group was made.
+- **One name is one group.** Two groups on a virtual stream that differ only
+  in kind would have every call state the kind, and a bare number could no
+  longer take it from the group; a second name does the same. Whether two
+  spellings are one name is the database's collation to say, as for a
+  stream's name.
+- **The server decides, in the one call**: the create request says that a
+  group there already is no error where its settings match. A client that
+  caught the refusal and then read the settings to compare them could have
+  the group changed between its two calls.
+
+The same pair fits a tenant, `CreateIfNotExistsAsync` for a provisioning
+script run more than once, and a delete, `DeleteIfExistsAsync` for a group
+and a tenant. It does not fit a stream, which its first append creates and
+whose expected state already says which is meant, nor a credential, whose
+secret is given once, when it is made.
+
 **What stays on the client itself**: an append to several streams, the
 listing of groups, and the management of credentials and tenants.
 
-**The wire** gains one call, a stream's capabilities. The rest is as it is,
-and the adapter for the reference's protocol is not touched by any of it.
+**The wire** gains one call, a stream's capabilities, and a field on the
+requests that create and delete, saying that the thing being there already,
+or not being there, is no error. The rest is as it is, and the adapter for
+the reference's protocol is not touched by any of it.
 
 **Not decided.**
 
