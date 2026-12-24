@@ -38,7 +38,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     /// over a stretch the filter keeps nothing of, and what a subscription's checkpoint advances
     /// by at most at a time.
     /// </summary>
-    public const int ScanWindow = EventSource.ScanWindow;
+    public const int ScanWindow = CatchUpSubscription.ScanWindow;
 
     /// <summary>
     /// After how many positions examined without an event to deliver a filtered subscription is
@@ -1267,7 +1267,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             // If everything up to the observed head was numbered before the read began, the read
             // saw it all and the next thing to wait for is an advance; otherwise the sequencer
             // is behind, and the next look follows its progress.
-            observed = await EventSource.AwaitNumberingAsync(tail, numbered, observed, cancellationToken).ConfigureAwait(false);
+            observed = await tail.WaitForMoreNumberedAsync(numbered, observed, cancellationToken).ConfigureAwait(false);
         }
     }
 

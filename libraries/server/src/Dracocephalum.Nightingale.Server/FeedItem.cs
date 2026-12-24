@@ -1,7 +1,7 @@
 namespace Dracocephalum.Nightingale.Server;
 
 /// <summary>
-/// One item of a feed from <see cref="EventSource"/>: an event, or, under a filter, the last
+/// One item of what a <see cref="CatchUpSubscription"/> delivers, its feed: an event, or, under a filter, the last
 /// position of a stretch examined that held nothing for the feed. The second is what lets a
 /// group's checkpoint advance over a quiet stretch without delivering anything, and it travels
 /// through the feed in order with the events, so that whoever reads it knows every event before

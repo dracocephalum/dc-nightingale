@@ -583,7 +583,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
             var from = _from ?? await GetStreamLastAsync(cancellationToken).ConfigureAwait(false) + 1;
-            await foreach (var item in EventSource.FollowAsync(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Start.Kind, _definition.Settings.Filter, cancellationToken).ConfigureAwait(false))
+            await foreach (var item in new CatchUpSubscription(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Start.Kind, _definition.Settings.Filter).ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
             }

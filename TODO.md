@@ -73,6 +73,18 @@ undecided adds it here rather than mentioning it once in a conversation.
   append to several streams, held today to one append's count though the
   store writes each stream as its own command (`PLANNED.md`).
 
+- **The server has a catch-up subscription and the streams service does not
+  use it.** `CatchUpSubscription` is what a persistent-subscription group
+  reads its stream through: catch up in pages, then what the router brings.
+  The streams service serves a client's catch-up subscription by loops of
+  its own, one for each kind of stream, that do the same and also tell the
+  client where the stream ends, when it has caught up and when it has
+  fallen behind; the two share only the scan window and the tail's wait for
+  the numbering. Close by: the service's loops built on the one
+  subscription, which then says what the notes need, the stream's last at
+  each catch-up among it, with the service's tests holding what a client
+  sees.
+
 ## Naming review, to come back to
 
 The review of projects and types, reported on 2026-12-24 against the code
@@ -82,8 +94,6 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
 
 - **Agreed, not yet done.** Close by: one pull request per component, Core
   and its protocol first, since their renames reach everything.
-  - `EventSource` becomes `EventFeed`: it is an endless feed of `FeedItem`s,
-    and the name clashes with `System.Diagnostics.Tracing.EventSource`.
   - Public Core's `Group…` types take the reference client's
     `PersistentSubscription…`: `GroupSettings` becomes
     `PersistentSubscriptionSettings`, `GroupNotFoundException`
