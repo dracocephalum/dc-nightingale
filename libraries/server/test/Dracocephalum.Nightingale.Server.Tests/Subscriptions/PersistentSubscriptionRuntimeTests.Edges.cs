@@ -1,7 +1,8 @@
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
 using Shouldly;
 
-namespace Dracocephalum.Nightingale.Server.Tests;
+namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
 
 /// <content>
 /// The runtime's edges: answers for events it does not hold, a replayed event read back by

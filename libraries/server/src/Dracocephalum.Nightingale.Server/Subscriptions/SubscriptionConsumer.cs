@@ -1,6 +1,6 @@
 using System.Threading.Channels;
 
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// One consumer connected to a running persistent subscription: where its events go, how many delivered events it

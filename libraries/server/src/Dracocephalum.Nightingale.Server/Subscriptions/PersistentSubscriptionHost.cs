@@ -1,4 +1,4 @@
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// A subscription running in this instance, under its lease, for as long as it has consumers here: the

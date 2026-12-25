@@ -23,6 +23,11 @@ internal sealed record PersistentSubscriptionDefinition(string Stream, string Na
     /// </summary>
     public string TenantId { get; init; } = Tenant.DefaultStoreTenantId;
 
+    /// <summary>Gets the name of the lease a subscription runs under, which goes by its id.</summary>
+    /// <param name="subscriptionId">The subscription's id.</param>
+    /// <returns>The name.</returns>
+    public static string GetLeaseName(Guid subscriptionId) => "persistent-subscription:" + subscriptionId.ToString("N");
+
     /// <summary>
     /// Says the kind of position the subscription goes by, which is the number of a parked message it is
     /// addressed by: ordinals where the subscription was created by ordinal, and else the kind its

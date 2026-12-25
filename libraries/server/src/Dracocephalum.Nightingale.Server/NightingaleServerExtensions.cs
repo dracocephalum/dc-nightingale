@@ -1,6 +1,7 @@
 using Dracocephalum.Nightingale.Server.Auth;
 using Dracocephalum.Nightingale.Server.Data;
 using Dracocephalum.Nightingale.Server.Grpc;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;

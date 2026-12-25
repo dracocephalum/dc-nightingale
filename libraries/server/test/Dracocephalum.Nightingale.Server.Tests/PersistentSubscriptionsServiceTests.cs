@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
 using Dracocephalum.Nightingale.Server.Grpc;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
 using FakeItEasy.Configuration;
 using Google.Rpc;
@@ -445,7 +446,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(running);
         A.CallTo(() => _subscriptions.GetAsync("orders-2", "billing", A<CancellationToken>._)).Returns(gone);
         A.CallTo(() => _subscriptions.GetAsync("orders-3", "billing", A<CancellationToken>._)).Returns((PersistentSubscriptionDefinition?)null);
-        A.CallTo(() => _subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(running.Id), A<CancellationToken>._)).Returns(new LeaseHolder("other-instance", new Uri("http://other-instance:5000")));
+        A.CallTo(() => _subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(running.Id), A<CancellationToken>._)).Returns(new LeaseHolder("other-instance", new Uri("http://other-instance:5000")));
         A.CallTo(() => _subscriptions.UpdateSettingsAsync(gone.Id, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).Returns(false);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         var change = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxRetryCount = 7 };
@@ -472,7 +473,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var definition = new PersistentSubscriptionDefinition("orders-1", "billing", settings, -1);
         var me = _app!.Services.GetRequiredService<PersistentSubscriptionRegistry>().InstanceId;
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), A<CancellationToken>._)).Returns(new LeaseHolder(me, new Uri("http://localhost")));
+        A.CallTo(() => _subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), A<CancellationToken>._)).Returns(new LeaseHolder(me, new Uri("http://localhost")));
         A.CallTo(() => _subscriptions.UpdateSettingsAsync(definition.Id, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._))
             .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11)] : [])));
@@ -514,7 +515,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
             .ReturnsLazily(call => Task.FromResult<StreamSlice?>(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), call.GetArgument<long?>(2) == 0 ? [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)] : [])));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Backwards, null, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 2, 12)]));
-        var released = Expect(A.CallTo(() => _subscriptions.ReleaseLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), me, A<CancellationToken>._)), Task.CompletedTask);
+        var released = Expect(A.CallTo(() => _subscriptions.ReleaseLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), me, A<CancellationToken>._)), Task.CompletedTask);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var first = client.Read(cancellationToken: TestContext.Current.CancellationToken);
         await first.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 1 } }, TestContext.Current.CancellationToken);
@@ -548,9 +549,9 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         handedOver[0].Event.RetryCount.ShouldBe(0, "a consumer leaving is not the event's fault");
 
         // One lease for the two, taken when the first arrived and given back when the last left.
-        A.CallTo(() => _subscriptions.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), me, A<Uri?>._, PersistentSubscriptionsService.LeaseDuration, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), me, A<Uri?>._, PersistentSubscriptionsService.LeaseDuration, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         await released;
-        A.CallTo(() => _subscriptions.ReleaseLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), me, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ReleaseLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), me, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => _subscriptions.SaveLiveAsync(definition.Id, null, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 

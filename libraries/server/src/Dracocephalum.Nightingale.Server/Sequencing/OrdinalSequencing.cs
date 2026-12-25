@@ -1,4 +1,5 @@
 using Dracocephalum.Nightingale.Server.Data;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;

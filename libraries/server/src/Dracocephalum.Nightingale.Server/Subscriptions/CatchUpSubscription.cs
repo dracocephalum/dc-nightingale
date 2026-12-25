@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// The server's own catch-up subscription to a stream, from a position: the pages that catch up

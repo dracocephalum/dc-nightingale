@@ -1,7 +1,7 @@
 using System.Text;
 using System.Threading.Channels;
 
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// A persistent subscription while consumers are connected to it, in memory in the instance
@@ -528,7 +528,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
             }
         }
 
-        var holder = await _subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(_definition.Id), CancellationToken.None).ConfigureAwait(false);
+        var holder = await _subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(_definition.Id), CancellationToken.None).ConfigureAwait(false);
         Fail(holder is null
             ? new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Name)
             : new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Name, holder.Owner, holder.Address));

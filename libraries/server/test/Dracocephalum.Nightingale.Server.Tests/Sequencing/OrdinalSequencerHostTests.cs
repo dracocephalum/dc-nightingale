@@ -1,4 +1,5 @@
 using Dracocephalum.Nightingale.Server.Sequencing;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
