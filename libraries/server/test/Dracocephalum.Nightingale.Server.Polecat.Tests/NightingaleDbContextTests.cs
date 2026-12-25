@@ -81,7 +81,7 @@ public sealed class NightingaleDbContextTests
         // Assert: every table and the schema itself moved; nothing is left in the default one.
         script.ShouldSatisfyAllConditions(
             text => text.ShouldContain("CREATE SCHEMA [elsewhere]"),
-            text => text.ShouldContain("CREATE TABLE [elsewhere].[SubscriptionGroup]"),
+            text => text.ShouldContain("CREATE TABLE [elsewhere].[PersistentSubscription]"),
             text => text.ShouldContain("CREATE TABLE [elsewhere].[SubscriptionParkedEvent]"),
             text => text.ShouldContain("CREATE TABLE [elsewhere].[SubscriptionOutboxEntry]"),
             text => text.ShouldContain("CREATE TABLE [elsewhere].[Lease]"),

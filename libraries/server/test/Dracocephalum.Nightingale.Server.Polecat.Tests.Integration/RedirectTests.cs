@@ -16,9 +16,9 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Polecat.Tests.Integration;
 
 /// <summary>
-/// Two instances over one store, each listening on a loopback port of its own. A group runs in
+/// Two instances over one store, each listening on a loopback port of its own. A persistent subscription runs in
 /// the instance its consumer connected to, whose derived address is written with the lease; the
-/// other instance refuses a call for that group with that address, so a caller can go there,
+/// other instance refuses a call for that persistent subscription with that address, so a caller can go there,
 /// and a replay that goes there wakes the consumer. Driven with the generated stubs, so the
 /// server side is what is tested; the client's own following of the address is unit-tested in
 /// its component.
@@ -52,7 +52,7 @@ public sealed class RedirectTests : IAsyncLifetime
     public async Task Read_AgainstTheInstanceThatDoesNotRunThePersistentSubscription_ShouldRefuseWithTheOwnersAddressWhereTheCallSucceeds()
     {
         // Arrange: the first instance initializes the store; the second finds it. A consumer
-        // connects to the first, so the first runs the group and its address is on the lease.
+        // connects to the first, so the first runs the persistent subscription and its address is on the lease.
         var (first, firstAddress) = await StartInstanceAsync();
         var (second, _) = await StartInstanceAsync();
         var streams = new Streams.StreamsClient(ChannelTo(firstAddress));
@@ -69,7 +69,7 @@ public sealed class RedirectTests : IAsyncLifetime
         await consumer.RequestStream.WriteAsync(new PersistentReadRequest { Ack = new Ack { Ids = { paid.Id } } }, TestContext.Current.CancellationToken);
 
         // Act: a second consumer and a replay, both asked of the instance that does not run the
-        // group, are refused with the first instance's address; the replay repeated there wakes
+        // persistent subscription, are refused with the first instance's address; the replay repeated there wakes
         // the consumer, which receives the parked event again.
         var refusedRead = await Should.ThrowAsync<RpcException>(async () =>
         {
@@ -83,19 +83,19 @@ public sealed class RedirectTests : IAsyncLifetime
         var replayed = await ReplayWhenParkedAsync(new PersistentSubscriptions.PersistentSubscriptionsClient(ChannelTo(address)));
         var again = (await NextAsync(consumer)).Event;
 
-        // The group's info follows the same rule, and the listing does not: any instance lists
-        // the group and says where it runs.
+        // The persistent subscription's info follows the same rule, and the listing does not: any instance lists
+        // the persistent subscription and says where it runs.
         var refusedInfo = await Should.ThrowAsync<RpcException>(async () =>
             await onSecond.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken));
         var info = (await onFirst.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken)).Info;
         var listed = (await onSecond.ListAsync(new ListRequest { Stream = "orders-1" }, cancellationToken: TestContext.Current.CancellationToken)).PersistentSubscriptions;
         var listedByOwner = (await onFirst.ListAsync(new ListRequest { Stream = "orders-1" }, cancellationToken: TestContext.Current.CancellationToken)).PersistentSubscriptions;
 
-        var leaseAddress = await TestDatabases.ScalarAsync<string>(_name, "SELECT OwnerAddress FROM nightingale.Lease WHERE [Name] LIKE 'group:%'");
+        var leaseAddress = await TestDatabases.ScalarAsync<string>(_name, "SELECT OwnerAddress FROM nightingale.Lease WHERE [Name] LIKE 'persistent-subscription:%'");
 
         // A change of settings follows the replay's rule: asked of the other instance it is
         // refused with the owner's address; made at the owner it ends the consumer's call, and
-        // the group is then nobody's, with its new setting, for any instance to describe.
+        // the persistent subscription is then nobody's, with its new setting, for any instance to describe.
         var refusedUpdate = await Should.ThrowAsync<RpcException>(async () =>
             await onSecond.UpdateAsync(new UpdateRequest { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxRetryCount = 7 } }, cancellationToken: TestContext.Current.CancellationToken));
         var updated = await onFirst.UpdateAsync(new UpdateRequest { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxRetryCount = 7 } }, cancellationToken: TestContext.Current.CancellationToken);
@@ -124,13 +124,13 @@ public sealed class RedirectTests : IAsyncLifetime
         listed.ShouldHaveSingleItem().Running.ShouldBeTrue();
         listed[0].OwnerAddress.ShouldBe(firstAddress.ToString());
 
-        // The listing has the group's numbers as the group last wrote them to its row.
+        // The listing has the persistent subscription's numbers as the subscription last wrote them to its row.
         listed[0].Live.ShouldNotBeNull().ConsumerBufferSize.ShouldBe(5);
         listed[0].Live.ConsumerAddress.ShouldNotBeEmpty();
         info.Live.ConsumerAddress.ShouldBe(listed[0].Live.ConsumerAddress);
 
-        // Asked of the instance that does not run the group, the numbers are the stored ones;
-        // asked of the one that does, in a listing as in the info, they are the group's own.
+        // Asked of the instance that does not run the persistent subscription, the numbers are the stored ones;
+        // asked of the one that does, in a listing as in the info, they are the persistent subscription's own.
         listed[0].Live.FromOwner.ShouldBeFalse();
         info.Live.FromOwner.ShouldBeTrue();
         listedByOwner.ShouldHaveSingleItem().Live.ShouldNotBeNull().FromOwner.ShouldBeTrue();
@@ -169,7 +169,7 @@ public sealed class RedirectTests : IAsyncLifetime
         await call.ResponseAsync;
     }
 
-    /// <summary>Describes the group once its consumer's instance has let go of it, which it does a moment after the call ends.</summary>
+    /// <summary>Describes the persistent subscription once its consumer's instance has let go of it, which it does a moment after the call ends.</summary>
     private static async Task<Protocols.Grpc.V1.PersistentSubscriptionInfo> InfoOnceReleasedAsync(PersistentSubscriptions.PersistentSubscriptionsClient anyInstance)
     {
         for (var attempt = 1; ; attempt++)

@@ -6,7 +6,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Tests.Integration;
 
 /// <summary>
 /// Tenants over one database and one sequence: a stream name, a category, <c>$all</c> and a
-/// group are each the tenant's own, and only the wildcard store sees across tenants. The shared
+/// persistent subscription are each the tenant's own, and only the wildcard store sees across tenants. The shared
 /// database holds other tests' events, so every name here carries a suffix of its own, and the
 /// tenants are ids no other test uses.
 /// </summary>
@@ -70,26 +70,26 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
     }
 
     [Fact]
-    public async Task Groups_ShouldBeTheTenantsOwnUnderTheSameStreamAndName()
+    public async Task PersistentSubscriptions_ShouldBeTheTenantsOwnUnderTheSameStreamAndName()
     {
         // Arrange
         var (stores, acme, globex) = Tenants();
         var stream = "orders-" + Guid.NewGuid().ToString("N");
-        var group = "billing-" + Guid.NewGuid().ToString("N");
+        var name = "billing-" + Guid.NewGuid().ToString("N");
 
         // Act
-        await stores.GetGroups(acme).CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        await stores.GetGroups(globex).CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        var acmeGroup = await stores.GetGroups(acme).GetAsync(stream, group, TestContext.Current.CancellationToken);
-        var globexGroup = await stores.GetGroups(globex).GetAsync(stream, group, TestContext.Current.CancellationToken);
-        var defaultGroup = await stores.GetGroups(TenantScope.Default).GetAsync(stream, group, TestContext.Current.CancellationToken);
-        var wildcard = Should.Throw<ArgumentException>(() => stores.GetGroups(TenantScope.AllTenants));
+        await stores.GetPersistentSubscriptions(acme).CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await stores.GetPersistentSubscriptions(globex).CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        var acmeSubscription = await stores.GetPersistentSubscriptions(acme).GetAsync(stream, name, TestContext.Current.CancellationToken);
+        var globexSubscription = await stores.GetPersistentSubscriptions(globex).GetAsync(stream, name, TestContext.Current.CancellationToken);
+        var defaultSubscription = await stores.GetPersistentSubscriptions(TenantScope.Default).GetAsync(stream, name, TestContext.Current.CancellationToken);
+        var wildcard = Should.Throw<ArgumentException>(() => stores.GetPersistentSubscriptions(TenantScope.AllTenants));
 
-        // Assert: two groups, one per tenant, each carrying its tenant for its runtime to resolve.
-        acmeGroup.ShouldNotBeNull().TenantId.ShouldBe(acme.StoreTenantId);
-        globexGroup.ShouldNotBeNull().TenantId.ShouldBe(globex.StoreTenantId);
-        acmeGroup.Id.ShouldNotBe(globexGroup.Id);
-        defaultGroup.ShouldBeNull();
+        // Assert: two persistent subscriptions, one per tenant, each carrying its tenant for its runtime to resolve.
+        acmeSubscription.ShouldNotBeNull().TenantId.ShouldBe(acme.StoreTenantId);
+        globexSubscription.ShouldNotBeNull().TenantId.ShouldBe(globex.StoreTenantId);
+        acmeSubscription.Id.ShouldNotBe(globexSubscription.Id);
+        defaultSubscription.ShouldBeNull();
         wildcard.Message.ShouldContain("wildcard");
         stores.SupportsAllTenants.ShouldBeTrue();
     }

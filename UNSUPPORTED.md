@@ -143,27 +143,26 @@ server would say so through its features call.
 
 **Why not:** what enabling it means is a design each: no default tenant, a
 credential bound to a registered tenant and a tenant registered with one or
-two connection strings resolved per tenant; a composition root per tenant,
-one database, one tail, one sequencer lease, one set of gateway tables and
-one registry of running groups each, activated on first use and evicted
-when idle, so that startup, migration and the catalog comparison, seconds
-per fresh database, are not paid for every tenant on every instance at once;
-a database that knows its tenant, the tenant id stamped in the store's
-marker row at provisioning and a registration refused when the database
-says another, since the registry row is otherwise the only link; connection
-pools per tenant, primary and replica, with a budget against the server's
-connection ceiling; registry changes seen by every instance, a tenant
-disabled or re-pointed on one ending the consumers and stopping the tail on
-the others; placement of per-tenant leases, so every tenant's sequencer does
-not land on the instance that woke first; operator tooling per database,
-the schema report and apply, the collation rule and the initialization-fixed
-settings checked per tenant, tenant partitioning refused as meaningless;
-management calls that name a tenant, a listing across tenants a fan-out;
-failure isolation, one unreachable tenant database failing neither the
-instance's health nor the other tenants; and credentials in the control
-plane, since a caller is authenticated before its tenant is known, which is
-the model the authentication takes from the start so that it does not move
-later.
+two connection strings resolved per tenant; a composition root per tenant, one
+database, one tail, one sequencer lease, one set of gateway tables and one
+registry of running persistent subscriptions each, activated on first use and
+evicted when idle, so that startup, migration and the catalog comparison,
+seconds per fresh database, are not paid for every tenant on every instance at
+once; a database that knows its tenant, the tenant id stamped in the store's
+marker row at provisioning and a registration refused when the database says
+another, since the registry row is otherwise the only link; connection pools
+per tenant, primary and replica, with a budget against the server's connection
+ceiling; registry changes seen by every instance, a tenant disabled or
+re-pointed on one ending the consumers and stopping the tail on the others;
+placement of per-tenant leases, so every tenant's sequencer does not land on
+the instance that woke first; operator tooling per database, the schema report
+and apply, the collation rule and the initialization-fixed settings checked
+per tenant, tenant partitioning refused as meaningless; management calls that
+name a tenant, a listing across tenants a fan-out; failure isolation, one
+unreachable tenant database failing neither the instance's health nor the
+other tenants; and credentials in the control plane, since a caller is
+authenticated before its tenant is known, which is the model the
+authentication takes from the start so that it does not move later.
 
 **Worth doing if:** a deployment needs a tenant's isolation from the
 database itself, its log, its locks and its backups. The shape that holds it

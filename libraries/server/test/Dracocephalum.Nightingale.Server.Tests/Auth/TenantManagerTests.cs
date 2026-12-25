@@ -17,7 +17,7 @@ public sealed class TenantManagerTests
 
     private readonly ITenantRepository _tenants = A.Fake<ITenantRepository>();
     private readonly ITenantProvisioner _provisioner = A.Fake<ITenantProvisioner>();
-    private readonly TenantDirectory _directory = new(new InMemoryContexts(), new SubscriptionGroupRegistry(), NullLogger<TenantDirectory>.Instance);
+    private readonly TenantDirectory _directory = new(new InMemoryContexts(), new PersistentSubscriptionRegistry(), NullLogger<TenantDirectory>.Instance);
     private readonly TenantManager _sut;
 
     public TenantManagerTests()

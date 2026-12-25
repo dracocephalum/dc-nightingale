@@ -122,7 +122,7 @@ public static class ServiceCollectionExtensions
         services.AddDbContextFactory<EventsDbContext>(context => context.UseSqlServer(connectionString));
         services.AddDbContextFactory<ReadOnlyEventsDbContext>(context => context.UseSqlServer(readOnlyConnectionString ?? connectionString));
 
-        // One stream store, one group repository and one tail per tenant, made as tenants are served;
+        // One stream store, one persistent subscription repository and one tail per tenant, made as tenants are served;
         // the default tenant's stream store and tail are also those of a host that resolves no
         // tenant. The tails are the gateway's own, one poller for the process: the one tail of
         // the shared sequence, or a tail per served tenant under a sequence per tenant, their
@@ -165,7 +165,7 @@ public static class ServiceCollectionExtensions
             provider.GetService<ILogger<PolecatStreamStore>>() ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<PolecatStreamStore>.Instance));
         services.AddSingleton<ITenantStores>(provider => provider.GetRequiredService<PolecatTenantStores>());
         services.AddSingleton(provider => provider.GetRequiredService<PolecatTenantStores>().GetStreams(TenantScope.Default));
-        services.AddNightingaleSubscriptionGroupRepository(options.Schema, JasperFx.StorageConstants.DefaultTenantId, context => NightingaleDbContextFactory.Configure(context, connectionString, options.Schema));
+        services.AddNightingalePersistentSubscriptionRepository(options.Schema, JasperFx.StorageConstants.DefaultTenantId, context => NightingaleDbContextFactory.Configure(context, connectionString, options.Schema));
         services.Replace(ServiceDescriptor.Singleton<ITenantProvisioner, PolecatTenantProvisioner>());
         services.AddSingleton<IStoreDatabase>(provider => new StoreDatabase(connectionString, provider.GetService<ILogger<StoreDatabase>>()));
         services.AddSingleton(provider => new StoreSchema(

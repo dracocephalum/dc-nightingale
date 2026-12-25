@@ -11,7 +11,7 @@ public sealed class TenantDirectoryTests
 {
     private static readonly Guid Billing = Guid.NewGuid();
     private readonly DbContextOptions<NightingaleDbContext> _options = new DbContextOptionsBuilder<NightingaleDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString("N")).Options;
-    private readonly SubscriptionGroupRegistry _registry = new();
+    private readonly PersistentSubscriptionRegistry _registry = new();
 
     [Fact]
     public async Task FindAsync_ShouldReadATenantOnceAndKeepItsStoreId()

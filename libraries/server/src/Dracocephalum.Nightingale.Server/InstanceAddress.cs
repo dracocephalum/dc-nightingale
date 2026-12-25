@@ -7,7 +7,7 @@ namespace Dracocephalum.Nightingale.Server;
 
 /// <summary>
 /// Where this instance is reached by others: the address it writes with every lease it takes, so
-/// a caller refused because a group runs here can be sent here. The configured advertised address
+/// a caller refused because a persistent subscription runs here can be sent here. The configured advertised address
 /// when there is one; otherwise derived from what the server listens on, with a wildcard host
 /// replaced by this machine's name, which in a container or a pod is the routable one. Derived
 /// once, after the server has started listening; a host that listens on nothing, a test server,

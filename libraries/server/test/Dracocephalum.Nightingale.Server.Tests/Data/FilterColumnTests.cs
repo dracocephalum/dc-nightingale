@@ -3,7 +3,7 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
-/// <summary>A group's filter round-trips through its column, and no filter is no value.</summary>
+/// <summary>A persistent subscription's filter round-trips through its column, and no filter is no value.</summary>
 public sealed class FilterColumnTests
 {
     [Fact]

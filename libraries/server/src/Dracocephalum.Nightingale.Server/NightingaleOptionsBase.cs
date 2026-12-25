@@ -17,7 +17,7 @@ public abstract class NightingaleOptionsBase
     public const int DefaultMaxEventsPerAppend = 150;
 
     /// <summary>
-    /// Gets or sets the schema the gateway keeps its own tables in: the groups, their parked events
+    /// Gets or sets the schema the gateway keeps its own tables in: the persistent subscriptions, their parked events
     /// and outbox, the leases and the settings the store was initialized with. They are created
     /// and changed by the gateway's own migrations, whose history is kept in the same schema. It
     /// may be the schema the event store uses; the names do not collide.
@@ -72,9 +72,9 @@ public abstract class NightingaleOptionsBase
     }
 
     /// <summary>
-    /// How clients find the instance that runs a group. A persistent-subscription group runs in one
+    /// How clients find the instance that runs a subscription. A persistent subscription runs in one
     /// instance at a time, the one holding its lease, and the lease carries that instance's
-    /// address; an instance asked for a group another runs refuses with that address, and the
+    /// address; an instance asked for a persistent subscription another runs refuses with that address, and the
     /// client goes there itself, the way the reference client follows a not-leader answer. The
     /// address is derived from what the server listens on unless one is configured here.
     /// </summary>

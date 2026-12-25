@@ -23,14 +23,14 @@ public sealed partial class PersistentSubscriptionsServiceTests
         // Assert
         ReasonOf(refusal).ShouldBe("INVALID_ARGUMENT");
         refusal.Status.Detail.ShouldContain("is out of range");
-        A.CallTo(() => _groups.CreateAsync(A<SubscriptionGroupDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
     public async Task Create_WhenTheStoreSaysAValueIsTooLong_ShouldFailAsTheCallersMistake()
     {
         // Arrange
-        A.CallTo(() => _groups.CreateAsync(A<SubscriptionGroupDefinition>._, A<CancellationToken>._)).ThrowsAsync(new ValueTooLongException("group name"));
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).ThrowsAsync(new ValueTooLongException("name name"));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -46,26 +46,26 @@ public sealed partial class PersistentSubscriptionsServiceTests
     [InlineData(251, 7, "INVALID_STREAM_NAME")]
     [InlineData(8, 0, "INVALID_ARGUMENT")]
     [InlineData(8, 251, "INVALID_ARGUMENT")]
-    public async Task Create_WhenAStreamOrPersistentSubscriptionNameIsEmptyOrTooLong_ShouldRefuseItBeforeTheStore(int streamLength, int groupLength, string reason)
+    public async Task Create_WhenAStreamOrPersistentSubscriptionNameIsEmptyOrTooLong_ShouldRefuseItBeforeTheStore(int streamLength, int nameLength, string reason)
     {
         // Arrange
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
-        var request = new CreateRequest { Stream = new string('s', streamLength), Name = new string('g', groupLength) };
+        var request = new CreateRequest { Stream = new string('s', streamLength), Name = new string('g', nameLength) };
 
         // Act
         var refusal = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(request, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         ReasonOf(refusal).ShouldBe(reason);
-        A.CallTo(() => _groups.CreateAsync(A<SubscriptionGroupDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
     public async Task Update_WhenASettingIsOutOfRange_ShouldRefuseNamingItAndChangeNothing()
     {
         // Arrange
-        var definition = new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, 9);
-        A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
+        var definition = new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, 9);
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         var request = new UpdateRequest { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxRetryCount = -1 } };
 
@@ -75,18 +75,18 @@ public sealed partial class PersistentSubscriptionsServiceTests
         // Assert
         ReasonOf(refusal).ShouldBe("INVALID_ARGUMENT");
         refusal.Status.Detail.ShouldContain("is out of range");
-        A.CallTo(() => _groups.UpdateSettingsAsync(A<Guid>._, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(A<Guid>._, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
     public async Task Update_WhenItNamesTheStartThePersistentSubscriptionAlreadyHas_ShouldAcceptIt()
     {
-        // Arrange: a group that starts at the end, and an update that says so again.
+        // Arrange: a subscription that starts at the end, and an update that says so again.
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.End };
-        var definition = new SubscriptionGroupDefinition("orders-1", "billing", settings, 9);
+        var definition = new PersistentSubscriptionDefinition("orders-1", "billing", settings, 9);
         PersistentSubscriptionSettings? written = null;
-        A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _groups.UpdateSettingsAsync(definition.Id, A<PersistentSubscriptionSettings>._, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(definition.Id, A<PersistentSubscriptionSettings>._, A<CancellationToken>._))
             .Invokes(call => written = call.GetArgument<PersistentSubscriptionSettings>(1))
             .Returns(true);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
@@ -103,22 +103,22 @@ public sealed partial class PersistentSubscriptionsServiceTests
     public async Task Delete_ShouldRemoveThePersistentSubscriptionFromTheStore()
     {
         // Arrange
-        A.CallTo(() => _groups.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).Returns(true);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
         await client.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        A.CallTo(() => _groups.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
     public async Task GetInfo_WhenThePersistentSubscriptionsStreamIsDeleted_ShouldDescribeThePersistentSubscriptionWithoutALastNumber()
     {
-        // Arrange: a group outlives its stream.
-        A.CallTo(() => _groups.DescribeAsync("orders-1", "billing", A<CancellationToken>._))
-            .Returns(new SubscriptionGroupSummary(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, 4), Created, 0, 0, null));
+        // Arrange: a subscription outlives its stream.
+        A.CallTo(() => _subscriptions.DescribeAsync("orders-1", "billing", A<CancellationToken>._))
+            .Returns(new PersistentSubscriptionSummary(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, 4), Created, 0, 0, null));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Backwards, null, 1, A<CancellationToken>._)).ThrowsAsync(new StreamDeletedException("orders-1"));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
@@ -147,15 +147,15 @@ public sealed partial class PersistentSubscriptionsServiceTests
         // Assert
         ReasonOf(refusal).ShouldBe("INVALID_ARGUMENT");
         refusal.Status.Detail.ShouldContain("carries the options");
-        A.CallTo(() => _groups.GetAsync(A<string>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.GetAsync(A<string>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
-    public async Task Read_OfAGroupByOrdinal_WhileTheSequencerIsDisabled_ShouldRefuseWithItsReason()
+    public async Task Read_OfAPersistentSubscriptionByOrdinal_WhileTheSequencerIsDisabled_ShouldRefuseWithItsReason()
     {
         // Arrange
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.End };
-        A.CallTo(() => _groups.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("$ce-orders", "billing", settings, -1));
+        A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("$ce-orders", "billing", settings, -1));
         _tail.NumberingStopped = new OrdinalSequencerDisabledException();
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
@@ -175,7 +175,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
     {
         // Arrange: a one-event stream, with the checkpoint written on every event that is done with.
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 };
-        A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("orders-1", "billing", settings, -1));
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", settings, -1));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, settings.BufferSize, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
@@ -183,7 +183,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
         await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
         var messages = await Next(call, 2);
 
-        var saved = Expect(A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)), Task.FromResult(true));
+        var saved = Expect(A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)), Task.FromResult(true));
 
         // Act
         await call.RequestStream.WriteAsync(new PersistentReadRequest { Nack = new Nack { Action = action, Reason = "poison", Ids = { messages[1].Event.Event.Id } } }, TestContext.Current.CancellationToken);
@@ -191,7 +191,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
         await call.RequestStream.CompleteAsync();
 
         // Assert: parked, the event is kept with the reason; skipped, it is kept nowhere.
-        var parked = A.CallTo(() => _groups.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(message => message.Reason == "poison"), A<string>._, A<CancellationToken>._));
+        var parked = A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(message => message.Reason == "poison"), A<string>._, A<CancellationToken>._));
         if (action == Protocols.Grpc.V1.NackAction.Park)
         {
             parked.MustHaveHappenedOnceExactly();
@@ -208,8 +208,8 @@ public sealed partial class PersistentSubscriptionsServiceTests
     [InlineData("the options again", "acknowledges or refuses events")]
     public async Task Read_WhenAMessageAfterTheOptionsIsMalformed_ShouldEndTheCallSayingWhy(string what, string why)
     {
-        // Arrange: a group that is running, over a stream with nothing in it yet.
-        A.CallTo(() => _groups.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start }, -1));
+        // Arrange: a subscription that is running, over a stream with nothing in it yet.
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start }, -1));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, A<int>._, A<CancellationToken>._)).Returns((StreamSlice?)null);
         var options = new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 5 } };
         var malformed = what switch

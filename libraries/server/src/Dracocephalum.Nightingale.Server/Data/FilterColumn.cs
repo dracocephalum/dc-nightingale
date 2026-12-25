@@ -4,9 +4,9 @@ using System.Text.Json.Serialization;
 namespace Dracocephalum.Nightingale.Server.Data;
 
 /// <summary>
-/// A group's filter as its column: one JSON object naming the target and the prefixes, the
-/// regular expression or the exact values, so the row says what the group keeps in one value that reads back
-/// into the same filter, and a group without one has no value.
+/// A persistent subscription's filter as its column: one JSON object naming the target and the prefixes, the
+/// regular expression or the exact values, so the row says what the persistent subscription keeps in one value that reads back
+/// into the same filter, and a persistent subscription without one has no value.
 /// </summary>
 internal static class FilterColumn
 {
@@ -29,7 +29,7 @@ internal static class FilterColumn
             return null;
         }
 
-        var stored = JsonSerializer.Deserialize<Stored>(column, Options) ?? throw new InvalidOperationException("A group's filter column holds no filter.");
+        var stored = JsonSerializer.Deserialize<Stored>(column, Options) ?? throw new InvalidOperationException("A persistent subscription's filter column holds no filter.");
         return (stored.Target, stored.Regex, stored.Exact) switch
         {
             (EventFilterTarget.StreamName, null, null) => StreamFilter.Prefix(stored.Prefixes ?? []),
@@ -38,7 +38,7 @@ internal static class FilterColumn
             (EventFilterTarget.EventType, null, null) => EventTypeFilter.Prefix(stored.Prefixes ?? []),
             (EventFilterTarget.EventType, null, var types) => EventTypeFilter.Type(types),
             (EventFilterTarget.EventType, var regex, _) => EventTypeFilter.RegularExpression(regex),
-            _ => throw new InvalidOperationException($"A group's filter column names a target this server does not know: {stored.Target}."),
+            _ => throw new InvalidOperationException($"A persistent subscription's filter column names a target this server does not know: {stored.Target}."),
         };
     }
 

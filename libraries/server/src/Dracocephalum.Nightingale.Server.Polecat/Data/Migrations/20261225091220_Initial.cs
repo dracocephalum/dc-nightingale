@@ -63,36 +63,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "SequenceHead",
-                schema: "nightingale",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    TenantId = table.Column<string>(type: "varchar(250)", unicode: false, maxLength: 250, nullable: true),
-                    Position = table.Column<long>(type: "bigint", nullable: false),
-                    CheckedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_SequenceHead", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "StoreProperty",
-                schema: "nightingale",
-                columns: table => new
-                {
-                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
-                    Value = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_StoreProperty", x => x.Id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "SubscriptionGroup",
+                name: "PersistentSubscription",
                 schema: "nightingale",
                 columns: table => new
                 {
@@ -125,7 +96,36 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 },
                 constraints: table =>
                 {
-                    table.PrimaryKey("PK_SubscriptionGroup", x => x.Id);
+                    table.PrimaryKey("PK_PersistentSubscription", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "SequenceHead",
+                schema: "nightingale",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    TenantId = table.Column<string>(type: "varchar(250)", unicode: false, maxLength: 250, nullable: true),
+                    Position = table.Column<long>(type: "bigint", nullable: false),
+                    CheckedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_SequenceHead", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
+                name: "StoreProperty",
+                schema: "nightingale",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    Name = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: false),
+                    Value = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_StoreProperty", x => x.Id);
                 });
 
             migrationBuilder.CreateTable(
@@ -151,7 +151,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    SubscriptionGroupId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    PersistentSubscriptionId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     Position = table.Column<long>(type: "bigint", nullable: false),
                     Revision = table.Column<long>(type: "bigint", nullable: false),
                     Ordinal = table.Column<long>(type: "bigint", nullable: true),
@@ -165,10 +165,10 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 {
                     table.PrimaryKey("PK_SubscriptionOutboxEntry", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_SubscriptionOutboxEntry_SubscriptionGroup_SubscriptionGroupId",
-                        column: x => x.SubscriptionGroupId,
+                        name: "FK_SubscriptionOutboxEntry_PersistentSubscription_PersistentSubscriptionId",
+                        column: x => x.PersistentSubscriptionId,
                         principalSchema: "nightingale",
-                        principalTable: "SubscriptionGroup",
+                        principalTable: "PersistentSubscription",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                 });
@@ -179,7 +179,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    SubscriptionGroupId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
+                    PersistentSubscriptionId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     Position = table.Column<long>(type: "bigint", nullable: false),
                     Revision = table.Column<long>(type: "bigint", nullable: false),
                     Ordinal = table.Column<long>(type: "bigint", nullable: true),
@@ -192,10 +192,10 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 {
                     table.PrimaryKey("PK_SubscriptionParkedEvent", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_SubscriptionParkedEvent_SubscriptionGroup_SubscriptionGroupId",
-                        column: x => x.SubscriptionGroupId,
+                        name: "FK_SubscriptionParkedEvent_PersistentSubscription_PersistentSubscriptionId",
+                        column: x => x.PersistentSubscriptionId,
                         principalSchema: "nightingale",
-                        principalTable: "SubscriptionGroup",
+                        principalTable: "PersistentSubscription",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                 });
@@ -265,6 +265,13 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
+                name: "IX_PersistentSubscription_TenantId_Stream_Name",
+                schema: "nightingale",
+                table: "PersistentSubscription",
+                columns: new[] { "TenantId", "Stream", "Name" },
+                unique: true);
+
+            migrationBuilder.CreateIndex(
                 name: "IX_SequenceHead_TenantId",
                 schema: "nightingale",
                 table: "SequenceHead",
@@ -279,24 +286,17 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_SubscriptionGroup_TenantId_Stream_Name",
-                schema: "nightingale",
-                table: "SubscriptionGroup",
-                columns: new[] { "TenantId", "Stream", "Name" },
-                unique: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_SubscriptionOutboxEntry_SubscriptionGroupId_Position",
+                name: "IX_SubscriptionOutboxEntry_PersistentSubscriptionId_Position",
                 schema: "nightingale",
                 table: "SubscriptionOutboxEntry",
-                columns: new[] { "SubscriptionGroupId", "Position" },
+                columns: new[] { "PersistentSubscriptionId", "Position" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_SubscriptionParkedEvent_SubscriptionGroupId_Position",
+                name: "IX_SubscriptionParkedEvent_PersistentSubscriptionId_Position",
                 schema: "nightingale",
                 table: "SubscriptionParkedEvent",
-                columns: new[] { "SubscriptionGroupId", "Position" },
+                columns: new[] { "PersistentSubscriptionId", "Position" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -354,7 +354,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 schema: "nightingale");
 
             migrationBuilder.DropTable(
-                name: "SubscriptionGroup",
+                name: "PersistentSubscription",
                 schema: "nightingale");
         }
     }

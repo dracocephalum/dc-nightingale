@@ -8,7 +8,7 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Tests;
 
 /// <summary>
-/// The catch-up subscription a persistent-subscription group reads its stream through: on a plain
+/// The catch-up subscription a persistent subscription reads its stream through: on a plain
 /// stream, what it does with what the router brings out of order; by ordinal, what it does when
 /// the sequencer numbers an event at the very moment it is looking.
 /// </summary>

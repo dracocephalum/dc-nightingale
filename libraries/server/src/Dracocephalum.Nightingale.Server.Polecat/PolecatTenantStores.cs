@@ -13,7 +13,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat;
 /// <summary>
 /// The stores of the tenants this instance has served, over the one document store, the one
 /// sequence and the gateway's one set of tables: a stream store per tenant, which opens every
-/// session for that tenant, and a group repository per tenant, which reads and writes that tenant's
+/// session for that tenant, and a persistent subscription repository per tenant, which reads and writes that tenant's
 /// rows. Both are made on first use and kept for the instance's life; they hold no connection
 /// of their own, so keeping one per tenant costs the objects and nothing else. The wildcard scope
 /// gets one stream store with no tenant, which reads <c>$all</c> and the virtual streams across
@@ -48,7 +48,7 @@ internal sealed class PolecatTenantStores(
     ILogger<PolecatStreamStore> logger) : ITenantStores
 {
     private readonly ConcurrentDictionary<string, PolecatStreamStore> _streams = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SubscriptionGroupRepository> _groups = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PersistentSubscriptionRepository> _subscriptions = new(StringComparer.Ordinal);
     private readonly Lazy<PolecatStreamStore> _allTenants = new(() => new PolecatStreamStore(store, null, events, ordinals, partitionedByTenant, readOnlyEvents, readOnlyStreams, appended, timeProvider, logger));
 
     /// <inheritdoc/>
@@ -75,7 +75,7 @@ internal sealed class PolecatTenantStores(
     }
 
     /// <inheritdoc/>
-    public ISubscriptionGroupRepository GetGroups(TenantScope scope)
+    public IPersistentSubscriptionRepository GetPersistentSubscriptions(TenantScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
         if (scope.IsWildcard)
@@ -83,7 +83,7 @@ internal sealed class PolecatTenantStores(
             throw new ArgumentException("Persistent subscriptions are per tenant; the wildcard has none.", nameof(scope));
         }
 
-        return _groups.GetOrAdd(GetTenantId(scope), id => new SubscriptionGroupRepository(contexts, id, timeProvider));
+        return _subscriptions.GetOrAdd(GetTenantId(scope), id => new PersistentSubscriptionRepository(contexts, id, timeProvider));
     }
 
     /// <inheritdoc/>

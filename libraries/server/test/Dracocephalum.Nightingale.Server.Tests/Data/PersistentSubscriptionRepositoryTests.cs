@@ -7,12 +7,12 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Tests.Data;
 
 /// <summary>
-/// The group repository's plain reads and writes on the in-memory provider: every operation of the
+/// The subscription repository's plain reads and writes on the in-memory provider: every operation of the
 /// port, the moves between parked and the outbox, and the lease's answers as the concurrency
 /// tokens settle them. What the in-memory provider cannot stand in for, a real duplicate key
 /// and a real concurrent write, the integration project covers on SQL Server.
 /// </summary>
-public sealed partial class SubscriptionGroupRepositoryTests
+public sealed partial class PersistentSubscriptionRepositoryTests
 {
     private const string Owner = "one";
     private static readonly DateTimeOffset Now = new(2026, 9, 22, 8, 0, 0, TimeSpan.Zero);
@@ -22,16 +22,16 @@ public sealed partial class SubscriptionGroupRepositoryTests
     private readonly InMemoryContexts _contexts = new();
 
     [Fact]
-    public async Task Groups_ShouldBeCreatedOnceReadBackWithTheirSettingsAndDeletedWithTheirParkedMessagesAndOutbox()
+    public async Task PersistentSubscriptions_ShouldBeCreatedOnceReadBackWithTheirSettingsAndDeletedWithTheirParkedMessagesAndOutbox()
     {
         // Arrange
         var sut = Store();
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7), ConsumerStrategy = ConsumerStrategy.Pinned };
 
         // Act
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", settings, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", settings, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
-        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", settings, -1) { Id = Billing }, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", settings, -1) { Id = Billing }, TestContext.Current.CancellationToken));
         await sut.SaveCheckpointAsync(Billing, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -51,15 +51,15 @@ public sealed partial class SubscriptionGroupRepositoryTests
     }
 
     [Fact]
-    public async Task Groups_WithAFilter_ShouldReadItBackAndWithoutOneReadNone()
+    public async Task PersistentSubscriptions_WithAFilter_ShouldReadItBackAndWithoutOneReadNone()
     {
         // Arrange
         var sut = Store();
         var filtered = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, Filter = StreamFilter.Prefix("orders-", "invoices-") };
 
         // Act
-        await sut.CreateAsync(new SubscriptionGroupDefinition("$all", "orders", filtered, -1) { Id = Billing }, TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("$all", "everything", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("$all", "orders", filtered, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("$all", "everything", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
         var withFilter = await sut.GetAsync("$all", "orders", TestContext.Current.CancellationToken);
         var without = await sut.GetAsync("$all", "everything", TestContext.Current.CancellationToken);
 
@@ -71,16 +71,16 @@ public sealed partial class SubscriptionGroupRepositoryTests
     }
 
     [Fact]
-    public async Task Groups_ShouldBeKeyedByStreamAndNameTogether()
+    public async Task PersistentSubscriptions_ShouldBeKeyedByStreamAndNameTogether()
     {
         // Arrange
         var sut = Store();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
 
         // Act
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-2", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "shipping", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-2", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "shipping", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
         await sut.SaveCheckpointAsync(Billing, 5, Owner, TestContext.Current.CancellationToken);
 
         // Assert
@@ -94,7 +94,7 @@ public sealed partial class SubscriptionGroupRepositoryTests
     {
         // Arrange
         var sut = Store();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 10, 10, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 12, 12, null, Guid.NewGuid(), "b", 1, Now.AddSeconds(1)), Owner, TestContext.Current.CancellationToken);
@@ -131,7 +131,7 @@ public sealed partial class SubscriptionGroupRepositoryTests
         // Arrange: four parked messages whose revisions run the other way from their positions,
         // so the order shows which number was used.
         var sut = Store();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 100, 4, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 200, 3, null, Guid.NewGuid(), "b", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -176,13 +176,13 @@ public sealed partial class SubscriptionGroupRepositoryTests
     }
 
     [Fact]
-    public async Task UpdateSettings_ShouldReplaceThePersistentSubscriptionsSettingsAndLeaveItsCheckpointAndSayWhenThereIsNoGroup()
+    public async Task UpdateSettings_ShouldReplaceThePersistentSubscriptionsSettingsAndLeaveItsCheckpointAndSayWhenThereIsNoPersistentSubscription()
     {
         // Arrange
         var sut = Store();
         var created = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
         var changed = created with { MessageTimeout = TimeSpan.FromSeconds(7), MaxRetryCount = 4, CheckpointUpperBound = 50, CheckpointAfter = TimeSpan.FromSeconds(1), CheckpointLowerBound = 5, BufferSize = 20, MaxSubscriberCount = 1 };
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", created, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", created, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.SaveCheckpointAsync(Billing, 41, Owner, TestContext.Current.CancellationToken);
 
@@ -270,15 +270,15 @@ public sealed partial class SubscriptionGroupRepositoryTests
         var sut = Store();
 
         // Act
-        var first = await sut.AcquireLeaseAsync("group:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        var renewed = await sut.AcquireLeaseAsync("group:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        var refused = await sut.AcquireLeaseAsync("group:x", "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var first = await sut.AcquireLeaseAsync("persistent-subscription:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var renewed = await sut.AcquireLeaseAsync("persistent-subscription:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var refused = await sut.AcquireLeaseAsync("persistent-subscription:x", "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
-        var takenOver = await sut.AcquireLeaseAsync("group:x", "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        await sut.ReleaseLeaseAsync("group:x", "one", TestContext.Current.CancellationToken);
-        var stillTwo = await sut.AcquireLeaseAsync("group:x", "three", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        await sut.ReleaseLeaseAsync("group:x", "two", TestContext.Current.CancellationToken);
-        var free = await sut.AcquireLeaseAsync("group:x", "three", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var takenOver = await sut.AcquireLeaseAsync("persistent-subscription:x", "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.ReleaseLeaseAsync("persistent-subscription:x", "one", TestContext.Current.CancellationToken);
+        var stillTwo = await sut.AcquireLeaseAsync("persistent-subscription:x", "three", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.ReleaseLeaseAsync("persistent-subscription:x", "two", TestContext.Current.CancellationToken);
+        var free = await sut.AcquireLeaseAsync("persistent-subscription:x", "three", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Assert
         first.ShouldBeNull();
@@ -295,30 +295,30 @@ public sealed partial class SubscriptionGroupRepositoryTests
         // Arrange: the lease is free when read, and taken by another instance before the write
         // lands; the concurrency tokens make the write fail, and the loser learns who holds it.
         var sut = Store();
-        var rival = new SubscriptionGroupRepository(_contexts, "tenant", _time);
-        await sut.AcquireLeaseAsync("group:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var rival = new PersistentSubscriptionRepository(_contexts, "tenant", _time);
+        await sut.AcquireLeaseAsync("persistent-subscription:x", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
         _contexts.BeforeSave = async () =>
         {
             _contexts.BeforeSave = null;
-            await rival.AcquireLeaseAsync("group:x", "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            await rival.AcquireLeaseAsync("persistent-subscription:x", "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         };
 
         // Act
-        var lost = await sut.AcquireLeaseAsync("group:x", "three", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var lost = await sut.AcquireLeaseAsync("persistent-subscription:x", "three", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Assert
         lost!.Owner.ShouldBe("two");
     }
 
     [Fact]
-    public async Task Delete_WhenTheConsumerTakesARowOffTheOutboxUnderIt_ShouldReadAgainAndStillDeleteTheGroup()
+    public async Task Delete_WhenTheConsumerTakesARowOffTheOutboxUnderIt_ShouldReadAgainAndStillDeleteThePersistentSubscription()
     {
         // Arrange: one message on the outbox when the delete reads it, delivered and taken off
-        // by the group's consumer before the delete writes.
+        // by the subscription's consumer before the delete writes.
         var sut = Store();
-        var consumer = new SubscriptionGroupRepository(_contexts, "tenant", _time);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        var consumer = new PersistentSubscriptionRepository(_contexts, "tenant", _time);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ReplayAsync(Billing, null, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
@@ -342,13 +342,13 @@ public sealed partial class SubscriptionGroupRepositoryTests
     {
         // Arrange: two parked, one of them replayed onto the outbox, and a lease that lasts thirty seconds.
         var sut = Store();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.SaveCheckpointAsync(Billing, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ReplayAsync(Billing, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
-        await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), "one", new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), "one", new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Act
         var held = await sut.DescribeAsync("orders-1", "billing", TestContext.Current.CancellationToken);
@@ -371,12 +371,12 @@ public sealed partial class SubscriptionGroupRepositoryTests
     [Fact]
     public async Task SaveLive_ShouldBeReadBackWhileTheLeaseIsHeldAndSayNothingOnceItLapsesOrIsCleared()
     {
-        // Arrange: a running group writes how it stands, under a lease that lasts thirty seconds.
+        // Arrange: a running subscription writes how it stands, under a lease that lasts thirty seconds.
         var sut = Store();
-        var live = new SubscriptionGroupLive(Now.AddMinutes(-5), 4, 1, 10, 41, Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now, 2, [new SubscriptionConsumerLive(Now.AddMinutes(-5), "ipv4:10.0.0.7:51234", 5, 3), new SubscriptionConsumerLive(Now.AddMinutes(-4), "ipv4:10.0.0.8:51234", 5, 1)]);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        var live = new PersistentSubscriptionLive(Now.AddMinutes(-5), 4, 1, 10, 41, Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now, 2, [new SubscriptionConsumerLive(Now.AddMinutes(-5), "ipv4:10.0.0.7:51234", 5, 3), new SubscriptionConsumerLive(Now.AddMinutes(-4), "ipv4:10.0.0.8:51234", 5, 1)]);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
-        await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Act
         await sut.SaveLiveAsync(Billing, live, Owner, TestContext.Current.CancellationToken);
@@ -384,13 +384,13 @@ public sealed partial class SubscriptionGroupRepositoryTests
         var listed = await sut.ListAsync("orders-1", TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
         var lapsed = await sut.DescribeAsync("orders-1", "billing", TestContext.Current.CancellationToken);
-        await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await sut.SaveLiveAsync(Billing, null, Owner, TestContext.Current.CancellationToken);
         var cleared = await sut.DescribeAsync("orders-1", "billing", TestContext.Current.CancellationToken);
         var unknown = await sut.SaveLiveAsync(Guid.NewGuid(), live, Owner, TestContext.Current.CancellationToken);
 
         // Assert: the row keeps the count and the totals, not each consumer; without a holder the
-        // columns are leftovers; cleared, there is nothing to read; a group with no lease, this
+        // columns are leftovers; cleared, there is nothing to read; a subscription with no lease, this
         // one because it does not exist, takes no write.
         var stored = live with { Consumers = [] };
         described.ShouldNotBeNull().Live.ShouldBe(stored);
@@ -404,15 +404,15 @@ public sealed partial class SubscriptionGroupRepositoryTests
     [Fact]
     public async Task FencedWrites_WithoutTheLease_ShouldBeRefusedAndChangeNothing()
     {
-        // Arrange: the group exists; its lease is nobody's, then another instance's, then the
+        // Arrange: the subscription exists; its lease is nobody's, then another instance's, then the
         // writer's own but lapsed.
         var sut = Store();
-        var live = new SubscriptionGroupLive(Now, 1, 0, 5, null, null, null, Now, 1, []);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        var live = new PersistentSubscriptionLive(Now, 1, 0, 5, null, null, null, Now, 1, []);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
 
         // Act
         var noLease = await sut.SaveCheckpointAsync(Billing, 5, Owner, TestContext.Current.CancellationToken);
-        await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         var anothers = await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 10, 10, null, Guid.NewGuid(), "poison", 1, Now), Owner, TestContext.Current.CancellationToken);
         var anothersDequeue = await sut.DequeueAsync(Billing, 10, Owner, TestContext.Current.CancellationToken);
         var anothersLive = await sut.SaveLiveAsync(Billing, live, Owner, TestContext.Current.CancellationToken);
@@ -438,14 +438,14 @@ public sealed partial class SubscriptionGroupRepositoryTests
         // Arrange: the lease is the writer's when the write reads it, and another instance's by
         // the time the write lands: the lease lapses and is taken over in between.
         var sut = Store();
-        var rival = new SubscriptionGroupRepository(_contexts, "tenant", _time);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        var rival = new PersistentSubscriptionRepository(_contexts, "tenant", _time);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         _contexts.BeforeSave = async () =>
         {
             _contexts.BeforeSave = null;
             _time.Advance(TimeSpan.FromSeconds(31));
-            await rival.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            await rival.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         };
 
         // Act
@@ -462,14 +462,14 @@ public sealed partial class SubscriptionGroupRepositoryTests
         // Arrange: the keeper renews the lease between the write's read of it and its save; the
         // tokens refuse the first try, and the second finds the lease still the writer's.
         var sut = Store();
-        var keeper = new SubscriptionGroupRepository(_contexts, "tenant", _time);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        var keeper = new PersistentSubscriptionRepository(_contexts, "tenant", _time);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         _contexts.BeforeSave = async () =>
         {
             _contexts.BeforeSave = null;
             _time.Advance(TimeSpan.FromSeconds(1));
-            await keeper.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            await keeper.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         };
 
         // Act
@@ -485,7 +485,7 @@ public sealed partial class SubscriptionGroupRepositoryTests
     {
         // Arrange
         var sut = Store();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
 
         // Act: a write that arrives late, behind one already landed, is taken and changes nothing.
@@ -501,17 +501,17 @@ public sealed partial class SubscriptionGroupRepositoryTests
     [Fact]
     public async Task List_ShouldGiveEveryPersistentSubscriptionOrThoseOfOneStreamInOrderEachWithItsOwnCountsAndHolder()
     {
-        // Arrange: three groups over two streams; one has parked messages, another a lease.
+        // Arrange: three subscriptions over two streams; one has parked messages, another a lease.
         var sut = Store();
         var shipping = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-2", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "shipping", PersistentSubscriptionSettings.Default, -1) { Id = shipping }, TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-2", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "shipping", PersistentSubscriptionSettings.Default, -1) { Id = shipping }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
-        await sut.ReleaseLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(Billing), Owner, TestContext.Current.CancellationToken);
-        await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(shipping), "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.ReleaseLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(Billing), Owner, TestContext.Current.CancellationToken);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(shipping), "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         await sut.AcquireLeaseAsync("ordinals", "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Act
@@ -520,8 +520,8 @@ public sealed partial class SubscriptionGroupRepositoryTests
         var ofNone = await sut.ListAsync("orders-9", TestContext.Current.CancellationToken);
 
         // Assert
-        all.Select(summary => summary.Definition.Stream + "/" + summary.Definition.Group).ShouldBe(["orders-1/billing", "orders-1/shipping", "orders-2/billing"]);
-        ofOne.Select(summary => summary.Definition.Group).ShouldBe(["billing", "shipping"]);
+        all.Select(summary => summary.Definition.Stream + "/" + summary.Definition.Name).ShouldBe(["orders-1/billing", "orders-1/shipping", "orders-2/billing"]);
+        ofOne.Select(summary => summary.Definition.Name).ShouldBe(["billing", "shipping"]);
         ofOne[0].ParkedCount.ShouldBe(2);
         ofOne[0].Holder.ShouldBeNull();
         ofOne[1].ParkedCount.ShouldBe(0);
@@ -530,11 +530,11 @@ public sealed partial class SubscriptionGroupRepositoryTests
         ofNone.ShouldBeEmpty();
     }
 
-    private SubscriptionGroupRepository Store() => new(_contexts, "tenant", _time);
+    private PersistentSubscriptionRepository Store() => new(_contexts, "tenant", _time);
 
-    /// <summary>Takes a group's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
-    private static async Task HoldAsync(SubscriptionGroupRepository sut, Guid groupId) =>
-        (await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(groupId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
+    /// <summary>Takes a subscription's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
+    private static async Task HoldAsync(PersistentSubscriptionRepository sut, Guid subscriptionId) =>
+        (await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(subscriptionId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
     /// <summary>
     /// Contexts over one in-memory database per test, with a hook that runs just before a save so

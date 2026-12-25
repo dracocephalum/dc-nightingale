@@ -30,7 +30,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
     private static readonly Guid Shipping = Guid.NewGuid();
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>();
-    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
+    private readonly IPersistentSubscriptionRepository _subscriptions = A.Fake<IPersistentSubscriptionRepository>();
     private readonly ITenantStores _stores = A.Fake<ITenantStores>();
     private readonly FakeTail _tail = new();
     private readonly string _database = Guid.NewGuid().ToString("N");
@@ -43,14 +43,14 @@ public sealed class AuthorizationTests : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Services.AddNightingaleServer();
         builder.Services.AddNightingaleOptions(new TestOptions { Auth = { AdminPassword = AdminPassword, AllowInsecureTransport = true, Iterations = 10_000 } });
-        builder.Services.AddNightingaleSubscriptionGroupRepository("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
+        builder.Services.AddNightingalePersistentSubscriptionRepository("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
         builder.Services.AddSingleton(_store);
-        builder.Services.AddSingleton(_groups);
+        builder.Services.AddSingleton(_subscriptions);
         builder.Services.AddSingleton(_stores);
         builder.Services.AddSingleton<IStoreTail>(_tail);
         A.CallTo(() => _stores.GetStreams(A<TenantScope>._)).Returns(_store);
-        A.CallTo(() => _stores.GetGroups(A<TenantScope>.That.Matches(scope => !scope.IsWildcard))).Returns(_groups);
-        A.CallTo(() => _stores.GetGroups(A<TenantScope>.That.Matches(scope => scope.IsWildcard))).Throws(new ArgumentException("Persistent subscriptions are per tenant; the wildcard has none."));
+        A.CallTo(() => _stores.GetPersistentSubscriptions(A<TenantScope>.That.Matches(scope => !scope.IsWildcard))).Returns(_subscriptions);
+        A.CallTo(() => _stores.GetPersistentSubscriptions(A<TenantScope>.That.Matches(scope => scope.IsWildcard))).Throws(new ArgumentException("Persistent subscriptions are per tenant; the wildcard has none."));
         _app = builder.Build();
         _app.MapNightingaleServer();
 
@@ -68,8 +68,8 @@ public sealed class AuthorizationTests : IAsyncLifetime
             await context.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        A.CallTo(() => _groups.GetAsync(A<string>._, A<string>._, A<CancellationToken>._)).Returns((SubscriptionGroupDefinition?)null);
-        A.CallTo(() => _groups.DeleteAsync(A<string>._, A<string>._, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.GetAsync(A<string>._, A<string>._, A<CancellationToken>._)).Returns((PersistentSubscriptionDefinition?)null);
+        A.CallTo(() => _subscriptions.DeleteAsync(A<string>._, A<string>._, A<CancellationToken>._)).Returns(true);
         await _app.StartAsync();
         _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = _app.GetTestServer().CreateHandler() });
     }
@@ -119,7 +119,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
     public async Task Calls_ShouldBeGatedByRole()
     {
         // Arrange
-        A.CallTo(() => _groups.ListAsync(null, A<CancellationToken>._)).Returns(new List<SubscriptionGroupSummary>());
+        A.CallTo(() => _subscriptions.ListAsync(null, A<CancellationToken>._)).Returns(new List<PersistentSubscriptionSummary>());
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -160,7 +160,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, A<long?>._, A<int>._, A<CancellationToken>._)).Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), []));
         var streams = new Streams.StreamsClient(_channel);
-        var groups = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+        var subscriptions = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         var read = new ReadRequest { Stream = "orders-1", Start = new(), Count = 1 };
         var readAll = new ReadRequest { Stream = "$all", Start = new(), Count = 1 };
 
@@ -171,7 +171,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
         var unknown = await Refusal(async () => await ReadAll(streams, read, Headers("auditor", "auditor-password-12", Guid.NewGuid())));
         var disabled = await Refusal(async () => await ReadAll(streams, read, Headers("auditor", "auditor-password-12", Shipping)));
         var otherTenant = await ReadAll(streams, read, Headers("admin", AdminPassword, Billing));
-        var wildcardWrite = await Refusal(async () => await groups.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "g" }, Headers("admin", AdminPassword, "*"), cancellationToken: TestContext.Current.CancellationToken));
+        var wildcardWrite = await Refusal(async () => await subscriptions.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "g" }, Headers("admin", AdminPassword, "*"), cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert: each call resolves its store for the tenant it was authorized for.
         none.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull().Reason.ShouldBe("TENANT_NOT_FOUND");

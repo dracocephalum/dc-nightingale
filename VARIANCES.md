@@ -105,7 +105,7 @@ listed again, as the new stream it is.
 a stream in a filtered index, not link events written beside every new
 stream; what is listed is what can be read.
 
-## A group's nack has no Stop
+## A persistent subscription's nack has no Stop
 
 **Reference:** the client offers a nack action `Stop`, documented as
 stopping the subscription. The server's handler for it is empty, and the
@@ -114,9 +114,9 @@ fact they are skipped: never retried, never parked, and the checkpoint moves
 past them, while the subscription goes on.
 
 **Nightingale:** no `Stop`. A consumer that wants to stop ends its call; the
-group hands every event in flight to it back to the consumers that remain,
-not counted as a retry, so nothing is lost and nothing counts against an
-event.
+persistent subscription hands every event in flight to it back to the
+consumers that remain, not counted as a retry, so nothing is lost and nothing
+counts against an event.
 
 **Why:** ending the call is the stop, and it loses nothing; an action that
 says stop and in fact skips would lose events in the name of stopping.
@@ -169,31 +169,32 @@ cannot, and the store keeps headers as a JSON object already.
 
 ## Parked messages are rows: listed, replayed and skipped by number
 
-**Reference:** a parked message goes to a stream per group, and replay puts
-back all of them, or the first so many; one cannot be picked out. There is
-no call that lists them or removes one: the parked stream is read like any
-stream, and truncated.
+**Reference:** a parked message goes to a stream per persistent subscription,
+and replay puts back all of them, or the first so many; one cannot be picked
+out. There is no call that lists them or removes one: the parked stream is
+read like any stream, and truncated.
 
-**Nightingale:** parked messages are rows, one per group and event, and
-replay moves all of them or the one at a number in the group's numbering,
-a revision for a group over a plain stream, a position over `$all` or a
-virtual stream, an ordinal for a group created under ordinal numbering, to
-the group's outbox, from which they are delivered ahead of the stream, at
-once to a consumer connected to the serving instance; the row keeps all
-three numbers, so the same message is addressable whichever way the group
-counts. A replayed message keeps its retry count, and one that fails again
-goes back to parked. Replaying the same message twice is a no-op.
+**Nightingale:** parked messages are rows, one per persistent subscription and
+event, and replay moves all of them or the one at a number in the
+subscription's numbering, a revision for a subscription over a plain stream, a
+position over `$all` or a virtual stream, an ordinal for a subscription
+created under ordinal numbering, to the subscription's outbox, from which they
+are delivered ahead of the stream, at once to a consumer connected to the
+serving instance; the row keeps all three numbers, so the same message is
+addressable whichever way the subscription counts. A replayed message keeps
+its retry count, and one that fails again goes back to parked. Replaying the
+same message twice is a no-op.
 
 Three things follow from their being rows. A replay can take every message
-below a number, where the reference's `stopAt` counts how many to take.
-The parked messages and the outbox are each listed, a page at a time in the
-order of the group's numbering: which event, why, at which retry
-count; the event itself is read from its stream by its number. And a
-parked message can be skipped, removed for good so the group never
-delivers it, one, all, or every one below a number; the event stays in its
-stream. Skipping and listing are answered by any instance, since no running
-group holds parked messages in memory; a replay still goes to the instance
-that runs the group, which has a consumer to wake.
+below a number, where the reference's `stopAt` counts how many to take. The
+parked messages and the outbox are each listed, a page at a time in the order
+of the persistent subscription's numbering: which event, why, at which retry
+count; the event itself is read from its stream by its number. And a parked
+message can be skipped, removed for good so the subscription never delivers
+it, one, all, or every one below a number; the event stays in its stream.
+Skipping and listing are answered by any instance, since no running
+subscription holds parked messages in memory; a replay still goes to the
+instance that runs the subscription, which has a consumer to wake.
 
 The client's names are `ListParkedMessagesAsync`, `ListOutboxMessagesAsync`,
 `SkipParkedMessagesAsync`, `SkipParkedMessagesBeforeAsync` and
@@ -201,11 +202,11 @@ The client's names are `ListParkedMessagesAsync`, `ListOutboxMessagesAsync`,
 
 **Why:** rows have keys; a log does not. Nothing is lost by the difference.
 
-## Updating a group changes its tunables, not where it stands
+## Updating a persistent subscription changes its tunables, not where it stands
 
-**Reference:** an update replaces a group's settings, its start position
-among them, and drops its connections so they reconnect under the new ones.
-Changing the start resets the group.
+**Reference:** an update replaces a persistent subscription's settings, its
+start position among them, and drops its connections so they reconnect under
+the new ones. Changing the start resets the subscription.
 
 **Nightingale:** an update changes the timeouts, the retry limit, the
 checkpoint bounds, the buffer size, the consumer limit and the consumer
@@ -215,39 +216,40 @@ again and what they had not acknowledged is delivered again. Three things
 differ.
 
 - **The start and the numbering are not changed.** They say what the
-  group's checkpoint means. Naming another value for either is refused, and
-  a consumer that wants one deletes the group and creates it again. The
-  client's `UpdatePersistentSubscriptionAsync` takes a settings object as
-  the reference's does and sends neither of the two.
+  persistent subscription's checkpoint means. Naming another value for either
+  is refused, and a consumer that wants one deletes the subscription and
+  creates it again. The client's `UpdatePersistentSubscriptionAsync` takes a
+  settings object as the reference's does and sends neither of the two.
 - **On the wire, a field left unset keeps its value**, so a caller changes
   one setting without restating the others. The answer carries all of them
   as they then stand.
-- **The change is made by the instance that runs the group**, which is the
-  one that can end its consumers' calls; another instance sends the client
-  there, as *A group's info comes from its own instance, and a listing from
-  the store* says. A group nobody runs is changed by whichever instance was
-  asked.
+- **The change is made by the instance that runs the subscription**, which is
+  the one that can end its consumers' calls; another instance sends the client
+  there, as *A persistent subscription's info comes from its own instance, and
+  a listing from the store* says. A subscription nobody runs is changed by
+  whichever instance was asked.
 
-**Why:** moving a group's position in place has to say what becomes of its
-parked messages, its outbox and what is in flight; that is parked in
-`PLANNED.md` rather than done by a side door of the update.
+**Why:** moving a persistent subscription's position in place has to say what
+becomes of its parked messages, its outbox and what is in flight; that is
+parked in `PLANNED.md` rather than done by a side door of the update.
 
-## Competing consumers share a group where it runs
+## Competing consumers share a persistent subscription where it runs
 
-**Reference:** a group dispatches to several consumers at once, by a
-strategy: round robin, pinned, where a hash of the stream keeps each stream
-with one consumer, pinned by correlation, where the hash is of the event's
-`$correlationId`, or dispatch to a single consumer with the others standing
-by. A limit on consumers, zero for none, is part of the settings.
+**Reference:** a persistent subscription dispatches to several consumers at
+once, by a strategy: round robin, pinned, where a hash of the stream keeps
+each stream with one consumer, pinned by correlation, where the hash is of the
+event's `$correlationId`, or dispatch to a single consumer with the others
+standing by. A limit on consumers, zero for none, is part of the settings.
 
-**Nightingale:** the same four strategies under the same names,
-`RoundRobin` the default, settable when the group is created and changed by
-an update, and the same limit, zero for none and the default. The group runs
-once per instance, in the instance that holds its lease, and its consumers
-there share that one running copy: the first to connect starts it, the last
-to leave stops it, and a consumer sent to the owner by another instance
-joins it there. Every consumer connected to the same group is on that one
-instance, which is what the lease says. Four things are worth knowing.
+**Nightingale:** the same four strategies under the same names, `RoundRobin`
+the default, settable when the persistent subscription is created and changed
+by an update, and the same limit, zero for none and the default. The
+subscription runs once per instance, in the instance that holds its lease, and
+its consumers there share that one running copy: the first to connect starts
+it, the last to leave stops it, and a consumer sent to the owner by another
+instance joins it there. Every consumer connected to the same subscription is
+on that one instance, which is what the lease says. Four things are worth
+knowing.
 
 - **A consumer that leaves hands over what it held at once.** Disposing the
   client's subscription completes the request stream, the server applies
@@ -270,72 +272,75 @@ instance, which is what the lease says. Four things are worth knowing.
   is taken from the stream until a consumer has room for it, so what a
   leaver held, a refused event and a timed-out one all go out ahead of
   anything new.
-- **Group info lists each consumer** where the reference lists each
-  connection: when it connected, its address, its buffer and what it holds,
-  from the instance that runs the group; the stored numbers, which any
-  instance answers with, keep the count and the totals only.
+- **Persistent subscription info lists each consumer** where the reference
+  lists each connection: when it connected, its address, its buffer and what
+  it holds, from the instance that runs the subscription; the stored numbers,
+  which any instance answers with, keep the count and the totals only.
 
-**Why:** one running copy of a group is what lets the strategies promise
-anything: a pinned key lands on one consumer, and dispatch to single has one
-consumer, only while one process decides. Several instances dispatching the
-same group would have to agree with each other, which nothing here does; a
-lease per group, the row that says where it runs, costs the store one write a
-renewal (`DESIGN.md`, seam 5).
+**Why:** one running copy of a persistent subscription is what lets the
+strategies promise anything: a pinned key lands on one consumer, and dispatch
+to single has one consumer, only while one process decides. Several instances
+dispatching the same subscription would have to agree with each other, which
+nothing here does; a lease per subscription, the row that says where it runs,
+costs the store one write a renewal (`DESIGN.md`, seam 5).
 
-## A group's info comes from its own instance, and a listing from the store
+## A persistent subscription's info comes from its own instance, and a listing from the store
 
 **Reference:** every persistent subscription runs on the leader, so one node
-has all of them in memory. Info about one group and the listing of all are
-both answered there, a follower sending the client to the leader, and both
+has all of them in memory. Info about one subscription and the listing of all
+are both answered there, a follower sending the client to the leader, and both
 carry the live picture: a status, per-connection statistics, rates, buffer
 counts, in-flight and parked counts.
 
-**Nightingale:** a group runs in whichever instance its consumer reached,
-under a lease of its own, so different groups run in different instances and
-no instance has them all.
+**Nightingale:** a persistent subscription runs in whichever instance its
+consumer reached, under a lease of its own, so different subscriptions run in
+different instances and no instance has them all.
 
-- **Info about one group** is answered by the instance that runs it, with
-  how the group stands at that moment: when the consumer connected and from
-  where, how many events are in flight, since when the oldest of them, how
-  many await a retry, the consumer's buffer size, and the checkpoint as the
-  running group has it. An instance asked for a group another runs refuses
-  with that instance's address and the client asks there, once, as it does
-  for a read. A group nobody runs is described by whichever instance was
-  asked, from the store.
+- **Info about one persistent subscription** is answered by the instance that
+  runs it, with how the subscription stands at that moment: when the consumer
+  connected and from where, how many events are in flight, since when the
+  oldest of them, how many await a retry, the consumer's buffer size, and the
+  checkpoint as the running subscription has it. An instance asked for a
+  subscription another runs refuses with that instance's address and the
+  client asks there, once, as it does for a read. A subscription nobody runs
+  is described by whichever instance was asked, from the store.
 - **A listing** is answered by any instance from the store, and never
   redirects: settings, checkpoint, parked and outbox counts, whether the
-  group runs and where, and the same live numbers as they were a few seconds
-  ago. A running group writes how it stands to its row each time it renews
-  its lease, every ten seconds at most, and each answer says when its
-  numbers were taken. The groups the answering instance runs itself are
-  asked directly and are as of now; every group's numbers say which they
-  are, the running group's own or the stored ones. The same row answers for one group when its owner
+  persistent subscription runs and where, and the same live numbers as they
+  were a few seconds ago. A running subscription writes how it stands to its
+  row each time it renews its lease, every ten seconds at most, and each
+  answer says when its numbers were taken. The subscriptions the answering
+  instance runs itself are asked directly and are as of now; every
+  subscription's numbers say which they are, the running subscription's own or
+  the stored ones. The same row answers for one subscription when its owner
   advertises no address to send the client to.
-- **The stored numbers are for reading.** Nothing decides by them: who runs
-  a group is its lease's to say, and its progress its checkpoint's. They
-  count only while the lease is held, so an instance that stopped without
-  clearing them leaves nothing that is believed.
-- **What is reported differs.** There is no status string: a group either
-  runs, which it does while a consumer is connected, or does not. There are
-  no rates, totals or per-connection statistics. There is an outbox count beside the parked
-  count, the group's numbering, and the address of the instance that runs
-  it. The last number of the group's stream is in the info and not in the
-  listing, since it is a read per group.
+- **The stored numbers are for reading.** Nothing decides by them: who runs a
+  persistent subscription is its lease's to say, and its progress its
+  checkpoint's. They count only while the lease is held, so an instance that
+  stopped without clearing them leaves nothing that is believed.
+- **What is reported differs.** There is no status string: a persistent
+  subscription either runs, which it does while a consumer is connected, or
+  does not. There are no rates, totals or per-connection statistics. There is
+  an outbox count beside the parked count, the subscription's numbering, and
+  the address of the instance that runs it. The last number of the
+  subscription's stream is in the info and not in the listing, since it is a
+  read per subscription.
 - **The client's names** are `GetPersistentSubscriptionInfoAsync` and
   `ListPersistentSubscriptionsAsync`, the second taking a stream or none,
   where the reference client has `GetInfoToStreamAsync`, `GetInfoToAllAsync`,
   `ListToStreamAsync`, `ListToAllAsync` and `ListAllAsync`: here `$all` is a
   stream name like any other, as it is for creating and subscribing.
 - **There is no call to restart the subsystem.** Nothing here is a subsystem
-  that one node holds; a group stops when its consumer leaves.
+  that one node holds; a persistent subscription stops when its consumer
+  leaves.
 
-**Why:** a lease per group lets groups spread over instances instead of
-loading one; the price is that the live numbers of all groups are in no one
-memory. Writing them to the store with the lease renewal puts them in one
-place at the cost of a few seconds' age, which the reference's periodic
-statistics have too. The alternative, the answering instance asking every
-owner, needs instances to call each other, which nothing else here does;
-it is the relay in `PLANNED.md`.
+**Why:** a lease per persistent subscription lets subscriptions spread over
+instances instead of loading one; the price is that the live numbers of all
+subscriptions are in no one memory. Writing them to the store with the lease
+renewal puts them in one place at the cost of a few seconds' age, which the
+reference's periodic statistics have too. The alternative, the answering
+instance asking every owner, needs instances to call each other, which nothing
+else here does; it is the relay in `PLANNED.md`.
 
 ## A connection string lists instances, not gossip seeds
 
@@ -425,16 +430,15 @@ different streams. A name is any text.
 
 **Nightingale:** the same, by default: the server creates its database with a
 binary UTF-8 collation, under which case tells names apart and a name holds
-any character. What decides is the database's collation, not the server,
-which never folds case itself: a host may name another UTF-8 collation
-through `Nightingale:Store:Collation`, a case-insensitive one for instance,
-and then two names that differ only in case are one stream, one category,
-one event type, one persistent-subscription group. A collation that is not
-UTF-8 is refused, for a database the server would create and for one
-provisioned by hand alike, unless the host sets
-`Nightingale:Store:IgnoreCollationCompatibility`: its own choice, for a
-database that already has another collation or a server too old to have a
-UTF-8 one, with the loss described below as its consequence.
+any character. What decides is the database's collation, not the server, which
+never folds case itself: a host may name another UTF-8 collation through
+`Nightingale:Store:Collation`, a case-insensitive one for instance, and then
+two names that differ only in case are one stream, one category, one event
+type, one persistent subscription. A collation that is not UTF-8 is refused,
+for a database the server would create and for one provisioned by hand alike,
+unless the host sets `Nightingale:Store:IgnoreCollationCompatibility`: its own
+choice, for a database that already has another collation or a server too old
+to have a UTF-8 one, with the loss described below as its consequence.
 
 One place compares names in the server rather than in the database: the
 router, which matches each new event's stream, category and type against the
@@ -558,17 +562,18 @@ stream, a metadata stream included.
 
 **Nightingale:** `SetStreamMetadata` and `GetStreamMetadata` store the
 metadata as the same events in the same stream, in the reference's JSON, and
-read it back. A read of the stream applies `$maxCount`, `$tb` and `$maxAge`
-as the reference does, a subscription or a group starts from what the read
+read it back. A read of the stream applies `$maxCount`, `$tb` and `$maxAge` as
+the reference does, a subscription or a subscription starts from what the read
 leaves, and live delivery is not checked; `$maxAge` is measured by the
 database's clock, which stamped the events. The read reports the bound of
 `$maxCount` and `$tb` as the head's first revision. `$$<stream>` is read and
 followed as a stream with its whole history, written only by the metadata
-call, and refused for a persistent-subscription group. `$tb` at its largest
-value resets the stream (*Reset, archive and delete*). `$acl` is refused as an invalid argument until authentication carries
-stream ACLs. `$cacheControl` and `$tmp` are stored and returned without
-effect, keys carried over from the reference. A reserved key out of range or
-of the wrong type refuses the set rather than emptying the metadata.
+call, and refused for a persistent subscription. `$tb` at its largest value
+resets the stream (*Reset, archive and delete*). `$acl` is refused as an
+invalid argument until authentication carries stream ACLs. `$cacheControl` and
+`$tmp` are stored and returned without effect, keys carried over from the
+reference. A reserved key out of range or of the wrong type refuses the set
+rather than emptying the metadata.
 
 **Why:** metadata stored as events keeps its place in the one sequence and
 its history, and costs a stream that has none a probe of a few index pages;
@@ -684,16 +689,16 @@ refused. A scan examines at most a window of positions at a time, 4096, so a
 selective filter over a large store answers in bounded time and says how far
 it looked. A filtered subscription sends a checkpoint after the filter's
 `checkpoint_interval` positions examined without an event to deliver, 1024
-unless the filter says otherwise, as the reference does after its window
-times its multiplier; it reports no fell-behind count, since how many events
-a stretch holds for the filter is not known until the stretch is scanned.
-Filters are on `$all` only, as in the reference; a virtual stream is already
-a selection. A persistent-subscription group over `$all` takes a filter too,
-fixed when the group is created, since its checkpoint means what the filter
-kept; the reference's `CreateToAll` takes one the same way. The group's
+unless the filter says otherwise, as the reference does after its window times
+its multiplier; it reports no fell-behind count, since how many events a
+stretch holds for the filter is not known until the stretch is scanned.
+Filters are on `$all` only, as in the reference; a virtual stream is already a
+selection. A persistent subscription over `$all` takes a filter too, fixed
+when the subscription is created, since its checkpoint means what the filter
+kept; the reference's `CreateToAll` takes one the same way. The subscription's
 checkpoint advances over a stretch the filter keeps nothing of, once
-everything delivered before it is acknowledged, so a consumer that comes
-back reads nothing twice.
+everything delivered before it is acknowledged, so a consumer that comes back
+reads nothing twice.
 
 **Why:** a prefix is a seek the database already has an index for; a pattern
 is not, and handing a client's pattern to the database would make its cost
@@ -726,9 +731,10 @@ proxies carry it unchanged; what is behind it differs.
   credential is locked out past a threshold; an unknown name costs the same
   time as a wrong password. Which part was wrong is never said.
 - **Roles are `user`, `ops` and `admin`**, each including the ones below:
-  reads, appends and subscriptions; plus management of groups and streams;
-  plus management of credentials and, globally, tenants. Where the reference
-  has groups a user may be in, a credential here has one role.
+  reads, appends and subscriptions; plus management of persistent
+  subscriptions and streams; plus management of credentials and, globally,
+  tenants. Where the reference has groups a user may be in, a credential here
+  has one role.
 - **A credential is bound to one tenant or is global.** A tenant-bound one
   works in its tenant and needs no header; a global one, whatever its role,
   sends `nightingale-tenant` on every data call, a tenant id or `*` on reads

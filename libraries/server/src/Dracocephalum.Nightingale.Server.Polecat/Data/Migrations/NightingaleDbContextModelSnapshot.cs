@@ -170,56 +170,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.ToTable("OrdinalSequencingProgress", "nightingale");
                 });
 
-            modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.SequenceHead", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTimeOffset>("CheckedAt")
-                        .HasColumnType("datetimeoffset");
-
-                    b.Property<long>("Position")
-                        .IsConcurrencyToken()
-                        .HasColumnType("bigint");
-
-                    b.Property<string>("TenantId")
-                        .HasMaxLength(250)
-                        .IsUnicode(false)
-                        .HasColumnType("varchar(250)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TenantId")
-                        .IsUnique();
-
-                    b.ToTable("SequenceHead", "nightingale");
-                });
-
-            modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.StoreProperty", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<string>("Value")
-                        .HasMaxLength(1000)
-                        .HasColumnType("nvarchar(1000)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Name")
-                        .IsUnique();
-
-                    b.ToTable("StoreProperty", "nightingale");
-                });
-
-            modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.SubscriptionGroup", b =>
+            modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.PersistentSubscription", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -318,7 +269,56 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.HasIndex("TenantId", "Stream", "Name")
                         .IsUnique();
 
-                    b.ToTable("SubscriptionGroup", "nightingale");
+                    b.ToTable("PersistentSubscription", "nightingale");
+                });
+
+            modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.SequenceHead", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CheckedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("Position")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("TenantId")
+                        .HasMaxLength(250)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(250)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique();
+
+                    b.ToTable("SequenceHead", "nightingale");
+                });
+
+            modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.StoreProperty", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("StoreProperty", "nightingale");
                 });
 
             modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.SubscriptionOutboxEntry", b =>
@@ -339,6 +339,9 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<long?>("Ordinal")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid>("PersistentSubscriptionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<long>("Position")
                         .HasColumnType("bigint");
 
@@ -353,12 +356,9 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
-                    b.Property<Guid>("SubscriptionGroupId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("SubscriptionGroupId", "Position")
+                    b.HasIndex("PersistentSubscriptionId", "Position")
                         .IsUnique();
 
                     b.ToTable("SubscriptionOutboxEntry", "nightingale");
@@ -382,6 +382,9 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<DateTimeOffset>("ParkedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<Guid>("PersistentSubscriptionId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<long>("Position")
                         .HasColumnType("bigint");
 
@@ -393,12 +396,9 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
-                    b.Property<Guid>("SubscriptionGroupId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.HasKey("Id");
 
-                    b.HasIndex("SubscriptionGroupId", "Position")
+                    b.HasIndex("PersistentSubscriptionId", "Position")
                         .IsUnique();
 
                     b.ToTable("SubscriptionParkedEvent", "nightingale");
@@ -451,18 +451,18 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
 
             modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.SubscriptionOutboxEntry", b =>
                 {
-                    b.HasOne("Dracocephalum.Nightingale.Server.Data.SubscriptionGroup", null)
+                    b.HasOne("Dracocephalum.Nightingale.Server.Data.PersistentSubscription", null)
                         .WithMany()
-                        .HasForeignKey("SubscriptionGroupId")
+                        .HasForeignKey("PersistentSubscriptionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("Dracocephalum.Nightingale.Server.Data.SubscriptionParkedEvent", b =>
                 {
-                    b.HasOne("Dracocephalum.Nightingale.Server.Data.SubscriptionGroup", null)
+                    b.HasOne("Dracocephalum.Nightingale.Server.Data.PersistentSubscription", null)
                         .WithMany()
-                        .HasForeignKey("SubscriptionGroupId")
+                        .HasForeignKey("PersistentSubscriptionId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

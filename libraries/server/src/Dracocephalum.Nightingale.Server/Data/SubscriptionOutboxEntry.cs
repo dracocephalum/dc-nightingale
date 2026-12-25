@@ -1,7 +1,7 @@
 namespace Dracocephalum.Nightingale.Server.Data;
 
 /// <summary>
-/// An event due to be delivered to a group again: a parked event a replay put back. An event is
+/// An event due to be delivered to a persistent subscription again: a parked event a replay put back. An event is
 /// parked or on the outbox, never both.
 /// </summary>
 internal sealed class SubscriptionOutboxEntry
@@ -9,16 +9,16 @@ internal sealed class SubscriptionOutboxEntry
     /// <summary>Gets or sets the row's id, its key.</summary>
     public Guid Id { get; set; }
 
-    /// <summary>Gets or sets the id of the group the event is due to.</summary>
-    public Guid SubscriptionGroupId { get; set; }
+    /// <summary>Gets or sets the id of the persistent subscription the event is due to.</summary>
+    public Guid PersistentSubscriptionId { get; set; }
 
-    /// <summary>Gets or sets the event's global position, unique within the group.</summary>
+    /// <summary>Gets or sets the event's global position, unique within the persistent subscription.</summary>
     public long Position { get; set; }
 
     /// <summary>Gets or sets the event's revision within its own stream.</summary>
     public long Revision { get; set; }
 
-    /// <summary>Gets or sets the event's ordinal, when the group is numbered by ordinal.</summary>
+    /// <summary>Gets or sets the event's ordinal, when the persistent subscription is numbered by ordinal.</summary>
     public long? Ordinal { get; set; }
 
     /// <summary>Gets or sets the event's id.</summary>

@@ -3,17 +3,17 @@ using Dracocephalum.Nightingale.Protocols.Grpc.V1;
 
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
-/// <summary>The wire forms of what the store and a running group say about a persistent-subscription group.</summary>
+/// <summary>The wire forms of what the store and a running subscription say about a persistent subscription.</summary>
 internal static class PersistentSubscriptionsWireExtensions
 {
-    /// <summary>What the store holds about a group, in its wire form.</summary>
-    public static Protocols.Grpc.V1.PersistentSubscriptionInfo ToInfo(this SubscriptionGroupSummary summary)
+    /// <summary>What the store holds about a subscription, in its wire form.</summary>
+    public static Protocols.Grpc.V1.PersistentSubscriptionInfo ToInfo(this PersistentSubscriptionSummary summary)
     {
         var definition = summary.Definition;
         var info = new Protocols.Grpc.V1.PersistentSubscriptionInfo
         {
             Stream = definition.Stream,
-            Name = definition.Group,
+            Name = definition.Name,
             Settings = definition.Settings.ToWire(),
             CreatedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(summary.CreatedAt),
             ParkedCount = summary.ParkedCount,
@@ -30,8 +30,8 @@ internal static class PersistentSubscriptionsWireExtensions
         return info;
     }
 
-    /// <summary>How a running group stands, in its wire form.</summary>
-    public static Protocols.Grpc.V1.PersistentSubscriptionLiveInfo ToLiveInfo(this SubscriptionGroupLive live, bool fromOwner)
+    /// <summary>How a running subscription stands, in its wire form.</summary>
+    public static Protocols.Grpc.V1.PersistentSubscriptionLiveInfo ToLiveInfo(this PersistentSubscriptionLive live, bool fromOwner)
     {
         var info = new Protocols.Grpc.V1.PersistentSubscriptionLiveInfo
         {
@@ -68,7 +68,7 @@ internal static class PersistentSubscriptionsWireExtensions
         return info;
     }
 
-    /// <summary>The number a parked or outbox message is told by: the one of its three the group goes by.</summary>
+    /// <summary>The number a parked or outbox message is told by: the one of its three the subscription goes by.</summary>
     public static long PickNumber(this StreamPositionKind by, long position, long revision, long? ordinal) => by switch
     {
         StreamPositionKind.Revision => revision,

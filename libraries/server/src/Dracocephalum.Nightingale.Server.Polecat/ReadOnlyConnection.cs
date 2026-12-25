@@ -5,7 +5,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat;
 /// <summary>
 /// Works out the connection string the read-only connection uses. With a name configured, the
 /// string under that name exactly as written; without one, the main string with its application
-/// intent set to read-only, which an availability-group listener with read-only routing, or a
+/// intent set to read-only, which an availability-persistent subscription listener with read-only routing, or a
 /// managed database with read scale-out, sends to a readable secondary, and which every other
 /// server ignores.
 /// </summary>
