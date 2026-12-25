@@ -6,18 +6,18 @@ using Grpc.Core;
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>
-/// The <c>PersistentSubscriptions</c> service over the group repository and the stream store. Create,
-/// update, delete, list and replay go straight to the group repository; a group's info does too, with what
-/// the running group adds when it runs here. A read takes the group's lease for this
-/// instance, refuses a second consumer, runs the group in memory for as long as the consumer
-/// stays, and turns the consumer's acknowledgements into the group's checkpoint.
+/// The <c>PersistentSubscriptions</c> service over the subscription repository and the stream store. Create,
+/// update, delete, list and replay go straight to the subscription repository; a subscription's info does too, with what
+/// the running subscription adds when it runs here. A read takes the subscription's lease for this
+/// instance, refuses a second consumer, runs the subscription in memory for as long as the consumer
+/// stays, and turns the consumer's acknowledgements into the subscription's checkpoint.
 /// </summary>
-/// <param name="stores">The backend's stores and tails, one per tenant: a call resolves the group repository and the stream store of the tenant it was authorized for, and a running group those of its own tenant, and the tail its stream is numbered against.</param>
-/// <param name="registry">The groups live in this instance.</param>
-/// <param name="routers">The routers a group on a plain stream takes its live events through, one per tenant.</param>
+/// <param name="stores">The backend's stores and tails, one per tenant: a call resolves the subscription repository and the stream store of the tenant it was authorized for, and a running subscription those of its own tenant, and the tail its stream is numbered against.</param>
+/// <param name="registry">The subscriptions live in this instance.</param>
+/// <param name="routers">The routers a subscription on a plain stream takes its live events through, one per tenant.</param>
 /// <param name="address">Where this instance is reached, written with every lease it takes.</param>
 /// <param name="timeProvider">The clock.</param>
-internal sealed class PersistentSubscriptionsService(ITenantStores stores, SubscriptionGroupRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider) : PersistentSubscriptions.PersistentSubscriptionsBase
+internal sealed class PersistentSubscriptionsService(ITenantStores stores, PersistentSubscriptionRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider) : PersistentSubscriptions.PersistentSubscriptionsBase
 {
     /// <summary>How long a lease lasts; it is renewed at a third of this.</summary>
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -36,11 +36,11 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var described = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription);
         var stream = described.Name;
-        var group = RequirePersistentSubscriptionName(request.Name);
+        var name = RequirePersistentSubscriptionName(request.Name);
         PersistentSubscriptionSettings settings;
         try
         {
@@ -49,14 +49,14 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
         catch (ArgumentOutOfRangeException exception)
         {
-            throw NightingaleErrors.InvalidArgument($"Group settings: {exception.ParamName} is out of range.");
+            throw NightingaleErrors.InvalidArgument($"Persistent subscription settings: {exception.ParamName} is out of range.");
         }
         catch (ArgumentException exception)
         {
             throw NightingaleErrors.InvalidArgument(exception.Message);
         }
 
-        // The filter and the kind of position the group's numbers are in are the group's for life,
+        // The filter and the kind of position the subscription's numbers are in are the subscription's for life,
         // so each is checked once, here, the way a read checks it, and the kind is kept with the
         // start: the stream's own where none was stated.
         if (settings.Filter is not null)
@@ -74,11 +74,11 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
 
         try
         {
-            await groups.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1), context.CancellationToken).ConfigureAwait(false);
+            await subscriptions.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings, -1), context.CancellationToken).ConfigureAwait(false);
         }
         catch (PersistentSubscriptionExistsException)
         {
-            throw NightingaleErrors.PersistentSubscriptionExists(stream, group);
+            throw NightingaleErrors.PersistentSubscriptionExists(stream, name);
         }
         catch (ValueTooLongException tooLong)
         {
@@ -93,20 +93,20 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
 
-        // A running group has its settings in memory and a consumer delivered to under them, so
+        // A running subscription has its settings in memory and a consumer delivered to under them, so
         // the change is made where it runs: refused with the owner's address, and the client
         // repeats it there, where the consumer's call can be ended.
-        var holder = await groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
+        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
         if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
         {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, holder);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, holder);
         }
 
-        // Where a group starts and how it counts say what its checkpoint means; they are not
+        // Where a subscription starts and how it counts say what its checkpoint means; they are not
         // changed under one. A field the caller left unset keeps its value.
         var current = definition.Settings;
         var asked = request.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings();
@@ -119,17 +119,17 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         };
         if (!start.Matches(current.Start))
         {
-            throw NightingaleErrors.InvalidArgument("Where a group starts is fixed when it is created; delete the group and create it again to start elsewhere.");
+            throw NightingaleErrors.InvalidArgument("Where a persistent subscription starts is fixed when it is created; delete the persistent subscription and create it again to start elsewhere.");
         }
 
         if (asked.StreamPositionKind.ToStreamPositionKind() is var askedKind and not StreamPositionKind.Any && askedKind != current.Start.Kind)
         {
-            throw NightingaleErrors.InvalidArgument("A group's numbering is fixed when it is created; a consumer that wants the other numbering creates another group.");
+            throw NightingaleErrors.InvalidArgument("A persistent subscription's numbering is fixed when it is created; a consumer that wants the other numbering creates another persistent subscription.");
         }
 
         if (asked.Filter is not null)
         {
-            throw NightingaleErrors.InvalidArgument("A group's filter is fixed when it is created, since its checkpoint means what the filter kept; a consumer that wants another filter creates another group.");
+            throw NightingaleErrors.InvalidArgument("A persistent subscription's filter is fixed when it is created, since its checkpoint means what the filter kept; a consumer that wants another filter creates another persistent subscription.");
         }
 
         var settings = current with
@@ -149,17 +149,17 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
         catch (ArgumentOutOfRangeException exception)
         {
-            throw NightingaleErrors.InvalidArgument($"Group settings: {exception.ParamName} is out of range.");
+            throw NightingaleErrors.InvalidArgument($"Persistent subscription settings: {exception.ParamName} is out of range.");
         }
 
-        if (!await groups.UpdateSettingsAsync(definition.Id, settings, context.CancellationToken).ConfigureAwait(false))
+        if (!await subscriptions.UpdateSettingsAsync(definition.Id, settings, context.CancellationToken).ConfigureAwait(false))
         {
-            throw NightingaleErrors.PersistentSubscriptionNotFound(definition.Stream, definition.Group);
+            throw NightingaleErrors.PersistentSubscriptionNotFound(definition.Stream, definition.Name);
         }
 
         // The consumers connected here were delivered to under the old settings; their calls
         // end and they connect again under the new ones.
-        registry.Stop(definition.Id, NightingaleErrors.PersistentSubscriptionUpdated(definition.Stream, definition.Group));
+        registry.Stop(definition.Id, NightingaleErrors.PersistentSubscriptionUpdated(definition.Stream, definition.Name));
         return new UpdateResponse { Settings = settings.ToWire() };
     }
 
@@ -168,13 +168,13 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var group = RequirePersistentSubscriptionName(request.Name);
-        if (!await groups.DeleteAsync(stream, group, context.CancellationToken).ConfigureAwait(false))
+        var name = RequirePersistentSubscriptionName(request.Name);
+        if (!await subscriptions.DeleteAsync(stream, name, context.CancellationToken).ConfigureAwait(false))
         {
-            throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
+            throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
         }
 
         return new DeletePersistentSubscriptionResponse();
@@ -185,22 +185,22 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var group = RequirePersistentSubscriptionName(request.Name);
-        var summary = await groups.DescribeAsync(stream, group, context.CancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
+        var name = RequirePersistentSubscriptionName(request.Name);
+        var summary = await subscriptions.DescribeAsync(stream, name, context.CancellationToken).ConfigureAwait(false)
+            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
         var definition = summary.Definition;
 
-        // What a running group has outstanding is known only where it runs, so the question goes
+        // What a running subscription has outstanding is known only where it runs, so the question goes
         // there: refused with the owner's address, and the client repeats it there. An owner that
-        // advertises no address cannot be gone to, and a group nobody runs has nothing more to
+        // advertises no address cannot be gone to, and a subscription nobody runs has nothing more to
         // say, so both are answered here with what the store holds.
         var here = summary.Holder is { } holder && string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal);
         if (!here && summary.Holder is { Address: not null } elsewhere)
         {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, elsewhere);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, elsewhere);
         }
 
         var info = summary.ToInfo();
@@ -209,7 +209,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             info.LastKnownPosition = last;
         }
 
-        // Asked where the group runs, it says how it stands now; asked elsewhere with nowhere to
+        // Asked where the subscription runs, it says how it stands now; asked elsewhere with nowhere to
         // send the client, what it last wrote to its row is the answer, already in the info.
         if (here && registry.Describe(definition.Id) is { } live)
         {
@@ -224,13 +224,13 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var stream = request.Stream.Length == 0 ? null : StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var response = new ListResponse();
-        foreach (var summary in await groups.ListAsync(stream, context.CancellationToken).ConfigureAwait(false))
+        foreach (var summary in await subscriptions.ListAsync(stream, context.CancellationToken).ConfigureAwait(false))
         {
-            // A group this instance runs is asked directly, which costs nothing and is as of
+            // A subscription this instance runs is asked directly, which costs nothing and is as of
             // now; the others are as their rows have them.
             var info = summary.ToInfo();
             if (summary.Holder is { } holder
@@ -251,29 +251,29 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var stream = definition.Stream;
-        var group = definition.Group;
+        var name = definition.Name;
 
-        // A running group's consumer is woken by the instance that runs it, so a replay goes
+        // A running subscription's consumer is woken by the instance that runs it, so a replay goes
         // there: refused with the owner's address, and the client repeats it there. With no
         // consumer anywhere, the move is done here and delivered at the next connection.
-        var holder = await groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
+        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
         if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
         {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(stream, group, holder);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(stream, name, holder);
         }
 
         var by = RequireKind(definition, request.StreamPositionKind);
         long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
         var replayed = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before
-            ? await groups.ReplayBeforeAsync(definition.Id, request.Before, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false)
-            : await groups.ReplayAsync(definition.Id, position, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false);
+            ? await subscriptions.ReplayBeforeAsync(definition.Id, request.Before, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false)
+            : await subscriptions.ReplayAsync(definition.Id, position, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false);
         if (position is { } wanted && replayed == 0)
         {
-            throw NightingaleErrors.ParkedMessageNotFound(stream, group, wanted);
+            throw NightingaleErrors.ParkedMessageNotFound(stream, name, wanted);
         }
 
         // A consumer connected here gets the outbox at once; one connected elsewhere, or none,
@@ -287,12 +287,12 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var by = RequireKind(definition, request.StreamPositionKind);
         var response = new ListParkedResponse { StreamPositionKind = by.ToWire() };
-        foreach (var message in await groups.ListParkedAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
+        foreach (var message in await subscriptions.ListParkedAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
         {
             response.Messages.Add(new ParkedMessage
             {
@@ -314,12 +314,12 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var by = RequireKind(definition, request.StreamPositionKind);
         var response = new ListOutboxResponse { StreamPositionKind = by.ToWire() };
-        foreach (var message in await groups.ListOutboxAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
+        foreach (var message in await subscriptions.ListOutboxAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
         {
             response.Messages.Add(new OutboxMessage
             {
@@ -341,17 +341,17 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        // Parked messages are rows and no running group holds them in memory, so any instance
+        // Parked messages are rows and no running subscription holds them in memory, so any instance
         // removes them; there is no consumer to wake and nowhere to send the caller.
-        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
         long? before = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? request.Before : null;
-        var skipped = await groups.SkipAsync(definition.Id, position, before, RequireKind(definition, request.StreamPositionKind), context.CancellationToken).ConfigureAwait(false);
+        var skipped = await subscriptions.SkipAsync(definition.Id, position, before, RequireKind(definition, request.StreamPositionKind), context.CancellationToken).ConfigureAwait(false);
         if (position is { } wanted && skipped == 0)
         {
-            throw NightingaleErrors.ParkedMessageNotFound(definition.Stream, definition.Group, wanted);
+            throw NightingaleErrors.ParkedMessageNotFound(definition.Stream, definition.Name, wanted);
         }
 
         return new SkipParkedResponse { Skipped = skipped };
@@ -363,7 +363,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.User).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.User).ConfigureAwait(false);
 
         var cancellationToken = context.CancellationToken;
         if (!await requestStream.MoveNext(cancellationToken).ConfigureAwait(false)
@@ -374,33 +374,33 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
 
         var options = requestStream.Current.Options;
         var stream = StreamRequests.DescribeStream(options.Stream, StreamOperation.PersistentSubscription).Name;
-        var group = RequirePersistentSubscriptionName(options.Name);
+        var name = RequirePersistentSubscriptionName(options.Name);
         var buffer = options.BufferSize > 0 ? options.BufferSize : 10;
-        var definition = await groups.GetAsync(stream, group, cancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
+        var definition = await subscriptions.GetAsync(stream, name, cancellationToken).ConfigureAwait(false)
+            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
 
-        // Which names are the same group is the store's to say, under whatever collation it has:
-        // a case-insensitive database answers "Billing" with the group created as "billing". From
-        // here on the group is its id, which the registry, the lease, the parked rows and the
+        // Which names are the same subscription is the store's to say, under whatever collation it has:
+        // a case-insensitive database answers "Billing" with the subscription created as "billing". From
+        // here on the subscription is its id, which the registry, the lease, the parked rows and the
         // outbox go by, and its names are the ones in its own row.
         stream = definition.Stream;
-        group = definition.Group;
+        name = definition.Name;
 
-        // A group numbered by ordinal delivers nothing while its sequence is not numbered: refused
+        // A subscription numbered by ordinal delivers nothing while its sequence is not numbered: refused
         // with the reason, as a subscription by ordinal is. One that stops later ends its
-        // consumers with the reason through the group's own failure.
+        // consumers with the reason through the subscription's own failure.
         if (definition.GetPositionKind() == StreamPositionKind.Ordinal && GetTail(definition).NumberingStopped is { } stopped && NightingaleErrors.TryTranslate(stopped, out var refused))
         {
             throw refused;
         }
 
-        // The group runs once in this instance, shared by its consumers here: the first to
+        // The subscription runs once in this instance, shared by its consumers here: the first to
         // arrive starts it, the others join it, the last to leave stops it.
         var seat = await registry.JoinAsync(definition.Id, definition.Settings.MaxSubscriberCount, cancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.ConsumerLimitReached(stream, group, definition.Settings.MaxSubscriberCount);
+            ?? throw NightingaleErrors.ConsumerLimitReached(stream, name, definition.Settings.MaxSubscriberCount);
         try
         {
-            SubscriptionGroupHost host;
+            PersistentSubscriptionHost host;
             if (seat.First)
             {
                 try
@@ -441,24 +441,24 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
     }
 
-    /// <summary>Starts a group in this instance, under its lease.</summary>
-    private async Task<SubscriptionGroupHost> StartAsync(SubscriptionGroupDefinition definition, CancellationToken cancellationToken)
+    /// <summary>Starts a subscription in this instance, under its lease.</summary>
+    private async Task<PersistentSubscriptionHost> StartAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
     {
         // Refused with the owner's address: the client goes there itself, the way the reference
         // client follows a not-leader answer.
-        var lease = SubscriptionGroupRegistry.GetLeaseName(definition.Id);
-        var owner = await GetGroups(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
+        var lease = PersistentSubscriptionRegistry.GetLeaseName(definition.Id);
+        var owner = await GetPersistentSubscriptions(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
         if (owner is not null)
         {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, owner);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, owner);
         }
 
-        var runtime = new SubscriptionGroupRuntime(GetStreams(definition), GetTail(definition), routers.For(TenantScope.OfStoreTenant(definition.TenantId)), GetGroups(definition), registry.InstanceId, timeProvider, definition);
-        return new SubscriptionGroupHost(definition, runtime, (live, token) => KeepAsync(live, definition, lease, token));
+        var runtime = new PersistentSubscriptionRuntime(GetStreams(definition), GetTail(definition), routers.For(TenantScope.OfStoreTenant(definition.TenantId)), GetPersistentSubscriptions(definition), registry.InstanceId, timeProvider, definition);
+        return new PersistentSubscriptionHost(definition, runtime, (live, token) => KeepAsync(live, definition, lease, token));
     }
 
-    /// <summary>Stops a group in this instance: its last consumer has left.</summary>
-    private async Task StopAsync(SubscriptionGroupHost host)
+    /// <summary>Stops a subscription in this instance: its last consumer has left.</summary>
+    private async Task StopAsync(PersistentSubscriptionHost host)
     {
         try
         {
@@ -468,9 +468,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         {
             // Cleared before the lease goes, so the row never says a consumer is connected under
             // no lease; an instance that dies first leaves it, and readers go by the lease.
-            var groups = GetGroups(host.Definition);
-            _ = await groups.SaveLiveAsync(host.Definition.Id, null, registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
-            await groups.ReleaseLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(host.Definition.Id), registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
+            var subscriptions = GetPersistentSubscriptions(host.Definition);
+            _ = await subscriptions.SaveLiveAsync(host.Definition.Id, null, registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
+            await subscriptions.ReleaseLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(host.Definition.Id), registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -483,23 +483,23 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     };
 
     /// <summary>
-    /// The group two names find, known from here on by the names in its own row. Which names are
-    /// the same group is the store's to say, under whatever collation it has: a case-insensitive
-    /// database answers "Billing" with the group created as "billing".
+    /// The subscription two names find, known from here on by the names in its own row. Which names are
+    /// the same subscription is the store's to say, under whatever collation it has: a case-insensitive
+    /// database answers "Billing" with the subscription created as "billing".
     /// </summary>
-    private static async Task<SubscriptionGroupDefinition> GroupAsync(ISubscriptionGroupRepository groups, string streamName, string groupName, CancellationToken cancellationToken)
+    private static async Task<PersistentSubscriptionDefinition> GetDefinitionAsync(IPersistentSubscriptionRepository subscriptions, string streamName, string subscriptionName, CancellationToken cancellationToken)
     {
         var stream = StreamRequests.DescribeStream(streamName, StreamOperation.PersistentSubscription).Name;
-        var group = RequirePersistentSubscriptionName(groupName);
-        return await groups.GetAsync(stream, group, cancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
+        var name = RequirePersistentSubscriptionName(subscriptionName);
+        return await subscriptions.GetAsync(stream, name, cancellationToken).ConfigureAwait(false)
+            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
     }
 
     /// <summary>
-    /// The last number of the group's stream, in the group's numbering: an ordinal under ordinal
+    /// The last number of the subscription's stream, in the subscription's numbering: an ordinal under ordinal
     /// numbering, a position for <c>$all</c> or a virtual stream, a revision for a plain stream.
     /// </summary>
-    private async Task<long?> LastKnownAsync(SubscriptionGroupDefinition definition, CancellationToken cancellationToken)
+    private async Task<long?> LastKnownAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
     {
         var store = GetStreams(definition);
         var tail = GetTail(definition);
@@ -523,19 +523,19 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
         catch (StreamDeletedException)
         {
-            // A group outlives its stream; a deleted stream has no last number to report.
+            // A subscription outlives its stream; a deleted stream has no last number to report.
             return null;
         }
     }
 
-    private static string RequirePersistentSubscriptionName(string group)
+    private static string RequirePersistentSubscriptionName(string name)
     {
-        if (string.IsNullOrWhiteSpace(group) || group.Length > 250)
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 250)
         {
-            throw NightingaleErrors.InvalidArgument("A group name is 1 to 250 characters.");
+            throw NightingaleErrors.InvalidArgument("A persistent subscription name is 1 to 250 characters.");
         }
 
-        return group;
+        return name;
     }
 
     private static List<Guid> ParseIds(IEnumerable<string> ids)
@@ -560,21 +560,21 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     }
 
     /// <summary>
-    /// Serves one consumer of a running group: its events go out as the group hands them over,
+    /// Serves one consumer of a running subscription: its events go out as the subscription hands them over,
     /// what it acknowledges or refuses goes back, and the call ends when the consumer completes
-    /// its requests, a clean leave, when it goes away, or when the group has no more for it,
+    /// its requests, a clean leave, when it goes away, or when the subscription has no more for it,
     /// with the cause.
     /// </summary>
-    private async Task ServeAsync(SubscriptionGroupRuntime live, int buffer, string? peer, IAsyncStreamReader<PersistentReadRequest> requestStream, IServerStreamWriter<PersistentReadResponse> responseStream, CancellationToken cancellationToken)
+    private async Task ServeAsync(PersistentSubscriptionRuntime live, int buffer, string? peer, IAsyncStreamReader<PersistentReadRequest> requestStream, IServerStreamWriter<PersistentReadResponse> responseStream, CancellationToken cancellationToken)
     {
         var consumer = live.Join(buffer, peer);
         try
         {
             // Written now, so a listing shows the consumer as soon as it is connected, and again
             // with every renewal of the lease. Refused, the lease is no longer this instance's,
-            // and the keeper's next renewal ends the call with who owns the group; the
+            // and the keeper's next renewal ends the call with who owns the subscription; the
             // confirmation goes out all the same, and the end follows.
-            _ = await GetGroups(live.Definition).SaveLiveAsync(live.Definition.Id, live.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false);
+            _ = await GetPersistentSubscriptions(live.Definition).SaveLiveAsync(live.Definition.Id, live.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false);
             await responseStream.WriteAsync(
                 new PersistentReadResponse { Confirmed = ConfirmedAt(consumer.Id, live.Checkpoint, live.Definition.GetPositionKind()) },
                 cancellationToken).ConfigureAwait(false);
@@ -618,15 +618,15 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             && consumer.Outgoing.Reader.Completion is { IsFaulted: true, Exception.InnerException: { } cause }
             && NightingaleErrors.TryTranslate(cause, out var status))
         {
-            // The group completed the channel with a cause, which reading the channel throws as
+            // The subscription completed the channel with a cause, which reading the channel throws as
             // it is; where the cause is a refusal, the call ends with the status the contract
-            // promises for it. Only what the group ended with is translated, never a failure of
+            // promises for it. Only what the subscription ended with is translated, never a failure of
             // the sending itself.
             throw status;
         }
     }
 
-    private static async Task ReceiveAsync(SubscriptionGroupRuntime live, IAsyncStreamReader<PersistentReadRequest> requestStream, CancellationToken cancellationToken)
+    private static async Task ReceiveAsync(PersistentSubscriptionRuntime live, IAsyncStreamReader<PersistentReadRequest> requestStream, CancellationToken cancellationToken)
     {
         while (await requestStream.MoveNext(cancellationToken).ConfigureAwait(false))
         {
@@ -645,54 +645,54 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
     }
 
-    /// <summary>Renews the lease, redelivers what timed out and writes how the group stands, on a cadence tied to the message timeout.</summary>
-    private async Task KeepAsync(SubscriptionGroupRuntime live, SubscriptionGroupDefinition definition, string lease, CancellationToken cancellationToken)
+    /// <summary>Renews the lease, redelivers what timed out and writes how the subscription stands, on a cadence tied to the message timeout.</summary>
+    private async Task KeepAsync(PersistentSubscriptionRuntime live, PersistentSubscriptionDefinition definition, string lease, CancellationToken cancellationToken)
     {
         var interval = TimeSpan.FromTicks(Math.Min(definition.Settings.MessageTimeout.Ticks / 2, LeaseDuration.Ticks / 3));
         while (true)
         {
             await Task.Delay(interval, timeProvider, cancellationToken).ConfigureAwait(false);
-            var owner = await GetGroups(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
+            var owner = await GetPersistentSubscriptions(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
             if (owner is not null)
             {
-                throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, owner);
+                throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, owner);
             }
 
             await live.ExpireAsync().ConfigureAwait(false);
-            if (!await GetGroups(definition).SaveLiveAsync(definition.Id, live.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false))
+            if (!await GetPersistentSubscriptions(definition).SaveLiveAsync(definition.Id, live.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false))
             {
                 // Refused between two renewals: the lease changed hands under the write.
-                var holder = await GetGroups(definition).LeaseHolderAsync(lease, cancellationToken).ConfigureAwait(false);
-                throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, holder);
+                var holder = await GetPersistentSubscriptions(definition).LeaseHolderAsync(lease, cancellationToken).ConfigureAwait(false);
+                throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, holder);
             }
         }
     }
 
-    /// <summary>Authorizes the caller to write in its tenant under the role the call requires, ops to manage a group and user to consume one, and returns that tenant's group repository.</summary>
-    private async Task<ISubscriptionGroupRepository> AuthorizePersistentSubscriptionsAsync(ServerCallContext context, CredentialRole role) =>
-        stores.GetGroups(await context.AuthorizeAsync(role, TenantAccess.Write).ConfigureAwait(false));
+    /// <summary>Authorizes the caller to write in its tenant under the role the call requires, ops to manage a subscription and user to consume one, and returns that tenant's subscription repository.</summary>
+    private async Task<IPersistentSubscriptionRepository> AuthorizePersistentSubscriptionsAsync(ServerCallContext context, CredentialRole role) =>
+        stores.GetPersistentSubscriptions(await context.AuthorizeAsync(role, TenantAccess.Write).ConfigureAwait(false));
 
-    /// <summary>The stream store of a group's own tenant, for its runtime; the call that started it may be another tenant's admin.</summary>
-    private IStreamStore GetStreams(SubscriptionGroupDefinition definition) => stores.GetStreams(TenantScope.OfStoreTenant(definition.TenantId));
+    /// <summary>The stream store of a subscription's own tenant, for its runtime; the call that started it may be another tenant's admin.</summary>
+    private IStreamStore GetStreams(PersistentSubscriptionDefinition definition) => stores.GetStreams(TenantScope.OfStoreTenant(definition.TenantId));
 
-    /// <summary>The group repository of a group's own tenant.</summary>
-    private ISubscriptionGroupRepository GetGroups(SubscriptionGroupDefinition definition) => stores.GetGroups(TenantScope.OfStoreTenant(definition.TenantId));
+    /// <summary>The subscription repository of a subscription's own tenant.</summary>
+    private IPersistentSubscriptionRepository GetPersistentSubscriptions(PersistentSubscriptionDefinition definition) => stores.GetPersistentSubscriptions(TenantScope.OfStoreTenant(definition.TenantId));
 
-    /// <summary>The tail of a group's own tenant: the head its stream is numbered against.</summary>
-    private IStoreTail GetTail(SubscriptionGroupDefinition definition) => stores.GetTail(TenantScope.OfStoreTenant(definition.TenantId));
+    /// <summary>The tail of a subscription's own tenant: the head its stream is numbered against.</summary>
+    private IStoreTail GetTail(PersistentSubscriptionDefinition definition) => stores.GetTail(TenantScope.OfStoreTenant(definition.TenantId));
 
-    // The group's kind of position, which a caller's stated kind has to be: none stated is the
-    // group's, and another is refused, so that a number of one kind is never read as another.
-    private static StreamPositionKind RequireKind(SubscriptionGroupDefinition definition, Protocols.Grpc.V1.StreamPositionKind stated)
+    // The subscription's kind of position, which a caller's stated kind has to be: none stated is the
+    // subscription's, and another is refused, so that a number of one kind is never read as another.
+    private static StreamPositionKind RequireKind(PersistentSubscriptionDefinition definition, Protocols.Grpc.V1.StreamPositionKind stated)
     {
         var kind = definition.GetPositionKind();
         var asked = stated.ToStreamPositionKind();
         return asked == StreamPositionKind.Any || asked == kind
             ? kind
-            : throw NightingaleErrors.InvalidArgument($"The group '{definition.Group}' on '{definition.Stream}' counts in positions of the kind {kind}, not {asked}.");
+            : throw NightingaleErrors.InvalidArgument($"The persistent subscription '{definition.Name}' on '{definition.Stream}' counts in positions of the kind {kind}, not {asked}.");
     }
 
-    // A group with no checkpoint yet, which the runtime counts as -1, leaves the field unset.
+    // A subscription with no checkpoint yet, which the runtime counts as -1, leaves the field unset.
     private static PersistentSubscriptionConfirmed ConfirmedAt(Guid consumerId, long checkpoint, StreamPositionKind kind)
     {
         var confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = consumerId.ToString("D"), StreamPositionKind = kind.ToWire() };

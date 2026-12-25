@@ -11,13 +11,13 @@ namespace Dracocephalum.Nightingale.Server.Auth;
 /// changes, and whether each is disabled, which does. A tenant is read once on first use and
 /// kept; the table is read again on a cadence, so a tenant disabled or enabled on another
 /// instance is noticed within one interval, and a tenant disabled here or there has its running
-/// groups stopped here. A read that fails keeps what was known and says so: a database that
+/// persistent subscriptions stopped here. A read that fails keeps what was known and says so: a database that
 /// cannot be reached for a moment must not disable all tenants on the instance.
 /// </summary>
 /// <param name="contexts">Makes the gateway's own context.</param>
-/// <param name="registry">The running groups, where a disabled tenant's are stopped.</param>
+/// <param name="registry">The running persistent subscriptions, where a disabled tenant's are stopped.</param>
 /// <param name="logger">The logger.</param>
-internal sealed partial class TenantDirectory(IDbContextFactory<NightingaleDbContext> contexts, SubscriptionGroupRegistry registry, ILogger<TenantDirectory> logger)
+internal sealed partial class TenantDirectory(IDbContextFactory<NightingaleDbContext> contexts, PersistentSubscriptionRegistry registry, ILogger<TenantDirectory> logger)
 {
     private readonly ConcurrentDictionary<Guid, TenantEntry> _tenants = new();
 
@@ -48,7 +48,7 @@ internal sealed partial class TenantDirectory(IDbContextFactory<NightingaleDbCon
         return _tenants.GetOrAdd(tenantId, new TenantEntry(row.Id, row.StoreTenantId, row.IsDisabled));
     }
 
-    /// <summary>Reads all tenants again and applies what changed: a tenant now disabled has its running groups here stopped.</summary>
+    /// <summary>Reads all tenants again and applies what changed: a tenant now disabled has its running persistent subscriptions here stopped.</summary>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the table has been read and applied.</returns>
     public async Task RefreshAsync(CancellationToken cancellationToken)

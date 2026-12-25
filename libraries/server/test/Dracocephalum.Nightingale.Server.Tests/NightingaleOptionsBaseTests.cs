@@ -2,7 +2,7 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests;
 
-/// <summary>What each group of the host's settings accepts and what it refuses, with the message naming the setting.</summary>
+/// <summary>What each persistent subscription of the host's settings accepts and what it refuses, with the message naming the setting.</summary>
 public sealed class NightingaleOptionsBaseTests
 {
     [Fact]

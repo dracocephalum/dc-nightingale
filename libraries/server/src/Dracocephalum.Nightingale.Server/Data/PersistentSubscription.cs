@@ -1,26 +1,26 @@
 namespace Dracocephalum.Nightingale.Server.Data;
 
 /// <summary>
-/// A persistent-subscription group as its row: found by tenant, stream and name, which are
+/// A persistent subscription as its row: found by tenant, stream and name, which are
 /// unique together, and known by its id from then on. Its settings are columns, a value each, so they
 /// are read, compared and changed in the database like any other column; the checkpoint is in
-/// the group's numbering.
+/// the subscription's numbering.
 /// </summary>
-internal sealed class SubscriptionGroup
+internal sealed class PersistentSubscription
 {
-    /// <summary>Gets or sets the group's id, its key.</summary>
+    /// <summary>Gets or sets the subscription's id, its key.</summary>
     public Guid Id { get; set; }
 
     /// <summary>Gets or sets the tenant.</summary>
     public required string TenantId { get; set; }
 
-    /// <summary>Gets or sets the stream the group reads.</summary>
+    /// <summary>Gets or sets the stream the subscription reads.</summary>
     public required string Stream { get; set; }
 
-    /// <summary>Gets or sets the group's name, unique per tenant and stream.</summary>
+    /// <summary>Gets or sets the subscription's name, unique per tenant and stream.</summary>
     public required string Name { get; set; }
 
-    /// <summary>Gets or sets where the group starts, inclusive, in its numbering; <see langword="null"/> for the end of its stream.</summary>
+    /// <summary>Gets or sets where the subscription starts, inclusive, in its numbering; <see langword="null"/> for the end of its stream.</summary>
     public long? StartPosition { get; set; }
 
     /// <summary>Gets or sets how long a delivered event may stay unacknowledged before it is redelivered, in milliseconds.</summary>
@@ -44,26 +44,26 @@ internal sealed class SubscriptionGroup
     /// <summary>Gets or sets how many consumers may connect at once.</summary>
     public int MaxSubscriberCount { get; set; }
 
-    /// <summary>Gets or sets the kind of position every position of the row is, the start.s, fixed when the group is created; stored by name.</summary>
+    /// <summary>Gets or sets the kind of position every position of the row is, the start.s, fixed when the subscription is created; stored by name.</summary>
     public StreamPositionKind PositionKind { get; set; }
 
-    /// <summary>Gets or sets how the group shares its events among its consumers; stored by name.</summary>
+    /// <summary>Gets or sets how the subscription shares its events among its consumers; stored by name.</summary>
     public ConsumerStrategy ConsumerStrategy { get; set; }
 
-    /// <summary>Gets or sets what the group keeps of <c>$all</c>, as <see cref="FilterColumn"/> writes it; <see langword="null"/> for everything.</summary>
+    /// <summary>Gets or sets what the subscription keeps of <c>$all</c>, as <see cref="FilterColumn"/> writes it; <see langword="null"/> for everything.</summary>
     public string? Filter { get; set; }
 
     /// <summary>Gets or sets the checkpoint: the last number every event up to which is done, or -1.</summary>
     public long CheckpointPosition { get; set; }
 
-    /// <summary>Gets or sets when the group was created.</summary>
+    /// <summary>Gets or sets when the subscription was created.</summary>
     public DateTimeOffset CreatedAt { get; set; }
 
     /// <summary>
-    /// Gets or sets when the running group last wrote how it stands, which it does with each
+    /// Gets or sets when the running subscription last wrote how it stands, which it does with each
     /// renewal of its lease; <see langword="null"/> when no consumer is connected. The columns
     /// named <c>Live</c> are that snapshot. They are for reading only, and mean something only
-    /// while the group's lease is held: an instance that stopped without clearing them leaves
+    /// while the subscription's lease is held: an instance that stopped without clearing them leaves
     /// its last numbers behind.
     /// </summary>
     public DateTimeOffset? LiveSnapshotAt { get; set; }
@@ -86,7 +86,7 @@ internal sealed class SubscriptionGroup
     /// <summary>Gets or sets how many events are queued to be delivered again.</summary>
     public int? LiveAwaitingRetryCount { get; set; }
 
-    /// <summary>Gets or sets the checkpoint as the running group has it, which may be ahead of <see cref="CheckpointPosition"/>.</summary>
+    /// <summary>Gets or sets the checkpoint as the running subscription has it, which may be ahead of <see cref="CheckpointPosition"/>.</summary>
     public long? LiveCheckpointPosition { get; set; }
 
     /// <summary>Gets or sets when the oldest event still in flight was delivered.</summary>

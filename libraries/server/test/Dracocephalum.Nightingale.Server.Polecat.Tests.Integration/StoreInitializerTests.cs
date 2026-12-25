@@ -202,7 +202,7 @@ public sealed class StoreInitializerTests : IAsyncLifetime
     public async Task Start_WithSchemas_ShouldPutEachSetOfTablesInItsOwnServeThemAgainAndRefuseOthers()
     {
         // Arrange & Act: the event store's tables land in the schema named for them and the
-        // gateway's in the one named for those; a second start finds both, and a group is created
+        // gateway's in the one named for those; a second start finds both, and a persistent subscription is created
         // and read through the gateway's schema.
         static void Schemas(NightingaleOptions options)
         {
@@ -219,9 +219,9 @@ public sealed class StoreInitializerTests : IAsyncLifetime
 
         using (var second = await TestDatabases.StartHostAsync(_name, Schemas))
         {
-            var groups = second.Services.GetRequiredService<ISubscriptionGroupRepository>();
-            await groups.CreateAsync(new SubscriptionGroupDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-            (await groups.GetAsync("orders-1", "billing", TestContext.Current.CancellationToken)).ShouldNotBeNull();
+            var subscriptions = second.Services.GetRequiredService<IPersistentSubscriptionRepository>();
+            await subscriptions.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+            (await subscriptions.GetAsync("orders-1", "billing", TestContext.Current.CancellationToken)).ShouldNotBeNull();
             await second.StopAsync(TestContext.Current.CancellationToken);
         }
 
@@ -232,9 +232,9 @@ public sealed class StoreInitializerTests : IAsyncLifetime
 
         // Assert
         (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'events' AND name = 'pc_events'")).ShouldBe(1);
-        (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'gateway' AND name IN ('StoreProperty', 'SubscriptionGroup', 'SubscriptionParkedEvent', 'SubscriptionOutboxEntry', 'Lease', 'OrdinalSequencingProgress', '__EFMigrationsHistory')")).ShouldBe(7);
+        (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) = 'gateway' AND name IN ('StoreProperty', 'PersistentSubscription', 'SubscriptionParkedEvent', 'SubscriptionOutboxEntry', 'Lease', 'OrdinalSequencingProgress', '__EFMigrationsHistory')")).ShouldBe(7);
         (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM sys.tables WHERE SCHEMA_NAME(schema_id) IN ('dbo', 'nightingale')")).ShouldBe(0);
-        (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM gateway.SubscriptionGroup")).ShouldBe(1);
+        (await TestDatabases.ScalarAsync<int>(_name, "SELECT COUNT(*) FROM gateway.PersistentSubscription")).ShouldBe(1);
         (await TestDatabases.ScalarAsync<string>(_name, "SELECT [Value] FROM gateway.StoreProperty WHERE [Name] = 'Schema'")).ShouldBe("events");
         notOurs.Message.ShouldContain("not initialized by Nightingale");
         otherStoreSchema.Message.ShouldContain("Schema is dbo but the store was initialized in events");

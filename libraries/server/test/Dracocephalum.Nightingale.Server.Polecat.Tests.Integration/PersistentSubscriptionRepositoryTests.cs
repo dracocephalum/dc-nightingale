@@ -7,14 +7,14 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Polecat.Tests.Integration;
 
 /// <summary>
-/// The group repository's tables against the real database, through the context the host registered:
-/// groups and their checkpoints, parked messages and the replay mark, and the lease's three
+/// The subscription repository's tables against the real database, through the context the host registered:
+/// subscriptions and their checkpoints, parked messages and the replay mark, and the lease's three
 /// answers, with the concurrency tokens that settle a lease doing so on SQL Server. Built with a
 /// clock the test moves, so lease expiry is a fact rather than a wait.
 /// </summary>
 [Collection(SharedSqlServer.Name)]
 [Trait("Category", "Integration")]
-public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase database)
+public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase database)
 {
     private const string Owner = "one";
     private static readonly DateTimeOffset Now = new(2026, 9, 21, 8, 0, 0, TimeSpan.Zero);
@@ -22,32 +22,32 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     private readonly FakeTimeProvider _time = new(Now);
 
     [Fact]
-    public async Task Groups_ShouldBeCreatedOnceReadBackWithTheirSettingsAndDeletedWithTheirParkedMessages()
+    public async Task PersistentSubscriptions_ShouldBeCreatedOnceReadBackWithTheirSettingsAndDeletedWithTheirParkedMessages()
     {
         // Arrange
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7) };
 
         // Act
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
-        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1) { Id = id }, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings, -1) { Id = id }, TestContext.Current.CancellationToken));
         await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ReplayAsync(id, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
-        var read = await sut.GetAsync(stream, group, TestContext.Current.CancellationToken);
-        var deleted = await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
-        var again = await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
+        var read = await sut.GetAsync(stream, name, TestContext.Current.CancellationToken);
+        var deleted = await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
+        var again = await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
 
         // Assert
         read.ShouldNotBeNull().Settings.ShouldBe(settings);
         read.Checkpoint.ShouldBe(41);
         deleted.ShouldBeTrue();
         again.ShouldBeFalse();
-        (await sut.GetAsync(stream, group, TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await sut.GetAsync(stream, name, TestContext.Current.CancellationToken)).ShouldBeNull();
         (await sut.DueAsync(id, Now, TestContext.Current.CancellationToken)).ShouldBeEmpty();
         (await sut.ReplayAsync(id, null, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken)).ShouldBe(0);
     }
@@ -55,25 +55,25 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     [Fact]
     public async Task DescribeAndList_ShouldCountParkedAndOutboxRowsPerPersistentSubscriptionAndSayWhoHoldsEachLease()
     {
-        // Arrange: two groups on one stream; the first has two parked, one of them on the outbox, and a lease.
+        // Arrange: two subscriptions on one stream; the first has two parked, one of them on the outbox, and a lease.
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var first = Guid.CreateVersion7();
         var second = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = first }, TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group + "-2", PersistentSubscriptionSettings.Default, -1) { Id = second }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = first }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name + "-2", PersistentSubscriptionSettings.Default, -1) { Id = second }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, first);
         await sut.SaveCheckpointAsync(first, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ReplayAsync(first, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
-        await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(first), Owner, new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        var live = new SubscriptionGroupLive(Now.AddMinutes(-5), 4, 1, 10, 41, Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(first), Owner, new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        var live = new PersistentSubscriptionLive(Now.AddMinutes(-5), 4, 1, 10, 41, Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now);
         var written = await sut.SaveLiveAsync(first, live, Owner, TestContext.Current.CancellationToken);
         var unleased = await sut.SaveLiveAsync(second, live, Owner, TestContext.Current.CancellationToken);
 
         // Act
-        var described = await sut.DescribeAsync(stream, group, TestContext.Current.CancellationToken);
+        var described = await sut.DescribeAsync(stream, name, TestContext.Current.CancellationToken);
         var ofStream = await sut.ListAsync(stream, TestContext.Current.CancellationToken);
         var all = await sut.ListAsync(null, TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
@@ -86,7 +86,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         summary.OutboxCount.ShouldBe(1);
         summary.Holder.ShouldBe(new LeaseHolder("one", new Uri("http://one:5000")));
 
-        // The snapshot counts only under a lease: the second group has none, so its write was refused and it has nothing to show.
+        // The snapshot counts only under a lease: the second subscription has none, so its write was refused and it has nothing to show.
         written.ShouldBeTrue();
         unleased.ShouldBeFalse();
         summary.Live.ShouldBe(live);
@@ -100,8 +100,8 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         all.Select(listed => listed.Definition.Id).ShouldContain(first);
         all.Select(listed => listed.Definition.Id).ShouldContain(second);
         lapsed[0].Holder.ShouldBeNull();
-        await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
-        await sut.DeleteAsync(stream, group + "-2", TestContext.Current.CancellationToken);
+        await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
+        await sut.DeleteAsync(stream, name + "-2", TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -110,9 +110,9 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         // Arrange: four parked messages whose revisions run the other way from their positions,
         // so the order shows which number was used.
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 100, 4, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 200, 3, null, Guid.NewGuid(), "b", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -154,33 +154,33 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         skippedAll.ShouldBe(1);
         none.ShouldBeEmpty();
         (await sut.ListOutboxAsync(id, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken)).Count.ShouldBe(2);
-        await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
+        await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
     }
 
     [Fact]
-    public async Task UpdateSettings_ShouldReplaceThePersistentSubscriptionsSettingsAndLeaveItsCheckpointAndSayWhenThereIsNoGroup()
+    public async Task UpdateSettings_ShouldReplaceThePersistentSubscriptionsSettingsAndLeaveItsCheckpointAndSayWhenThereIsNoPersistentSubscription()
     {
         // Arrange
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
         var created = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
         var changed = created with { MessageTimeout = TimeSpan.FromSeconds(7), MaxRetryCount = 4, CheckpointUpperBound = 50, CheckpointAfter = TimeSpan.FromSeconds(1), CheckpointLowerBound = 5, BufferSize = 20, MaxSubscriberCount = 1 };
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, created, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, created, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
 
         // Act
         var updated = await sut.UpdateSettingsAsync(id, changed, TestContext.Current.CancellationToken);
         var missing = await sut.UpdateSettingsAsync(Guid.NewGuid(), changed, TestContext.Current.CancellationToken);
-        var read = await sut.GetAsync(stream, group, TestContext.Current.CancellationToken);
+        var read = await sut.GetAsync(stream, name, TestContext.Current.CancellationToken);
 
         // Assert
         updated.ShouldBeTrue();
         missing.ShouldBeFalse();
         read.ShouldNotBeNull().Settings.ShouldBe(changed);
         read.Checkpoint.ShouldBe(41);
-        await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
+        await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -188,9 +188,9 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     {
         // Arrange
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 10, 10, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 12, 12, null, Guid.NewGuid(), "b", 1, Now.AddSeconds(1)), Owner, TestContext.Current.CancellationToken);
@@ -225,7 +225,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     {
         // Arrange
         var sut = Store();
-        var name = "group:lease-" + Guid.NewGuid().ToString("N");
+        var name = "persistent-subscription:lease-" + Guid.NewGuid().ToString("N");
 
         // Act
         var first = await sut.AcquireLeaseAsync(name, "one", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
@@ -248,28 +248,28 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     }
 
     [Fact]
-    public async Task Park_ForAGroupThatWasDeleted_ShouldLeaveNothingBehind()
+    public async Task Park_ForAPersistentSubscriptionThatWasDeleted_ShouldLeaveNothingBehind()
     {
-        // Arrange: a consumer still holds an event while its group is deleted under it.
+        // Arrange: a consumer still holds an event while its subscription is deleted under it.
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 10, 10, null, Guid.NewGuid(), "poison", 1, Now), Owner, TestContext.Current.CancellationToken);
-        await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
+        await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
 
-        // Act: the park arrives after the delete. The foreign key refuses a row for a group that
+        // Act: the park arrives after the delete. The foreign key refuses a row for a subscription that
         // is gone, and the store takes that for what it is.
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 11, 11, null, Guid.NewGuid(), "poison", 1, Now), Owner, TestContext.Current.CancellationToken);
 
-        // Assert: the delete took the group's parked event with it, and the late one left no row.
-        var orphans = await TestDatabases.ScalarAsync<int>(database.Name, $"SELECT COUNT(*) FROM nightingale.SubscriptionParkedEvent WHERE SubscriptionGroupId = '{id}'");
+        // Assert: the delete took the subscription's parked event with it, and the late one left no row.
+        var orphans = await TestDatabases.ScalarAsync<int>(database.Name, $"SELECT COUNT(*) FROM nightingale.SubscriptionParkedEvent WHERE PersistentSubscriptionId = '{id}'");
         orphans.ShouldBe(0);
     }
 
     [Fact]
-    public async Task Groups_WithNamesInAnotherScript_ShouldBeTwoGroups()
+    public async Task PersistentSubscriptions_WithNamesInAnotherScript_ShouldBeTwoPersistentSubscriptions()
     {
         // Arrange: two names no character of which is in the database's code page. In a column
         // that is not Unicode both would be stored as question marks, and be one name.
@@ -279,37 +279,37 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         const string ledger = "账单";
 
         // Act
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, billing, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, ledger, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, billing, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, ledger, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
         var first = await sut.GetAsync(stream, billing, TestContext.Current.CancellationToken);
         var second = await sut.GetAsync(stream, ledger, TestContext.Current.CancellationToken);
 
         // Assert
-        first.ShouldNotBeNull().Group.ShouldBe(billing);
-        second.ShouldNotBeNull().Group.ShouldBe(ledger);
+        first.ShouldNotBeNull().Name.ShouldBe(billing);
+        second.ShouldNotBeNull().Name.ShouldBe(ledger);
         second.Id.ShouldNotBe(first.Id);
     }
 
     [Fact]
     public async Task Get_UnderAnotherSpelling_ShouldReturnThePersistentSubscriptionUnderTheNamesItWasCreatedWith()
     {
-        // Arrange: whether another spelling is the same group is the database's to say.
+        // Arrange: whether another spelling is the same subscription is the database's to say.
         var sut = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         var collation = await TestDatabases.ScalarAsync<string>(database.Name, "SELECT CONVERT(varchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation'))");
 
         // Act
-        var read = await sut.GetAsync(stream.ToUpperInvariant(), group.ToUpperInvariant(), TestContext.Current.CancellationToken);
+        var read = await sut.GetAsync(stream.ToUpperInvariant(), name.ToUpperInvariant(), TestContext.Current.CancellationToken);
 
         // Assert: found, it goes by its own names, never the request's; on a database that tells
-        // case apart there is no such group.
+        // case apart there is no such subscription.
         if (collation.Contains("_CI", StringComparison.Ordinal))
         {
             read.ShouldNotBeNull().Stream.ShouldBe(stream);
-            read.Group.ShouldBe(group);
+            read.Name.ShouldBe(name);
         }
         else
         {
@@ -324,13 +324,13 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         // wiser, writes its checkpoint and parks a message.
         var sut = Store();
         var rival = Store();
-        var (stream, group) = Names();
+        var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         var held = await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
-        (await rival.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(id), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await rival.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(id), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
         // Act
         var checkpoint = await sut.SaveCheckpointAsync(id, 50, Owner, TestContext.Current.CancellationToken);
@@ -340,21 +340,21 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         held.ShouldBeTrue();
         checkpoint.ShouldBeFalse();
         parked.ShouldBeFalse();
-        var read = await sut.DescribeAsync(stream, group, TestContext.Current.CancellationToken);
+        var read = await sut.DescribeAsync(stream, name, TestContext.Current.CancellationToken);
         read.ShouldNotBeNull().Definition.Checkpoint.ShouldBe(41);
         read.ParkedCount.ShouldBe(0);
-        await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
+        await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
     }
 
-    private static (string Stream, string Group) Names()
+    private static (string Stream, string Name) Names()
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
         return ("orders-" + suffix, "g-" + suffix);
     }
 
-    /// <summary>Takes a group's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
-    private static async Task HoldAsync(SubscriptionGroupRepository sut, Guid groupId) =>
-        (await sut.AcquireLeaseAsync(SubscriptionGroupRegistry.GetLeaseName(groupId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
+    /// <summary>Takes a subscription's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
+    private static async Task HoldAsync(PersistentSubscriptionRepository sut, Guid subscriptionId) =>
+        (await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(subscriptionId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
-    private SubscriptionGroupRepository Store() => new(database.Services.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(), JasperFx.StorageConstants.DefaultTenantId, _time);
+    private PersistentSubscriptionRepository Store() => new(database.Services.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(), JasperFx.StorageConstants.DefaultTenantId, _time);
 }

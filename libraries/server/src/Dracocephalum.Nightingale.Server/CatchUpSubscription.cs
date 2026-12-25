@@ -5,8 +5,8 @@ namespace Dracocephalum.Nightingale.Server;
 /// <summary>
 /// The server's own catch-up subscription to a stream, from a position: the pages that catch up
 /// with it, then whatever each advance of the tail brings, in order and without end. It keeps no
-/// position; whoever reads it does. A persistent-subscription group reads its stream through one
-/// and keeps the checkpoint, which is what makes the group's subscription persistent.
+/// position; whoever reads it does. A persistent subscription reads its stream through one
+/// and keeps the checkpoint, which is what makes the persistent subscription's subscription persistent.
 /// </summary>
 /// <remarks>
 /// Not what serves a client's catch-up subscription: the streams service keeps loops of its own,
@@ -162,7 +162,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// through the store's scan a stretch at a time and keeping, of what the router brings, what
     /// the filter keeps. A stretch examined past the last event kept, and what the router brought
     /// that the filter did not keep, are reported as checkpoints, after the events before them, so a
-    /// group's checkpoint can advance over them.
+    /// persistent subscription's checkpoint can advance over them.
     /// </summary>
     private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowAllWithFilter(EventFilter kept, [EnumeratorCancellation] CancellationToken cancellationToken)
     {

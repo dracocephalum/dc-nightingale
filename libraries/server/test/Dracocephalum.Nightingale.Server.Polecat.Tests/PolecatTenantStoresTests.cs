@@ -11,7 +11,7 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Polecat.Tests;
 
 /// <summary>
-/// Which store, group repository and tail a scope gets, over a document store that is handed on and
+/// Which store, persistent subscription repository and tail a scope gets, over a document store that is handed on and
 /// never called: one of each per tenant, kept, and what the wildcard may and may not have.
 /// </summary>
 public sealed class PolecatTenantStoresTests
@@ -47,9 +47,9 @@ public sealed class PolecatTenantStoresTests
         var sut = Stores(supportsAllTenants: true);
 
         // Act
-        var billing = sut.GetGroups(Billing);
-        var again = sut.GetGroups(Billing);
-        var shipping = sut.GetGroups(Shipping);
+        var billing = sut.GetPersistentSubscriptions(Billing);
+        var again = sut.GetPersistentSubscriptions(Billing);
+        var shipping = sut.GetPersistentSubscriptions(Shipping);
 
         // Assert
         again.ShouldBeSameAs(billing);
@@ -63,7 +63,7 @@ public sealed class PolecatTenantStoresTests
         var sut = Stores(supportsAllTenants: true);
 
         // Act
-        var refusal = Should.Throw<ArgumentException>(() => sut.GetGroups(TenantScope.AllTenants));
+        var refusal = Should.Throw<ArgumentException>(() => sut.GetPersistentSubscriptions(TenantScope.AllTenants));
 
         // Assert
         refusal.Message.ShouldContain("Persistent subscriptions are per tenant");
@@ -143,9 +143,9 @@ public sealed class PolecatTenantStoresTests
         public EventsDbContext CreateDbContext() => throw new InvalidOperationException("Choosing a store reads nothing.");
     }
 
-    /// <summary>A factory the group repositories hand on and never call here.</summary>
+    /// <summary>A factory the persistent subscription repositories hand on and never call here.</summary>
     private sealed class NoGatewayContexts : IDbContextFactory<NightingaleDbContext>
     {
-        public NightingaleDbContext CreateDbContext() => throw new InvalidOperationException("Choosing a group repository reads nothing.");
+        public NightingaleDbContext CreateDbContext() => throw new InvalidOperationException("Choosing a persistent subscription repository reads nothing.");
     }
 }

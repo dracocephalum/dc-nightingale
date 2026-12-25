@@ -4,25 +4,25 @@ using System.Threading.Channels;
 namespace Dracocephalum.Nightingale.Server;
 
 /// <summary>
-/// A persistent-subscription group while consumers are connected to it, in memory in the instance
-/// that owns its lease: it reads the group's stream from the checkpoint, delivers each event to one
-/// consumer by the group's strategy, and keeps it in flight until it is acknowledged, refused or
+/// A persistent subscription while consumers are connected to it, in memory in the instance
+/// that owns its lease: it reads the subscription's stream from the checkpoint, delivers each event to one
+/// consumer by the subscription's strategy, and keeps it in flight until it is acknowledged, refused or
 /// timed out. What a consumer asks for is applied to the store to completion even when the consumer
 /// leaves the moment it asked: its departure ends its deliveries, never the bookkeeping, and what
 /// it had in flight goes back to the consumers that remain, not counted against the event. Every
-/// write is fenced by the group's lease, and one the store refuses ends every consumer's call with
-/// who owns the group now. The checkpoint, the order of delivery and the lease are
+/// write is fenced by the subscription's lease, and one the store refuses ends every consumer's call with
+/// who owns the subscription now. The checkpoint, the order of delivery and the lease are
 /// <c>DESIGN.md</c>, seam 5.
 /// </summary>
-internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
+internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
 {
     private readonly IStreamStore _store;
     private readonly IStoreTail _tail;
     private readonly StreamRouter _router;
-    private readonly ISubscriptionGroupRepository _groups;
+    private readonly IPersistentSubscriptionRepository _subscriptions;
     private readonly string _owner;
     private readonly TimeProvider _time;
-    private readonly SubscriptionGroupDefinition _definition;
+    private readonly PersistentSubscriptionDefinition _definition;
     private readonly bool _byPosition;
     private readonly bool _byOrdinal;
     private readonly StreamDescriptor _stream;
@@ -53,17 +53,17 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     private int _doneSinceWrite;
     private DateTimeOffset _lastWrite;
 
-    /// <summary>Initializes a new instance of the <see cref="SubscriptionGroupRuntime"/> class and starts reading; delivery begins when a consumer joins.</summary>
-    /// <param name="router">The router a plain stream's events come through once the group has caught up.</param>
-    /// <param name="groups">The group repository.</param>
-    /// <param name="owner">This instance, the one holding the group's lease, which every write names.</param>
-    /// <param name="definition">The group as read from the store.</param>
-    public SubscriptionGroupRuntime(IStreamStore store, IStoreTail tail, StreamRouter router, ISubscriptionGroupRepository groups, string owner, TimeProvider time, SubscriptionGroupDefinition definition)
+    /// <summary>Initializes a new instance of the <see cref="PersistentSubscriptionRuntime"/> class and starts reading; delivery begins when a consumer joins.</summary>
+    /// <param name="router">The router a plain stream's events come through once the subscription has caught up.</param>
+    /// <param name="subscriptions">The subscription repository.</param>
+    /// <param name="owner">This instance, the one holding the subscription's lease, which every write names.</param>
+    /// <param name="definition">The subscription as read from the store.</param>
+    public PersistentSubscriptionRuntime(IStreamStore store, IStoreTail tail, StreamRouter router, IPersistentSubscriptionRepository subscriptions, string owner, TimeProvider time, PersistentSubscriptionDefinition definition)
     {
         _store = store;
         _tail = tail;
         _router = router;
-        _groups = groups;
+        _subscriptions = subscriptions;
         _owner = owner;
         _time = time;
         _definition = definition;
@@ -93,7 +93,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         Delivery = WatchAsync();
     }
 
-    /// <summary>Gets the group's checkpoint as it stands.</summary>
+    /// <summary>Gets the subscription's checkpoint as it stands.</summary>
     public long Checkpoint
     {
         get
@@ -108,8 +108,8 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     /// <summary>Gets a task that faults when delivery fails; every consumer's channel is then completed with the cause.</summary>
     public Task Delivery { get; }
 
-    /// <summary>Gets the group as read from the store when it was started.</summary>
-    public SubscriptionGroupDefinition Definition => _definition;
+    /// <summary>Gets the subscription as read from the store when it was started.</summary>
+    public PersistentSubscriptionDefinition Definition => _definition;
 
     /// <summary>Gets how many consumers are connected.</summary>
     public int ConsumerCount
@@ -125,8 +125,8 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
 
     /// <summary>
     /// Adds a consumer: from now on the strategy may pick it. Its events arrive on its channel, in
-    /// delivery order, and the channel is completed, with the cause, when the group has no more
-    /// for it: a group that stopped, failed or was updated.
+    /// delivery order, and the channel is completed, with the cause, when the subscription has no more
+    /// for it: a subscription that stopped, failed or was updated.
     /// </summary>
     /// <param name="bufferSize">How many delivered, unacknowledged events the consumer holds at once.</param>
     /// <param name="address">Where the consumer connected from.</param>
@@ -191,9 +191,9 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         arrived?.TrySetResult();
     }
 
-    /// <summary>How the group stands right now: its consumers and what it has outstanding.</summary>
-    /// <returns>The numbers, taken together under the group's lock.</returns>
-    public SubscriptionGroupLive Describe()
+    /// <summary>How the subscription stands right now: its consumers and what it has outstanding.</summary>
+    /// <returns>The numbers, taken together under the subscription's lock.</returns>
+    public PersistentSubscriptionLive Describe()
     {
         lock (_gate)
         {
@@ -209,7 +209,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
             }
 
             var consumers = _consumers.Select(consumer => new SubscriptionConsumerLive(consumer.ConnectedAt, consumer.Address, consumer.BufferSize, consumer.InFlightCount)).ToList();
-            return new SubscriptionGroupLive(
+            return new PersistentSubscriptionLive(
                 consumers.Count > 0 ? consumers.Min(consumer => consumer.ConnectedAt) : _startedAt,
                 _inFlight.Count,
                 _retries.Count,
@@ -223,13 +223,13 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Wakes the group: it looks at its outbox and queues what is due, ahead of the stream. Coalesces.</summary>
+    /// <summary>Wakes the subscription: it looks at its outbox and queues what is due, ahead of the stream. Coalesces.</summary>
     public void Wake() => _wakes.Writer.TryWrite(true);
 
     /// <summary>
     /// Ends every consumer's deliveries with a cause, and refuses any that joins after: the
-    /// group was updated, or the instance lost its lease. The bookkeeping goes on until the
-    /// group is disposed, so an acknowledgement that was on its way is still applied.
+    /// subscription was updated, or the instance lost its lease. The bookkeeping goes on until the
+    /// subscription is disposed, so an acknowledgement that was on its way is still applied.
     /// </summary>
     /// <param name="cause">What every consumer's call ends with.</param>
     public void Fail(Exception cause)
@@ -336,7 +336,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         await WriteCheckpointIfDueAsync(false, CancellationToken.None).ConfigureAwait(false);
     }
 
-    /// <summary>Redelivers whatever has been in flight longer than the group's message timeout.</summary>
+    /// <summary>Redelivers whatever has been in flight longer than the subscription's message timeout.</summary>
     /// <returns>A task that completes when the expired events are redelivered or parked.</returns>
     public async Task ExpireAsync()
     {
@@ -436,7 +436,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// A stretch of <c>$all</c> the group's filter kept nothing of, examined up to a position:
+    /// A stretch of <c>$all</c> the subscription's filter kept nothing of, examined up to a position:
     /// done as a whole, the moment nothing delivered before it is still undone. Under the lock.
     /// </summary>
     private void MarkScanned(long through)
@@ -495,7 +495,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         {
             // Parking moves a message off the outbox in the same write, so one that came from
             // there and failed again is back where it was, with its new reason and count.
-            var parked = await _groups.ParkAsync(
+            var parked = await _subscriptions.ParkAsync(
                 new SubscriptionParkedMessage(_definition.Id, flight.Record.Sequence, flight.Record.Revision, flight.Record.Ordinal, flight.Record.Id, reason, flight.Attempts, _time.GetUtcNow()),
                 _owner,
                 CancellationToken.None).ConfigureAwait(false);
@@ -505,12 +505,12 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
 
     /// <summary>Takes a message off the outbox, as a fenced write.</summary>
     private async Task DequeueAsync(long position) =>
-        await RequireOwnedAsync(await _groups.DequeueAsync(_definition.Id, position, _owner, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
+        await RequireOwnedAsync(await _subscriptions.DequeueAsync(_definition.Id, position, _owner, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
 
     /// <summary>
     /// What a fenced write's answer means: refused, the lease is no longer this instance's, and
-    /// every consumer is told who owns the group now, or that nobody does yet. Told once; a
-    /// group already failed is not failed again.
+    /// every consumer is told who owns the subscription now, or that nobody does yet. Told once; a
+    /// subscription already failed is not failed again.
     /// </summary>
     /// <param name="written">Whether the store took the write.</param>
     private async Task RequireOwnedAsync(bool written)
@@ -528,10 +528,10 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
             }
         }
 
-        var holder = await _groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(_definition.Id), CancellationToken.None).ConfigureAwait(false);
+        var holder = await _subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(_definition.Id), CancellationToken.None).ConfigureAwait(false);
         Fail(holder is null
-            ? new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Group)
-            : new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Group, holder.Owner, holder.Address));
+            ? new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Name)
+            : new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Name, holder.Owner, holder.Address));
     }
 
     private async Task WriteCheckpointIfDueAsync(bool force, CancellationToken cancellationToken)
@@ -555,7 +555,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
             _lastWrite = _time.GetUtcNow();
         }
 
-        await RequireOwnedAsync(await _groups.SaveCheckpointAsync(_definition.Id, checkpoint, _owner, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+        await RequireOwnedAsync(await _subscriptions.SaveCheckpointAsync(_definition.Id, checkpoint, _owner, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     /// <summary>Ends every consumer's deliveries when the reader or the dispatcher fails, with the cause.</summary>
@@ -577,7 +577,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Reads the stream from where the group stands into the live buffer, after the outbox has been queued.</summary>
+    /// <summary>Reads the stream from where the subscription stands into the live buffer, after the outbox has been queued.</summary>
     private async Task ReadAsync(CancellationToken cancellationToken)
     {
         try
@@ -707,7 +707,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
                     }
 
                     // A checkpoint over a stretch the subscription examined with nothing for the
-                    // group, read after every event before it was taken: done as a whole, and
+                    // subscription, read after every event before it was taken: done as a whole, and
                     // written when that makes a write due, since no acknowledgement may follow
                     // for a long time.
                     if (item is CatchUpSubscriptionMessage.Checkpoint checkpoint)
@@ -733,7 +733,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// The consumer an event goes to, by the group's strategy, once it has room. In turn that is
+    /// The consumer an event goes to, by the subscription's strategy, once it has room. In turn that is
     /// one with room; a pinned stream's consumer may be full, and then the dispatcher holds the
     /// event until it has room, since going to another consumer is what would break the order
     /// the strategy is there to keep. When the consumers change meanwhile, the answer is none:
@@ -860,7 +860,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         await _draining.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var due = await _groups.DueAsync(_definition.Id, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+            var due = await _subscriptions.DueAsync(_definition.Id, _time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
             var replayed = new List<InFlight>();
             foreach (var message in due)
             {
@@ -913,7 +913,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Where the stream ends, which a group from the end starts after: a plain stream's last revision, or a virtual stream's last ordinal.</summary>
+    /// <summary>Where the stream ends, which a subscription from the end starts after: a plain stream's last revision, or a virtual stream's last ordinal.</summary>
     private async Task<long> GetStreamLastAsync(CancellationToken cancellationToken)
     {
         if (_byOrdinal)

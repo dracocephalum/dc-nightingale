@@ -5,7 +5,7 @@ namespace Dracocephalum.Nightingale.Server.Sequencing;
 
 /// <summary>
 /// The host of the ordinal sequencer: one per journal in the cluster, on the same lease
-/// persistent-subscription groups use, walking every sequence behind its head in batches, each
+/// persistent subscriptions use, walking every sequence behind its head in batches, each
 /// sequenced by the backend's <see cref="IOrdinalSequencer"/>. How far each sequence is numbered is
 /// published in process as each batch commits, for the subscriptions that wait on it; while another
 /// instance holds the lease, the follower publishes it from the progress rows instead. Every
@@ -20,10 +20,10 @@ namespace Dracocephalum.Nightingale.Server.Sequencing;
 /// <param name="faults">Where a sequence is recorded as faulted, and as numbering again, for every instance.</param>
 /// <param name="leaseDuration">How long the lease lasts without renewal; <see cref="OrdinalSequencing.LeaseDuration"/> when not given. The renewal follows from it.</param>
 internal sealed partial class OrdinalSequencerHost(
-    ISubscriptionGroupRepository leases,
+    IPersistentSubscriptionRepository leases,
     INumberedSequences sequences,
     OrdinalSequencingFollower follower,
-    SubscriptionGroupRegistry registry,
+    PersistentSubscriptionRegistry registry,
     IOrdinalSequencer sequencer,
     IOrdinalSequencingFaults faults,
     TimeProvider timeProvider,

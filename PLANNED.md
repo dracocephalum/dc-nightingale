@@ -30,38 +30,38 @@ The server is an application core with gRPC as one adapter over it
 (`DESIGN.md`, seam 10), so a second protocol is a sibling, not a rewrite. The
 shape, decided so nothing here is re-derived:
 
-- **The ladder, by the reason a sibling exists.** Before any second stack,
-  two things the gRPC contract gives away for the same proto and the same
-  service classes: gRPC-Web, a middleware, carries unary and server-streaming
-  calls through an HTTP/1.1 proxy and into a browser, and cannot carry
-  client or duplex streaming, so under it a group's acknowledgements go as a
-  unary call; JSON transcoding, `google.api.http` annotations on the proto,
-  gives a REST shape for `curl`, scripts and an OpenAPI document. The second
-  stack proper is **SignalR**: full duplex where HTTP/2 cannot go, a browser
-  client with no proxy, and its own negotiation from WebSockets down to
-  server-sent events and long polling. A hub method streams both ways as
-  `IAsyncEnumerable<T>`, so reads, subscriptions and a group's duplex map
-  onto the seam without polling; the simpler shape, a server stream plus an
-  acknowledge call on the same connection, is as good because the connection
-  already ties them. Set aside, with the reason: Thrift and the other
-  request-response stacks (streaming becomes polling, the least of the
+- **The ladder, by the reason a sibling exists.** Before any second stack, two
+  things the gRPC contract gives away for the same proto and the same service
+  classes: gRPC-Web, a middleware, carries unary and server-streaming calls
+  through an HTTP/1.1 proxy and into a browser, and cannot carry client or
+  duplex streaming, so under it a persistent subscription's acknowledgements
+  go as a unary call; JSON transcoding, `google.api.http` annotations on the
+  proto, gives a REST shape for `curl`, scripts and an OpenAPI document. The
+  second stack proper is **SignalR**: full duplex where HTTP/2 cannot go, a
+  browser client with no proxy, and its own negotiation from WebSockets down
+  to server-sent events and long polling. A hub method streams both ways as
+  `IAsyncEnumerable<T>`, so reads, subscriptions and a subscription's duplex
+  map onto the seam without polling; the simpler shape, a server stream plus
+  an acknowledge call on the same connection, is as good because the
+  connection already ties them. Set aside, with the reason: Thrift and the
+  other request-response stacks (streaming becomes polling, the least of the
   contract carried); RSocket (the right spec on paper, request-stream,
-  request-channel and resumption built in, and a thin .NET implementation);
-  a WebSocket with framing of our own (SignalR without the library); brokers
+  request-channel and resumption built in, and a thin .NET implementation); a
+  WebSocket with framing of our own (SignalR without the library); brokers
   such as MQTT, AMQP or NATS (a bridge, not an adapter).
 - **Assemblies.** A second stack is `Protocols.<Stack>` beside
   `Protocols.Grpc`, referencing `Core` and never the other stack; its server
   adapter is `Server.<Stack>` with `AddNightingale<Stack>()` and
   `MapNightingale<Stack>()`, and its client adapter is `Client.<Stack>`; for
-  SignalR a browser speaks to the hub with the JavaScript client directly,
-  and `Client.SignalR` is the .NET adapter. When the first sibling arrives,
-  the `Server.Grpc` namespace becomes an assembly and the client's transport
-  seam becomes an interface in `Client` that each stack implements. The seam
-  is defined in the core's terms — `IAsyncEnumerable<EventRecord>` for reads,
-  a duplex of messages and acknowledgements for groups, resumable positions —
-  and each stack's messages are its own, mapped at the adapter as the gRPC
-  ones are (`agentics/rules/coding/architecture.md`), so the hub's messages
-  are not the proto's.
+  SignalR a browser speaks to the hub with the JavaScript client directly, and
+  `Client.SignalR` is the .NET adapter. When the first sibling arrives, the
+  `Server.Grpc` namespace becomes an assembly and the client's transport seam
+  becomes an interface in `Client` that each stack implements. The seam is
+  defined in the core's terms — `IAsyncEnumerable<EventRecord>` for reads, a
+  duplex of messages and acknowledgements for persistent subscriptions,
+  resumable positions — and each stack's messages are its own, mapped at the
+  adapter as the gRPC ones are (`agentics/rules/coding/architecture.md`), so
+  the hub's messages are not the proto's.
 - **Both at once.** Kestrel hosts several endpoints with different protocols,
   the hub beside the gRPC services on the same port if the host likes, and a
   stack with its own listener is a hosted service on its own port; the core
@@ -72,16 +72,16 @@ shape, decided so nothing here is re-derived:
   contract; a sibling may carry a subset, and refuses what it cannot carry
   rather than quietly degrading. SignalR's receive-size limit is raised for
   appends, since its default is sized for chat.
-- **Fallback in the client.** Safe because appends are idempotent by event
-  id, reads are pure, subscriptions resume from a position and seats are per
+- **Fallback in the client.** Safe because appends are idempotent by event id,
+  reads are pure, subscriptions resume from a position and seats are per
   connection: a failover is a reconnect over another transport from the
   checkpoint, never a mid-stream migration. SignalR's own reconnect drops the
-  streams in flight and is treated the same way. The redirect to a group's
-  owning instance maps one to one, the hub answers with the owner's address
-  and the client connects there; a SignalR connection is sticky to one
-  instance behind a load balancer, which the redirect rule assumes anyway.
-  The server advertises its transports and their addresses through
-  `ServerFeatures`; the client caches the table and falls back only on
+  streams in flight and is treated the same way. The redirect to a persistent
+  subscription's owning instance maps one to one, the hub answers with the
+  owner's address and the client connects there; a SignalR connection is
+  sticky to one instance behind a load balancer, which the redirect rule
+  assumes anyway. The server advertises its transports and their addresses
+  through `ServerFeatures`; the client caches the table and falls back only on
   connection failure, never on a missing feature. On the very first connect
   the seed itself must answer.
 - **The connection string.** The authority stays the seed list, as today;
@@ -156,10 +156,10 @@ here is re-derived:
   replay-parked, list, multi-stream append) and the client adapts.
 - **Errors.** Trailers, key `exception`, with `wrong-expected-version`,
   `stream-not-found`, `stream-deleted`, `access-denied`,
-  `maximum-append-size-exceeded`, and `not-leader` with
-  `leader-endpoint-host` and `-port`: a one-to-one map from
-  `NightingaleErrors`, the redirect to a group's owner included. An append's
-  wrong expected version is a `oneof` in the response, not a status.
+  `maximum-append-size-exceeded`, and `not-leader` with `leader-endpoint-host`
+  and `-port`: a one-to-one map from `NightingaleErrors`, the redirect to a
+  persistent subscription's owner included. An append's wrong expected version
+  is a `oneof` in the response, not a status.
 - **Shapes.** UUIDs as two 64-bit halves or a string, the byte order to be
   matched exactly; positions as commit-and-prepare pairs, both our one
   sequence; revisions 0-based; a metadata map carrying `type`,
@@ -167,17 +167,17 @@ here is re-derived:
   `authorization`, as ours; `connection-name` and `requires-leader` headers
   read and ignored.
 - **Index reads.** The reference's secondary indexes, `$idx-all`,
-  `$idx-ce-<category>` and `$idx-et-<type>`, are not streams a client reads
-  by name: a read or a catch-up subscription of `$all` whose filter is a
-  stream prefix naming exactly one index is served from the index instead of
-  the log, in `$all` positions, and the reference's groups have no such path,
-  so a group filtered that way matches nothing there. `$idx-all` holds the
-  events of non-system streams whose type is not a system one. The adapter
-  maps the filter to a stream: `$idx-all` to `$de`, `$idx-ce-<category>` to
-  `$ce-<category>` and `$idx-et-<type>` to `$et-<type>`, read by position, a
-  group's filter included, so the reference's gap is not reproduced. The
-  `$idx-` filter stays the adapter's: the gateway's own contract names the
-  streams.
+  `$idx-ce-<category>` and `$idx-et-<type>`, are not streams a client reads by
+  name: a read or a catch-up subscription of `$all` whose filter is a stream
+  prefix naming exactly one index is served from the index instead of the log,
+  in `$all` positions, and the reference's persistent subscriptions have no
+  such path, so a subscription filtered that way matches nothing there.
+  `$idx-all` holds the events of non-system streams whose type is not a system
+  one. The adapter maps the filter to a stream: `$idx-all` to `$de`,
+  `$idx-ce-<category>` to `$ce-<category>` and `$idx-et-<type>` to
+  `$et-<type>`, read by position, a subscription's filter included, so the
+  reference's gap is not reproduced. The `$idx-` filter stays the adapter's:
+  the gateway's own contract names the streams.
 - **Event numbers.** A reference record's `EventNumber` is its revision in
   its own stream, never a position; positions are the log's. A `$ce-` or
   `$et-` stream holds link events with revisions of their own, dense, and a
@@ -236,8 +236,9 @@ here is re-derived:
   reference's deleted and tombstoned check states map onto a reset and a
   deleted stream; its byte limits on a record and a transaction have no
   counterpart beside the event count.
-- **Group nacks.** The reference client's `Stop` is served as the consumer
-  leaving (`VARIANCES.md`, *A group's nack has no Stop*).
+- **Subscription nacks.** The reference client's `Stop` is served as the
+  consumer leaving (`VARIANCES.md`, *A persistent subscription's nack has no
+  Stop*).
 - **Not carried, answered `Unimplemented` until the core has them:**
   projections, operations such as scavenge, and user management beyond what
   the credentials table covers. The client refuses what the feature table
@@ -272,21 +273,20 @@ Metadata is stored, set, read back and applied to reads (`VARIANCES.md`,
 
 ## A registry of stores
 
-The shape that holds database per tenant (`UNSUPPORTED.md`) and today's
-layout as its two corners is a registry of **stores**, with tenants placed
-into them: one store with many conjoined tenants is what runs today, one
-store per tenant is the other corner, and several stores with several
-tenants each is the mix. A
-store is exactly the unit the composition root serves now — one database and
-its read-only secondary, one tail, one sequencer lease, one set of gateway
-tables, one registry of running groups, one marker row — so the work is to
-instantiate that unit per store, keyed by a store id and activated on first
-use, and to give the tenant registry a store column. Positions, `$all`, the
-wildcard, ordinals and persistent groups are coherent within a store and
-meaningless across stores, which the features call says per tenant. A store
-carries a backend kind, so stores on SQL Server and on PostgreSQL mix behind
-one gateway once the Marten backend exists; a backend is admitted by what the
-store port demands — an append-only total order per store, atomic
+The shape that holds database per tenant (`UNSUPPORTED.md`) and today's layout
+as its two corners is a registry of **stores**, with tenants placed into them:
+one store with many conjoined tenants is what runs today, one store per tenant
+is the other corner, and several stores with several tenants each is the mix.
+A store is exactly the unit the composition root serves now — one database
+and its read-only secondary, one tail, one sequencer lease, one set of gateway
+tables, one registry of running subscriptions, one marker row — so the work
+is to instantiate that unit per store, keyed by a store id and activated on
+first use, and to give the tenant registry a store column. Positions, `$all`,
+the wildcard, ordinals and persistent subscriptions are coherent within a
+store and meaningless across stores, which the features call says per tenant.
+A store carries a backend kind, so stores on SQL Server and on PostgreSQL mix
+behind one gateway once the Marten backend exists; a backend is admitted by
+what the store port demands — an append-only total order per store, atomic
 multi-event appends with the per-stream revision check, positions the tails
 can follow and a horizon to judge their gaps by, and a lease — and a
 database without a sequence of its own brings one, as the ordinal sequencer
@@ -556,12 +556,12 @@ that is what the reference client leaves to the application too. A client
 option that resubscribes on its own, with backoff and from the last delivered
 position, so a consumer sees one unbroken enumeration across reconnects.
 
-## Moving a group's position
+## Moving a persistent subscription's position
 
-A group's start and its numbering are fixed when it is created, and an update
-changes its tunables only (`VARIANCES.md`, *Updating a group changes its
-tunables, not where it stands*).
-Moving a group in place, back to replay a stretch or forward to skip one, is
+A subscription's start and its numbering are fixed when it is created, and an
+update changes its tunables only (`VARIANCES.md`, *Updating a persistent
+subscription changes its tunables, not where it stands*). Moving a
+subscription in place, back to replay a stretch or forward to skip one, is
 wanted and parked: it has to say what becomes of the parked messages and the
 outbox on either side of the new position, of events in flight, and of a
 checkpoint that would then move backwards, and whether it may happen while a
@@ -569,14 +569,15 @@ consumer is connected.
 
 ## A relay inside the cluster
 
-An instance asked for a group another runs refuses with the owner's address,
-and the client goes there itself (`VARIANCES.md`, *A group's info comes from
-its own instance, and a listing from the store*). That needs clients to reach
-each instance directly, which holds inside one network. A client
-that can reach one load-balanced address only would need the instance it
-reached to open the same call to the owner and relay both directions, one
-hop, with a header that stops a second hop. It sits on the same lease-carried
-address and adds nothing to the store; built only if such a client appears.
+An instance asked for a subscription another runs refuses with the owner's
+address, and the client goes there itself (`VARIANCES.md`, *A persistent
+subscription's info comes from its own instance, and a listing from the
+store*). That needs clients to reach each instance directly, which holds
+inside one network. A client that can reach one load-balanced address only
+would need the instance it reached to open the same call to the owner and
+relay both directions, one hop, with a header that stops a second hop. It sits
+on the same lease-carried address and adds nothing to the store; built only if
+such a client appears.
 
 ## Larger appends, at the host's choice
 
@@ -599,11 +600,11 @@ tables itself to get round it:
 
 ## Deferred delivery
 
-A retry with a delay, or a nack that says later: an outbox row with a due
-time in the future, which the outbox already has the column for, and a timer
-in the group's loop. Parked messages and the outbox are otherwise done
-(`VARIANCES.md`, *Parked messages are rows: listed, replayed and skipped by
-number*; `DESIGN.md`, seam 5).
+A retry with a delay, or a nack that says later: an outbox row with a due time
+in the future, which the outbox already has the column for, and a timer in the
+persistent subscription's loop. Parked messages and the outbox are otherwise
+done (`VARIANCES.md`, *Parked messages are rows: listed, replayed and skipped
+by number*; `DESIGN.md`, seam 5).
 
 ## More reads from the read-only connection
 
@@ -789,8 +790,9 @@ which kind it is.
   stream has revisions, `$all` sequence positions, a virtual stream sequence
   positions or, where asked for, ordinals.
 - **What the library hands back is never `Any`**: a range, a subscription's
-  last, a checkpoint, a group's start as the server holds it. So a position
-  saved and resumed from is checked, and one typed by hand is trusted.
+  last, a checkpoint, a persistent subscription's start as the server holds
+  it. So a position saved and resumed from is checked, and one typed by hand
+  is trusted.
 
 **Making one.**
 
@@ -854,10 +856,10 @@ positions above.
 
 **The wire.** Numbers stay `sint64`, and no field changes its number.
 
-- `enum StreamPositionKind`, with `STREAM_POSITION_KIND_ANY = 0`, so a
-  request that sets none is a caller that stated none; a field
-  `stream_position_kind` beside each `oneof` a position starts from, in
-  `ReadRequest` and in a group's settings, in place of `numbering`.
+- `enum StreamPositionKind`, with `STREAM_POSITION_KIND_ANY = 0`, so a request
+  that sets none is a caller that stated none; a field `stream_position_kind`
+  beside each `oneof` a position starts from, in `ReadRequest` and in a
+  persistent subscription's settings, in place of `numbering`.
 - `StreamBounds` becomes `StreamRange` and `ReadResponse.head` `range`; the
   three `head` fields become `stream_last`, `optional`, so that an empty
   stream is a field not set.
@@ -876,10 +878,11 @@ positions above.
   name says its kind. Which of them a read resumes by is the locus of
   `UNSUPPORTED.md`; this type is what it would be made of, as one more
   property the client sets, and it stays there until asked for.
-- A group's row keeps its start as a nullable number, null for the end, and
-  its kind in `PositionKind`, by name; `Initial` is generated again.
-- A group's settings do not come back equal to what was sent: `Start` is
-  sent as `Any` and held with its kind.
+- A persistent subscription's row keeps its start as a nullable number, null
+  for the end, and its kind in `PositionKind`, by name; `Initial` is generated
+  again.
+- A persistent subscription's settings do not come back equal to what was
+  sent: `Start` is sent as `Any` and held with its kind.
 
 **The words.** `GLOSSARY.md`'s *Position* becomes the umbrella, a place in
 a stream as read, and today's meaning becomes *sequence position*, beside
@@ -898,21 +901,20 @@ the sequencing's word for a sequence position, so `DESIGN.md` and
 - Whether a null check of a `StreamPosition?` must be `is null`, which the
   compiler decides where `==` is an error.
 
-**Built so far.** The type, its kinds and its comparisons; `Next()`, which
-the type had, is the next position of the same kind, in place of a
-caller's own `+ 1`. `StreamRange`, `StreamLast`, and the wire's `range` and
-`stream_last`. A stated kind checked against the stream, by the server;
-`stream_position_kind` on the wire, in the requests and in the answers that
-open a read and a subscription, so the client takes the kind from there; the
-`Numbering` enum and every `numbering` parameter gone, a group's among
-them.
+**Built so far.** The type, its kinds and its comparisons; `Next()`, which the
+type had, is the next position of the same kind, in place of a caller's own `+
+1`. `StreamRange`, `StreamLast`, and the wire's `range` and `stream_last`. A
+stated kind checked against the stream, by the server; `stream_position_kind`
+on the wire, in the requests and in the answers that open a read and a
+subscription, so the client takes the kind from there; the `Numbering` enum
+and every `numbering` parameter gone, a persistent subscription's among them.
 
-The group's column is `PositionKind` after all, the kind every position of
-the row is, with `Initial` generated again; `SubscriptionParkedNumber` is
-gone; and `GLOSSARY.md` has *Position* as the umbrella and *Sequence
-position* beside it. `DESIGN.md` and `VARIANCES.md` are left as they read:
-their "position" is the sequencing's, which the glossary says is a sequence
-position.
+The persistent subscription's column is `PositionKind` after all, the kind
+every position of the row is, with `Initial` generated again;
+`SubscriptionParkedNumber` is gone; and `GLOSSARY.md` has *Position* as the
+umbrella and *Sequence position* beside it. `DESIGN.md` and `VARIANCES.md` are
+left as they read: their "position" is the sequencing's, which the glossary
+says is a sequence position.
 
 **A number's name.** Settled after the type was built, and the rule for
 every number since:
@@ -926,23 +928,23 @@ every number since:
 3. Where the kind can vary, it is a `StreamPosition`, whatever it is called.
 
 Built of it: `Position` is `Sequence` on `EventRecord`, `AppendResult`,
-`StreamAppendResult`, `ParkedMessageInfo` and `OutboxMessageInfo`, and on
-the wire's messages that carry the same number, `sequence`, no field
-changing its number. And the numbers whose kind varies are positions:
-a group's `Checkpoint` and `LastKnownPosition`, as its description and its
-confirmation give them, the last `null` and never -1 where there is none; a
-parked or an outbox message's `Position`, which was its `Number`; what a
+`StreamAppendResult`, `ParkedMessageInfo` and `OutboxMessageInfo`, and on the
+wire's messages that carry the same number, `sequence`, no field changing its
+number. And the numbers whose kind varies are positions: a persistent
+subscription's `Checkpoint` and `LastKnownPosition`, as its description and
+its confirmation give them, the last `null` and never -1 where there is none;
+a parked or an outbox message's `Position`, which was its `Number`; what a
 parked message is replayed, skipped or listed by; and
 `SubscriptionMessage.Checkpoint`'s `Position`. A bare number converts to a
 position of no stated kind, so those calls take `42`. The wire says a
-group's kind where the client cannot know it, in a listing of messages and
-in a consumer's confirmation, and takes the kind a caller states with a
-number, which the server refuses where it is not the group's.
+subscription's kind where the client cannot know it, in a listing of messages
+and in a consumer's confirmation, and takes the kind a caller states with a
+number, which the server refuses where it is not the subscription's.
 
 **Left.**
 
-- The server's own types and columns under the same rule: a parked
-  message's and a pointer's `Position`, a sequence head's, a group's
+- The server's own types and columns under the same rule: a parked message's
+  and a pointer's `Position`, a sequence head's, a persistent subscription's
   `CheckpointPosition`.
 - What is not decided, above.
 
@@ -953,11 +955,11 @@ top of it, and before a first release, after which a rename costs an alias.
 
 The client has one class of two dozen methods, and fifteen of them take the
 stream as a string: `ReadStreamAsync(direction, stream, from)`,
-`AppendToStreamAsync(stream, ...)`, and five calls about a group's parked
-messages that each repeat the stream and the group. That shape is the
-reference client's, taken to build quickly. It is replaced by a client for
-the stream itself, got once and then worked with, as a file is opened and
-then read.
+`AppendToStreamAsync(stream, ...)`, and five calls about a persistent
+subscription's parked messages that each repeat the stream and the
+subscription. That shape is the reference client's, taken to build quickly. It
+is replaced by a client for the stream itself, got once and then worked with,
+as a file is opened and then read.
 
 This changes a goal: `VARIANCES.md` opens by saying the client keeps the
 reference client's shape. It no longer has to. Code written against the
@@ -980,9 +982,9 @@ is; this client is then free to be the better one.
 - **`GetStream(name)` takes any name**, a stream's, `$all` or a virtual
   stream's, and makes no call: it is a name and the channel.
 - **`StreamClient` is one sealed class with every operation**: read,
-  subscribe, append, the metadata, reset, archive, delete, and its groups.
-  It is the model of `System.IO.Stream`: one type, and what a given stream
-  cannot do is refused when it is asked.
+  subscribe, append, the metadata, reset, archive, delete, and its persistent
+  subscriptions. It is the model of `System.IO.Stream`: one type, and what a
+  given stream cannot do is refused when it is asked.
 - **The client refuses nothing itself.** It makes the call and the server
   answers, as it must for every caller there is, this client being one of
   several. The client holds no rule about which kind of stream does what, so
@@ -1010,55 +1012,59 @@ and no promise: the call after it can still be refused, as a write to a
 file that said it could be written. An application that only reads and
 appends never makes this call.
 
-**A group is a client of its own**, got from its stream:
-`GetPersistentSubscription(group)`, with create, update, delete, its
+**A persistent subscription is a client of its own**, got from its stream:
+`GetPersistentSubscription(name)`, with create, update, delete, its
 description, connecting a consumer, and its parked messages and its outbox,
-none of which then repeats the stream and the group. A group over `$all` or
-a virtual stream is got from that stream's client.
+none of which then repeats the stream and the subscription. A subscription
+over `$all` or a virtual stream is got from that stream's client.
 
 **Getting a client checks nothing.** `GetStream` and
 `GetPersistentSubscription` build an object from a name and the channel and
-make no call. Code that knows its group is there connects to it at once; a
-group that is not there is the server's not-found on the first call made.
+make no call. Code that knows its persistent subscription is there connects to
+it at once; a subscription that is not there is the server's not-found on the
+first call made.
 
-**Creating a group only where there is none:
+**Creating a persistent subscription only where there is none:
 `CreateIfNotExistsAsync(settings)`**, beside `CreateAsync`, for the code that
-sets a group up each time it starts. It gives whether this call created the
-group. It replaces what an application writes around the reference client's
-create, which only throws: a catch for the group being there already.
+sets a subscription up each time it starts. It gives whether this call created
+the subscription. It replaces what an application writes around the reference
+client's create, which only throws: a catch for the subscription being there
+already.
 
-- **A group there under other settings is refused**, with the error a create
-  gives for a group that exists and a message that the settings differ. The
-  call does not promise to succeed: a deployment with settings gone stale
-  fails as it starts, and neither changes the group nor runs against one it
-  did not describe. `UpdateAsync` is how settings are changed.
+- **A persistent subscription there under other settings is refused**, with
+  the error a create gives for a subscription that exists and a message that
+  the settings differ. The call does not promise to succeed: a deployment with
+  settings gone stale fails as it starts, and neither changes the subscription
+  nor runs against one it did not describe. `UpdateAsync` is how settings are
+  changed.
 - **The kind of `Start` is compared as `StreamPosition.Matches` compares.** A
-  start of no stated kind creates the group in the stream's own kind, and
-  matches a group there of any kind; a stated kind has to be the group's. A
-  caller that stated none loses nothing: what the group hands back is of the
-  group's kind, and a bare number given to it takes that kind.
+  start of no stated kind creates the persistent subscription in the stream's
+  own kind, and matches a subscription there of any kind; a stated kind has to
+  be the subscription's. A caller that stated none loses nothing: what the
+  subscription hands back is of the subscription's kind, and a bare number
+  given to it takes that kind.
 - **Everything else is compared exactly**: the number of `Start`, the
   timeouts, the counts, the strategy, the filter. A start at the end is
-  compared as stated, an end against an end, and not by the number the end
-  was when the group was made.
-- **One name is one group.** Two groups on a virtual stream that differ only
-  in kind would have every call state the kind, and a bare number could no
-  longer take it from the group; a second name does the same. Whether two
-  spellings are one name is the database's collation to say, as for a
-  stream's name.
+  compared as stated, an end against an end, and not by the number the end was
+  when the persistent subscription was made.
+- **One name is one persistent subscription.** Two subscriptions on a virtual
+  stream that differ only in kind would have every call state the kind, and a
+  bare number could no longer take it from the subscription; a second name
+  does the same. Whether two spellings are one name is the database's
+  collation to say, as for a stream's name.
 - **The server decides, in the one call**: the create request says that a
-  group there already is no error where its settings match. A client that
-  caught the refusal and then read the settings to compare them could have
-  the group changed between its two calls.
+  persistent subscription there already is no error where its settings match.
+  A client that caught the refusal and then read the settings to compare them
+  could have the subscription changed between its two calls.
 
 The same pair fits a tenant, `CreateIfNotExistsAsync` for a provisioning
-script run more than once, and a delete, `DeleteIfExistsAsync` for a group
-and a tenant. It does not fit a stream, which its first append creates and
-whose expected state already says which is meant, nor a credential, whose
-secret is given once, when it is made.
+script run more than once, and a delete, `DeleteIfExistsAsync` for a
+persistent subscription and a tenant. It does not fit a stream, which its
+first append creates and whose expected state already says which is meant, nor
+a credential, whose secret is given once, when it is made.
 
-**What stays on the client itself**: an append to several streams, the
-listing of groups, and the management of credentials and tenants.
+**What stays on the client itself**: an append to several streams, the listing
+of persistent subscriptions, and the management of credentials and tenants.
 
 **The wire** gains one call, a stream's capabilities, and a field on the
 requests that create and delete, saying that the thing being there already,
@@ -1081,9 +1087,8 @@ the reference's protocol is not touched by any of it.
   `PERSISTENT_SUBSCRIPTION_…` reasons. What the reference calls the group
   name is its name: `Name` on the thing itself, a `name` parameter and wire
   field, and `PersistentSubscription` beside `Stream` where an exception or
-  an error's metadata names both. Built in Core, the wire and the client;
-  the server's own types follow, and the text below still says "group" until
-  they do.
+  an error's metadata names both. Built: the server's own types and its
+  table say so too.
 
 **Not decided.**
 

@@ -59,7 +59,7 @@ public sealed class TenantRefresherTests
         whileFailing.ShouldNotBeNull().IsDisabled.ShouldBeFalse();
     }
 
-    private TenantDirectory Directory() => new(_contexts, new SubscriptionGroupRegistry(), NullLogger<TenantDirectory>.Instance);
+    private TenantDirectory Directory() => new(_contexts, new PersistentSubscriptionRegistry(), NullLogger<TenantDirectory>.Instance);
 
     private async Task DisableAsync()
     {

@@ -27,12 +27,12 @@ public static class NightingaleServerExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddNightingaleGrpc();
         services.TryAddSingleton(provider => new Authorizer(provider.GetService<TenantDirectory>()));
-        services.TryAddSingleton<ITenantStores>(provider => new TenantStores(provider.GetRequiredService<IStreamStore>(), provider.GetService<ISubscriptionGroupRepository>(), provider.GetService<IStoreTail>()));
+        services.TryAddSingleton<ITenantStores>(provider => new TenantStores(provider.GetRequiredService<IStreamStore>(), provider.GetService<IPersistentSubscriptionRepository>(), provider.GetService<IStoreTail>()));
         services.TryAddSingleton(provider => new StreamRouters(provider.GetRequiredService<ITenantStores>()));
         services.TryAddSingleton<CredentialManager>();
         services.TryAddSingleton<TenantManager>();
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<SubscriptionGroupRegistry>();
+        services.TryAddSingleton<PersistentSubscriptionRegistry>();
         services.TryAddSingleton<InstanceAddress>();
         return services;
     }
@@ -70,16 +70,16 @@ public static class NightingaleServerExtensions
     }
 
     /// <summary>
-    /// Registers the gateway's own tables through the context, and the group repository over it. A
+    /// Registers the gateway's own tables through the context, and the persistent subscription repository over it. A
     /// backend calls this with its provider, its migrations and the schema the host named for the
     /// gateway's tables; the context owns them and the backend's migrations create them.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="schema">The schema the tables live in.</param>
-    /// <param name="tenantId">The tenant every group belongs to.</param>
+    /// <param name="tenantId">The tenant every persistent subscription belongs to.</param>
     /// <param name="configure">The provider and connection.</param>
     /// <returns>The same collection, for chaining.</returns>
-    public static IServiceCollection AddNightingaleSubscriptionGroupRepository(this IServiceCollection services, string schema, string tenantId, Action<DbContextOptionsBuilder> configure)
+    public static IServiceCollection AddNightingalePersistentSubscriptionRepository(this IServiceCollection services, string schema, string tenantId, Action<DbContextOptionsBuilder> configure)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
@@ -98,9 +98,9 @@ public static class NightingaleServerExtensions
             provider.GetService<TimeProvider>() ?? TimeProvider.System,
             provider.GetRequiredService<Microsoft.Extensions.Logging.ILogger<BasicAuthenticator>>()));
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<SubscriptionGroupRegistry>();
+        services.TryAddSingleton<PersistentSubscriptionRegistry>();
         services.TryAddSingleton<TenantDirectory>();
-        services.AddSingleton<ISubscriptionGroupRepository>(provider => new SubscriptionGroupRepository(
+        services.AddSingleton<IPersistentSubscriptionRepository>(provider => new PersistentSubscriptionRepository(
             provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(),
             tenantId,
             provider.GetService<TimeProvider>() ?? TimeProvider.System));

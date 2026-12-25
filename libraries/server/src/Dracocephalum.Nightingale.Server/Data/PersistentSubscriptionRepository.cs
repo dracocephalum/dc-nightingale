@@ -3,22 +3,22 @@ using Microsoft.EntityFrameworkCore;
 namespace Dracocephalum.Nightingale.Server.Data;
 
 /// <summary>
-/// The group repository over the gateway's own tables through the context: groups with their settings
+/// The subscription repository over the gateway's own tables through the context: subscriptions with their settings
 /// as columns and their checkpoint, parked messages one row each, the outbox a replay
 /// moves them to, and leases. Every operation is plain reads and writes, so it runs on any
 /// provider and the in-memory one stands in for a test; the races that matter, two instances
-/// taking one lease and a running group writing under a lease another instance has taken over,
+/// taking one lease and a running subscription writing under a lease another instance has taken over,
 /// are settled by the lease row's concurrency tokens rather than by a statement only one
-/// database has: a running group's write reads the lease, checks it is the writer's and
+/// database has: a running subscription's write reads the lease, checks it is the writer's and
 /// unexpired, and saves the lease row with the write, unchanged but token-checked, so a lease
 /// that changed hands in between fails the whole write.
 /// </summary>
 /// <param name="contexts">Where a context comes from, one per operation.</param>
-/// <param name="tenantId">The tenant every group belongs to.</param>
+/// <param name="tenantId">The tenant every subscription belongs to.</param>
 /// <param name="timeProvider">The clock leases are measured against.</param>
-internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleDbContext> contexts, string tenantId, TimeProvider timeProvider) : ISubscriptionGroupRepository
+internal sealed class PersistentSubscriptionRepository(IDbContextFactory<NightingaleDbContext> contexts, string tenantId, TimeProvider timeProvider) : IPersistentSubscriptionRepository
 {
-    /// <summary>How many times a delete is tried while the group's rows change under it.</summary>
+    /// <summary>How many times a delete is tried while the subscription's rows change under it.</summary>
     private const int DeleteAttempts = 5;
 
     /// <summary>How many times a fenced write is tried while the lease or the rows change under it: once more than once, for the writer's own renewal landing in between.</summary>
@@ -28,22 +28,22 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     private const int MaxConsumerAddressLength = 200;
 
     /// <inheritdoc/>
-    public async Task CreateAsync(SubscriptionGroupDefinition group, CancellationToken cancellationToken)
+    public async Task CreateAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(definition);
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        if (await context.SubscriptionGroups.AnyAsync(row => row.TenantId == tenantId && row.Stream == group.Stream && row.Name == group.Group, cancellationToken).ConfigureAwait(false))
+        if (await context.PersistentSubscriptions.AnyAsync(row => row.TenantId == tenantId && row.Stream == definition.Stream && row.Name == definition.Name, cancellationToken).ConfigureAwait(false))
         {
-            throw new PersistentSubscriptionExistsException(group.Stream, group.Group);
+            throw new PersistentSubscriptionExistsException(definition.Stream, definition.Name);
         }
 
-        var settings = group.Settings;
-        context.SubscriptionGroups.Add(new SubscriptionGroup
+        var settings = definition.Settings;
+        context.PersistentSubscriptions.Add(new PersistentSubscription
         {
-            Id = group.Id,
+            Id = definition.Id,
             TenantId = tenantId,
-            Stream = group.Stream,
-            Name = group.Group,
+            Stream = definition.Stream,
+            Name = definition.Name,
             StartPosition = settings.Start.IsEnd ? null : settings.Start.Value,
             MessageTimeoutMs = (long)settings.MessageTimeout.TotalMilliseconds,
             MaxRetryCount = settings.MaxRetryCount,
@@ -55,7 +55,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             PositionKind = settings.Start.Kind,
             ConsumerStrategy = settings.ConsumerStrategy,
             Filter = FilterColumn.ToColumn(settings.Filter),
-            CheckpointPosition = group.Checkpoint,
+            CheckpointPosition = definition.Checkpoint,
             CreatedAt = timeProvider.GetUtcNow(),
         });
         try
@@ -64,25 +64,25 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         }
         catch (DbUpdateException exception)
         {
-            // Created by someone else between the check and the write: the group exists. Anything
+            // Created by someone else between the check and the write: the subscription exists. Anything
             // else the database refused is not that, and the usual cause is a name longer than
             // its column, which the database measures and the store does not second-guess.
             await using var check = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            if (await check.SubscriptionGroups.AnyAsync(row => row.TenantId == tenantId && row.Stream == group.Stream && row.Name == group.Group, cancellationToken).ConfigureAwait(false))
+            if (await check.PersistentSubscriptions.AnyAsync(row => row.TenantId == tenantId && row.Stream == definition.Stream && row.Name == definition.Name, cancellationToken).ConfigureAwait(false))
             {
-                throw new PersistentSubscriptionExistsException(group.Stream, group.Group);
+                throw new PersistentSubscriptionExistsException(definition.Stream, definition.Name);
             }
 
-            throw new ValueTooLongException("stream or group name", exception);
+            throw new ValueTooLongException("stream or persistent subscription name", exception);
         }
     }
 
     /// <inheritdoc/>
-    public async Task<SubscriptionGroupDefinition?> GetAsync(string stream, string group, CancellationToken cancellationToken)
+    public async Task<PersistentSubscriptionDefinition?> GetAsync(string stream, string name, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var row = await context.SubscriptionGroups.AsNoTracking()
-            .SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Stream == stream && row.Name == group, cancellationToken)
+        var row = await context.PersistentSubscriptions.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Stream == stream && row.Name == name, cancellationToken)
             .ConfigureAwait(false);
         if (row is null)
         {
@@ -93,12 +93,12 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<bool> UpdateSettingsAsync(Guid groupId, PersistentSubscriptionSettings settings, CancellationToken cancellationToken)
+    public async Task<bool> UpdateSettingsAsync(Guid subscriptionId, PersistentSubscriptionSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var row = await context.SubscriptionGroups
-            .SingleOrDefaultAsync(row => row.Id == groupId, cancellationToken)
+        var row = await context.PersistentSubscriptions
+            .SingleOrDefaultAsync(row => row.Id == subscriptionId, cancellationToken)
             .ConfigureAwait(false);
         if (row is null)
         {
@@ -129,15 +129,15 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public Task<bool> SaveLiveAsync(Guid groupId, SubscriptionGroupLive? live, string owner, CancellationToken cancellationToken) =>
-        WriteFencedAsync(groupId, owner, async (context, token) =>
+    public Task<bool> SaveLiveAsync(Guid subscriptionId, PersistentSubscriptionLive? live, string owner, CancellationToken cancellationToken) =>
+        WriteFencedAsync(subscriptionId, owner, async (context, token) =>
         {
-            var row = await context.SubscriptionGroups
-                .SingleOrDefaultAsync(row => row.Id == groupId, token)
+            var row = await context.PersistentSubscriptions
+                .SingleOrDefaultAsync(row => row.Id == subscriptionId, token)
                 .ConfigureAwait(false);
             if (row is null)
             {
-                // The group was deleted under its consumer; there is nothing to write this on.
+                // The subscription was deleted under its consumer; there is nothing to write this on.
                 return;
             }
 
@@ -153,21 +153,21 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         }, cancellationToken);
 
     /// <summary>
-    /// A running group's write, fenced by its lease. The lease row is read and checked, then
+    /// A running subscription's write, fenced by its lease. The lease row is read and checked, then
     /// saved with the write, unchanged but with its concurrency tokens, so the write lands only
     /// if the lease was the owner's and unexpired when read and still the same when the write
     /// commits. A lease or a row that changed in between fails the save; it is looked at again,
     /// since the change may be the owner's own renewal, and given up as lost after a few tries.
-    /// A group deleted meanwhile has nothing to write on and is not a loss.
+    /// A subscription deleted meanwhile has nothing to write on and is not a loss.
     /// </summary>
-    /// <param name="groupId">The group whose lease fences the write.</param>
+    /// <param name="subscriptionId">The subscription whose lease fences the write.</param>
     /// <param name="owner">The instance writing.</param>
     /// <param name="write">Reads and changes what the write is about, on the context the lease is read on.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>True when the write landed, or the group was gone; false when the lease is not the owner's.</returns>
-    private async Task<bool> WriteFencedAsync(Guid groupId, string owner, Func<NightingaleDbContext, CancellationToken, Task> write, CancellationToken cancellationToken)
+    /// <returns>True when the write landed, or the subscription was gone; false when the lease is not the owner's.</returns>
+    private async Task<bool> WriteFencedAsync(Guid subscriptionId, string owner, Func<NightingaleDbContext, CancellationToken, Task> write, CancellationToken cancellationToken)
     {
-        var name = SubscriptionGroupRegistry.GetLeaseName(groupId);
+        var name = PersistentSubscriptionRegistry.GetLeaseName(subscriptionId);
         for (var attempt = 1; ; attempt++)
         {
             await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -196,10 +196,10 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             }
             catch (DbUpdateException)
             {
-                // The group was deleted under its consumer: the foreign key refuses a row for a
-                // group that is gone, and there is nothing to write for it. Anything else the
+                // The subscription was deleted under its consumer: the foreign key refuses a row for a
+                // subscription that is gone, and there is nothing to write for it. Anything else the
                 // database refused is not that, and is the caller's to see.
-                if (await GroupExistsAsync(groupId, cancellationToken).ConfigureAwait(false))
+                if (await PersistentSubscriptionExistsAsync(subscriptionId, cancellationToken).ConfigureAwait(false))
                 {
                     throw;
                 }
@@ -210,35 +210,35 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<SubscriptionGroupSummary?> DescribeAsync(string stream, string group, CancellationToken cancellationToken)
+    public async Task<PersistentSubscriptionSummary?> DescribeAsync(string stream, string name, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var row = await context.SubscriptionGroups.AsNoTracking()
-            .SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Stream == stream && row.Name == group, cancellationToken)
+        var row = await context.PersistentSubscriptions.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Stream == stream && row.Name == name, cancellationToken)
             .ConfigureAwait(false);
         if (row is null)
         {
             return null;
         }
 
-        var lease = SubscriptionGroupRegistry.GetLeaseName(row.Id);
+        var lease = PersistentSubscriptionRegistry.GetLeaseName(row.Id);
         var now = timeProvider.GetUtcNow();
         var held = await context.Leases.AsNoTracking().SingleOrDefaultAsync(held => held.Name == lease, cancellationToken).ConfigureAwait(false);
         var holder = held is null || held.ExpiresAt <= now ? null : held.ToHolder();
-        return new SubscriptionGroupSummary(
+        return new PersistentSubscriptionSummary(
             row.ToDefinition(),
             row.CreatedAt,
-            await context.SubscriptionParkedEvents.FilterByGroup(row.Id).LongCountAsync(cancellationToken).ConfigureAwait(false),
-            await context.SubscriptionOutboxEntries.FilterByGroup(row.Id).LongCountAsync(cancellationToken).ConfigureAwait(false),
+            await context.SubscriptionParkedEvents.FilterByPersistentSubscription(row.Id).LongCountAsync(cancellationToken).ConfigureAwait(false),
+            await context.SubscriptionOutboxEntries.FilterByPersistentSubscription(row.Id).LongCountAsync(cancellationToken).ConfigureAwait(false),
             holder,
             row.ToLive(holder));
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionGroupSummary>> ListAsync(string? stream, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<PersistentSubscriptionSummary>> ListAsync(string? stream, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var query = context.SubscriptionGroups.AsNoTracking().Where(row => row.TenantId == tenantId);
+        var query = context.PersistentSubscriptions.AsNoTracking().Where(row => row.TenantId == tenantId);
         if (stream is not null)
         {
             query = query.Where(row => row.Stream == stream);
@@ -251,21 +251,21 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         }
 
         // Three reads for the whole listing, whatever its size: the counts of each kind grouped
-        // by group, and the leases that are groups'. A count per group would be two reads each.
+        // by subscription, and the leases that are subscriptions'. A count per subscription would be two reads each.
         var ids = rows.Select(row => row.Id).ToList();
         var parked = await context.SubscriptionParkedEvents.AsNoTracking()
-            .Where(row => ids.Contains(row.SubscriptionGroupId))
-            .GroupBy(row => row.SubscriptionGroupId)
+            .Where(row => ids.Contains(row.PersistentSubscriptionId))
+            .GroupBy(row => row.PersistentSubscriptionId)
             .Select(counted => new { counted.Key, Count = counted.LongCount() })
             .ToDictionaryAsync(counted => counted.Key, counted => counted.Count, cancellationToken)
             .ConfigureAwait(false);
         var outbox = await context.SubscriptionOutboxEntries.AsNoTracking()
-            .Where(row => ids.Contains(row.SubscriptionGroupId))
-            .GroupBy(row => row.SubscriptionGroupId)
+            .Where(row => ids.Contains(row.PersistentSubscriptionId))
+            .GroupBy(row => row.PersistentSubscriptionId)
             .Select(counted => new { counted.Key, Count = counted.LongCount() })
             .ToDictionaryAsync(counted => counted.Key, counted => counted.Count, cancellationToken)
             .ConfigureAwait(false);
-        var names = ids.Select(SubscriptionGroupRegistry.GetLeaseName).ToList();
+        var names = ids.Select(PersistentSubscriptionRegistry.GetLeaseName).ToList();
         var now = timeProvider.GetUtcNow();
         var leases = (await context.Leases.AsNoTracking()
                 .Where(held => names.Contains(held.Name))
@@ -277,16 +277,16 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         return rows
             .Select(row =>
             {
-                var holder = leases.GetValueOrDefault(SubscriptionGroupRegistry.GetLeaseName(row.Id));
-                return new SubscriptionGroupSummary(row.ToDefinition(), row.CreatedAt, parked.GetValueOrDefault(row.Id), outbox.GetValueOrDefault(row.Id), holder, row.ToLive(holder));
+                var holder = leases.GetValueOrDefault(PersistentSubscriptionRegistry.GetLeaseName(row.Id));
+                return new PersistentSubscriptionSummary(row.ToDefinition(), row.CreatedAt, parked.GetValueOrDefault(row.Id), outbox.GetValueOrDefault(row.Id), holder, row.ToLive(holder));
             })
             .ToList();
     }
 
     /// <inheritdoc/>
-    public async Task<bool> DeleteAsync(string stream, string group, CancellationToken cancellationToken)
+    public async Task<bool> DeleteAsync(string stream, string name, CancellationToken cancellationToken)
     {
-        // A group is deleted with its parked messages and its outbox, read first and removed
+        // A subscription is deleted with its parked messages and its outbox, read first and removed
         // together. Its consumer, connected or just gone, may still be writing: an outbox row
         // delivered and taken off, a refusal that parks a message. A row gone under the delete,
         // or one that arrived after the read, fails the write; what is there is then read again
@@ -294,8 +294,8 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         for (var attempt = 1; ; attempt++)
         {
             await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var row = await context.SubscriptionGroups
-                .SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Stream == stream && row.Name == group, cancellationToken)
+            var row = await context.PersistentSubscriptions
+                .SingleOrDefaultAsync(row => row.TenantId == tenantId && row.Stream == stream && row.Name == name, cancellationToken)
                 .ConfigureAwait(false);
             if (row is null)
             {
@@ -303,9 +303,9 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
                 return attempt > 1;
             }
 
-            context.SubscriptionParkedEvents.RemoveRange(await context.SubscriptionParkedEvents.FilterByGroup(row.Id).ToListAsync(cancellationToken).ConfigureAwait(false));
-            context.SubscriptionOutboxEntries.RemoveRange(await context.SubscriptionOutboxEntries.FilterByGroup(row.Id).ToListAsync(cancellationToken).ConfigureAwait(false));
-            context.SubscriptionGroups.Remove(row);
+            context.SubscriptionParkedEvents.RemoveRange(await context.SubscriptionParkedEvents.FilterByPersistentSubscription(row.Id).ToListAsync(cancellationToken).ConfigureAwait(false));
+            context.SubscriptionOutboxEntries.RemoveRange(await context.SubscriptionOutboxEntries.FilterByPersistentSubscription(row.Id).ToListAsync(cancellationToken).ConfigureAwait(false));
+            context.PersistentSubscriptions.Remove(row);
             try
             {
                 await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -319,14 +319,14 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public Task<bool> SaveCheckpointAsync(Guid groupId, long checkpoint, string owner, CancellationToken cancellationToken) =>
-        WriteFencedAsync(groupId, owner, async (context, token) =>
+    public Task<bool> SaveCheckpointAsync(Guid subscriptionId, long checkpoint, string owner, CancellationToken cancellationToken) =>
+        WriteFencedAsync(subscriptionId, owner, async (context, token) =>
         {
-            var row = await context.SubscriptionGroups
-                .SingleOrDefaultAsync(row => row.Id == groupId, token)
+            var row = await context.PersistentSubscriptions
+                .SingleOrDefaultAsync(row => row.Id == subscriptionId, token)
                 .ConfigureAwait(false);
 
-            // A group deleted under its consumer has nothing to record the checkpoint on; a
+            // A subscription deleted under its consumer has nothing to record the checkpoint on; a
             // checkpoint behind the row's is an earlier write's arriving late, and never moves it back.
             if (row is not null && row.CheckpointPosition < checkpoint)
             {
@@ -338,16 +338,16 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     public Task<bool> ParkAsync(SubscriptionParkedMessage message, string owner, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
-        return WriteFencedAsync(message.GroupId, owner, async (context, token) =>
+        return WriteFencedAsync(message.PersistentSubscriptionId, owner, async (context, token) =>
         {
             var row = await context.SubscriptionParkedEvents
-                .SingleOrDefaultAsync(row => row.SubscriptionGroupId == message.GroupId && row.Position == message.Position, token)
+                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == message.PersistentSubscriptionId && row.Position == message.Position, token)
                 .ConfigureAwait(false);
             if (row is null)
             {
                 row = new SubscriptionParkedEvent
                 {
-                    SubscriptionGroupId = message.GroupId,
+                    PersistentSubscriptionId = message.PersistentSubscriptionId,
                     Position = message.Position,
                     Revision = message.Revision,
                     Ordinal = message.Ordinal,
@@ -363,7 +363,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
 
             // Moved back: a message that was on the outbox is parked again, not in both places.
             var queued = await context.SubscriptionOutboxEntries
-                .SingleOrDefaultAsync(row => row.SubscriptionGroupId == message.GroupId && row.Position == message.Position, token)
+                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == message.PersistentSubscriptionId && row.Position == message.Position, token)
                 .ConfigureAwait(false);
             if (queued is not null)
             {
@@ -373,18 +373,18 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public Task<int> ReplayAsync(Guid groupId, long? number, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
-        MoveToOutboxAsync(groupId, number, null, by, dueAt, cancellationToken);
+    public Task<int> ReplayAsync(Guid subscriptionId, long? number, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
+        MoveToOutboxAsync(subscriptionId, number, null, by, dueAt, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<int> ReplayBeforeAsync(Guid groupId, long before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
-        MoveToOutboxAsync(groupId, null, before, by, dueAt, cancellationToken);
+    public Task<int> ReplayBeforeAsync(Guid subscriptionId, long before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
+        MoveToOutboxAsync(subscriptionId, null, before, by, dueAt, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<int> SkipAsync(Guid groupId, long? number, long? before, StreamPositionKind by, CancellationToken cancellationToken)
+    public async Task<int> SkipAsync(Guid subscriptionId, long? number, long? before, StreamPositionKind by, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var toSkip = await context.SubscriptionParkedEvents.FilterByGroup(groupId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var toSkip = await context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
         context.SubscriptionParkedEvents.RemoveRange(toSkip);
         try
         {
@@ -395,7 +395,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             // A replay or another skip took some of them first; what is left to count is what
             // this call can still remove, and the caller's rows are gone either way.
             await using var again = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var left = await again.SubscriptionParkedEvents.FilterByGroup(groupId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var left = await again.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
             again.SubscriptionParkedEvents.RemoveRange(left);
             await again.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return left.Count;
@@ -405,10 +405,10 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid groupId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid subscriptionId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var rows = context.SubscriptionParkedEvents.FilterByGroup(groupId).AsNoTracking();
+        var rows = context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).AsNoTracking();
         rows = by switch
         {
             StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
@@ -416,14 +416,14 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             _ => rows.Where(row => after == null || row.Position > after).OrderBy(row => row.Position),
         };
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return page.Select(row => new SubscriptionParkedMessage(groupId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.ParkedAt)).ToList();
+        return page.Select(row => new SubscriptionParkedMessage(subscriptionId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.ParkedAt)).ToList();
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid groupId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid subscriptionId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var rows = context.SubscriptionOutboxEntries.FilterByGroup(groupId).AsNoTracking();
+        var rows = context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).AsNoTracking();
         rows = by switch
         {
             StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
@@ -431,14 +431,14 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             _ => rows.Where(row => after == null || row.Position > after).OrderBy(row => row.Position),
         };
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return page.Select(row => new SubscriptionOutboxMessage(groupId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
+        return page.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
     }
 
-    private async Task<int> MoveToOutboxAsync(Guid groupId, long? number, long? before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken)
+    private async Task<int> MoveToOutboxAsync(Guid subscriptionId, long? number, long? before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var parked = context.SubscriptionParkedEvents.FilterByGroup(groupId).FilterByNumber(number, before, by);
-        var queued = context.SubscriptionOutboxEntries.FilterByGroup(groupId).FilterByNumber(number, before, by);
+        var parked = context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by);
+        var queued = context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by);
 
         var toMove = await parked.ToListAsync(cancellationToken).ConfigureAwait(false);
         var already = await queued.CountAsync(cancellationToken).ConfigureAwait(false);
@@ -447,7 +447,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         {
             context.SubscriptionOutboxEntries.Add(new SubscriptionOutboxEntry
             {
-                SubscriptionGroupId = row.SubscriptionGroupId,
+                PersistentSubscriptionId = row.PersistentSubscriptionId,
                 Position = row.Position,
                 Revision = row.Revision,
                 Ordinal = row.Ordinal,
@@ -465,23 +465,23 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> DueAsync(Guid groupId, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> DueAsync(Guid subscriptionId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var rows = await context.SubscriptionOutboxEntries.FilterByGroup(groupId).AsNoTracking()
+        var rows = await context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).AsNoTracking()
             .Where(row => row.DueAt <= now)
             .OrderBy(row => row.DueAt).ThenBy(row => row.Position)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return rows.Select(row => new SubscriptionOutboxMessage(groupId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
+        return rows.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
     }
 
     /// <inheritdoc/>
-    public Task<bool> DequeueAsync(Guid groupId, long position, string owner, CancellationToken cancellationToken) =>
-        WriteFencedAsync(groupId, owner, async (context, token) =>
+    public Task<bool> DequeueAsync(Guid subscriptionId, long position, string owner, CancellationToken cancellationToken) =>
+        WriteFencedAsync(subscriptionId, owner, async (context, token) =>
         {
             var row = await context.SubscriptionOutboxEntries
-                .SingleOrDefaultAsync(row => row.SubscriptionGroupId == groupId && row.Position == position, token)
+                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == subscriptionId && row.Position == position, token)
                 .ConfigureAwait(false);
             if (row is not null)
             {
@@ -564,9 +564,9 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         }
     }
 
-    private async Task<bool> GroupExistsAsync(Guid groupId, CancellationToken cancellationToken)
+    private async Task<bool> PersistentSubscriptionExistsAsync(Guid subscriptionId, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await context.SubscriptionGroups.AnyAsync(row => row.Id == groupId, cancellationToken).ConfigureAwait(false);
+        return await context.PersistentSubscriptions.AnyAsync(row => row.Id == subscriptionId, cancellationToken).ConfigureAwait(false);
     }
 }

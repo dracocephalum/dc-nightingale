@@ -8,34 +8,34 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Server.Tests;
 
 /// <summary>
-/// The group runtime against a strict fake of the stream store, a recording fake of the group
+/// The subscription runtime against a strict fake of the stream store, a recording fake of the subscription
 /// store, a tail moved by hand and a clock moved by hand: what is delivered, in what order, and
 /// what each acknowledgement, refusal and timeout does to the checkpoint and the parked rows;
 /// then how several consumers share the events under each strategy, and what a consumer's
 /// leaving does to what it held.
 /// </summary>
-public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
+public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposable
 {
     private const string Me = "this-instance";
     private static readonly DateTimeOffset Now = new(2026, 9, 21, 8, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>(options => options.Strict());
-    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
+    private readonly IPersistentSubscriptionRepository _subscriptions = A.Fake<IPersistentSubscriptionRepository>();
     private readonly FakeTail _tail = new();
     private readonly FakeTimeProvider _time = new(Now);
     private StreamRouter? _router;
     private SubscriptionConsumer? _consumer;
 
-    public SubscriptionGroupRuntimeTests()
+    public PersistentSubscriptionRuntimeTests()
     {
-        A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(new List<SubscriptionOutboxMessage>());
+        A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(new List<SubscriptionOutboxMessage>());
 
         // The lease is this instance's unless a test says otherwise: every fenced write lands.
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, A<long>._, Me, A<CancellationToken>._)).Returns(true);
-        A.CallTo(() => _groups.ParkAsync(A<SubscriptionParkedMessage>._, Me, A<CancellationToken>._)).Returns(true);
-        A.CallTo(() => _groups.DequeueAsync(A<Guid>._, A<long>._, Me, A<CancellationToken>._)).Returns(true);
-        A.CallTo(() => _groups.SaveLiveAsync(A<Guid>._, A<SubscriptionGroupLive?>._, Me, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<long>._, Me, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>._, Me, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.DequeueAsync(A<Guid>._, A<long>._, Me, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.SaveLiveAsync(A<Guid>._, A<PersistentSubscriptionLive?>._, Me, A<CancellationToken>._)).Returns(true);
     }
 
     public ValueTask DisposeAsync() => _router?.DisposeAsync() ?? ValueTask.CompletedTask;
@@ -47,7 +47,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         var events = new[] { Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12) };
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), events));
-        await using var sut = Group("orders-1", checkpoint: -1, consumerBuffer: 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("orders-1", checkpoint: -1, consumerBuffer: 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -60,7 +60,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         first.RetryCount.ShouldBe(0);
         new[] { first, second, third }.Select(message => message.Record.Revision).ShouldBe([0, 1, 2]);
         sut.Checkpoint.ShouldBe(1);
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
-        await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
         var second = await Next(sut);
 
@@ -89,7 +89,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange: one retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 1 });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 1 });
         var first = await Next(sut);
 
         // Act
@@ -100,7 +100,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Assert
         again.RetryCount.ShouldBe(1);
         again.Record.Id.ShouldBe(first.Record.Id);
-        A.CallTo(() => _groups.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 10 && parked.Revision == 0 && parked.Ordinal == null && parked.Attempts == 1 && parked.Reason == "still not"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 10 && parked.Revision == 0 && parked.Ordinal == null && parked.Attempts == 1 && parked.Reason == "still not"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         sut.Checkpoint.ShouldBe(0);
     }
 
@@ -110,14 +110,14 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange: no retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 0 });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 0 });
         var first = await Next(sut);
 
         // Act
         await sut.RefuseAsync([first.Record.Id], NackAction.Retry, "not yet");
 
         // Assert
-        A.CallTo(() => _groups.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 10 && parked.Attempts == 0 && parked.Reason == "not yet"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 10 && parked.Attempts == 0 && parked.Reason == "not yet"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         sut.Checkpoint.ShouldBe(0);
     }
 
@@ -127,7 +127,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange: room for two; the third event waits for it.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
-        await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
         var held = new[] { await Next(sut), await Next(sut) };
 
         // Act: the refusal gives the room back and queues the two in one step, so the dispatcher,
@@ -149,14 +149,14 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
 
         // Act
         await sut.RefuseAsync([first.Record.Id], NackAction.Park, "poison");
 
         // Assert
-        A.CallTo(() => _groups.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.EventId == first.Record.Id && parked.Reason == "poison"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.EventId == first.Record.Id && parked.Reason == "poison"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         sut.Checkpoint.ShouldBe(0);
     }
 
@@ -166,7 +166,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MessageTimeout = TimeSpan.FromSeconds(30) });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MessageTimeout = TimeSpan.FromSeconds(30) });
         var first = await Next(sut);
 
         // Act
@@ -184,13 +184,13 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange: an event at revision 5 on the outbox; the stream itself is followed from the checkpoint after it.
         var replayed = Record("orders-1", 5, 50);
-        A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .Returns(new List<SubscriptionOutboxMessage> { new(Guid.Empty, 50, 5, null, replayed.Id, "poison", 3, Now) });
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 5, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), [replayed]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 9), [Record("orders-1", 9, 90)]));
-        await using var sut = Group("orders-1", checkpoint: 8, consumerBuffer: 2);
+        await using var sut = CreateRuntime("orders-1", checkpoint: 8, consumerBuffer: 2);
 
         // Act
         var first = await Next(sut);
@@ -201,7 +201,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         first.Record.Revision.ShouldBe(5);
         first.RetryCount.ShouldBe(3);
         second.Record.Revision.ShouldBe(9);
-        A.CallTo(() => _groups.DequeueAsync(A<Guid>._, 50, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.DequeueAsync(A<Guid>._, 50, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         sut.Checkpoint.ShouldBe(8, "acknowledging a replayed message below the checkpoint must not move it back");
     }
 
@@ -216,11 +216,11 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 10), [Record("orders-1", 9, 90), Record("orders-1", 10, 100)]));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 3, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 10), [replayed]));
-        A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .ReturnsNextFromSequence(
                 new List<SubscriptionOutboxMessage>(),
                 new List<SubscriptionOutboxMessage> { new(Guid.Empty, 30, 3, null, replayed.Id, "poison", 2, Now) });
-        await using var sut = Group("orders-1", checkpoint: 8, consumerBuffer: 1);
+        await using var sut = CreateRuntime("orders-1", checkpoint: 8, consumerBuffer: 1);
         var first = await Next(sut);
 
         // Act
@@ -242,19 +242,19 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     public async Task Wake_ShouldDeliverWhatArrivedOnTheOutboxWhileTheConsumerIsConnectedAndNeverTwice()
     {
         // Arrange: nothing on the outbox when the consumer connects; a replay puts one message
-        // there and wakes the group; a second wake before the message is acknowledged finds it
+        // there and wakes the subscription; a second wake before the message is acknowledged finds it
         // still on the outbox and must not deliver it again.
         var replayed = Record("orders-1", 3, 30);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), []));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 3, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 8), [replayed]));
-        A.CallTo(() => _groups.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
             .ReturnsNextFromSequence(
                 new List<SubscriptionOutboxMessage>(),
                 new List<SubscriptionOutboxMessage> { new(Guid.Empty, 30, 3, null, replayed.Id, "poison", 2, Now) },
                 new List<SubscriptionOutboxMessage> { new(Guid.Empty, 30, 3, null, replayed.Id, "poison", 2, Now) });
-        await using var sut = Group("orders-1", checkpoint: 8, consumerBuffer: 2);
+        await using var sut = CreateRuntime("orders-1", checkpoint: 8, consumerBuffer: 2);
 
         // Act
         sut.Wake();
@@ -279,13 +279,13 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     [Fact]
     public async Task Delivery_OfAnAllPersistentSubscriptionFromTheEnd_ShouldWaitForTheTailThenDeliverWhatItBrings()
     {
-        // Arrange: the head is 7 when the group starts, so the feed begins at 8. What comes after
+        // Arrange: the head is 7 when the subscription starts, so the feed begins at 8. What comes after
         // is read either by the router, when the feed follows it before the advance, or by the
         // feed's own catch-up, when the advance comes first; each on its own page size.
         _tail.Advance(7);
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 8, 9, A<int>._, A<CancellationToken>._))
             .Returns([Record("orders-3", 0, 9)]);
-        await using var sut = Group("$all", -1, 1);
+        await using var sut = CreateRuntime("$all", -1, 1);
 
         // Act
         _tail.Advance(9);
@@ -298,11 +298,11 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     [Fact]
     public async Task Delivery_OfAFilteredAllPersistentSubscription_ShouldAdvanceTheCheckpointOverAStretchScannedAfterTheEventBeforeItIsDone()
     {
-        // Arrange: a hundred positions of which one, at 40, is the group's. The scan's first window
+        // Arrange: a hundred positions of which one, at 40, is the subscription's. The scan's first window
         // ends at the event, and the window after it, which reports that it looked through 100 and
         // kept nothing, comes back only when the test lets it: the acknowledgement of 40 is done
-        // before the group hears of the stretch, whatever the threads do. The held window ends with
-        // the group, so a test that fails before letting it go still stops.
+        // before the subscription hears of the stretch, whatever the threads do. The held window ends with
+        // the subscription, so a test that fails before letting it go still stops.
         var filter = EventTypeFilter.Prefix("order_");
         var rest = new TaskCompletionSource<ScannedSlice>(TaskCreationOptions.RunContinuationsAsynchronously);
         _tail.Advance(100);
@@ -310,7 +310,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
             .Returns(new ScannedSlice([Record("orders-1", 0, 40)], 40));
         A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 41, 100, CatchUpSubscription.ScanWindow, 500, A<CancellationToken>._))
             .ReturnsLazily(call => rest.Task.WaitAsync(call.GetArgument<CancellationToken>(6)));
-        await using var sut = Group("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -319,7 +319,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         var afterTheEvent = sut.Checkpoint;
         rest.SetResult(new ScannedSlice([], 100));
         await WaitUntilAsync(
-            () => Fake.GetCalls(_groups).Any(call => call.Method.Name == nameof(ISubscriptionGroupRepository.SaveCheckpointAsync)),
+            () => Fake.GetCalls(_subscriptions).Any(call => call.Method.Name == nameof(IPersistentSubscriptionRepository.SaveCheckpointAsync)),
             () => $"no checkpoint written, checkpoint {sut.Checkpoint}");
 
         // Assert: the acknowledgement moves the checkpoint to 40 and is one thing done; the
@@ -329,8 +329,8 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         beforeAcknowledging.ShouldBe(-1);
         afterTheEvent.ShouldBe(40);
         sut.Checkpoint.ShouldBe(100);
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, A<long>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 100, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<long>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 100, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -338,8 +338,8 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     {
         // Arrange: the scan keeps the event at 40 and reports it looked through 100; the tail then
         // brings a shipment at 101, which the filter drops, and an order at 102, read by the
-        // router. The feed hands the group the stretches through 100 and through 101 before it
-        // hands it 102, so once the consumer has 102 the group has taken both stretches, while
+        // router. The feed hands the subscription the stretches through 100 and through 101 before it
+        // hands it 102, so once the consumer has 102 the subscription has taken both stretches, while
         // 40 is still in flight.
         var filter = EventTypeFilter.Prefix("order_");
         _tail.Advance(100);
@@ -347,7 +347,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
             .Returns(new ScannedSlice([Record("orders-1", 0, 40)], 100));
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 101, 102, A<int>._, A<CancellationToken>._))
             .Returns([Shipment("shipments-1", 0, 101), Record("orders-2", 0, 102)]);
-        await using var sut = Group("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -367,8 +367,8 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         whileBothAreInFlight.ShouldBe(-1);
         afterTheFirst.ShouldBe(101);
         afterTheSecond.ShouldBe(102);
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, A<long>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 102, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<long>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 102, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -377,7 +377,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
         await sut.AcknowledgeAsync([first.Record.Id]);
 
@@ -385,20 +385,20 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         await sut.DisposeAsync();
 
         // Assert
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
     public async Task Delivery_OfAnOrdinalPersistentSubscription_ShouldKeyTheCheckpointAndTheParkedRowByOrdinal()
     {
-        // Arrange: a category group created under ordinal numbering, from the start; two numbered
+        // Arrange: a category subscription created under ordinal numbering, from the start; two numbered
         // events at sparse positions, and the sequencer level with the tail so the feed waits on it.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
         _tail.Number(20);
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns([Record("orders-1", 0, 5) with { Ordinal = 0 }, Record("orders-2", 0, 17) with { Ordinal = 1 }]);
-        await using var sut = Group("$ce-orders", -1, 2, settings => settings with { Start = StreamPosition.Ordinal.Start, CheckpointUpperBound = 1 });
+        await using var sut = CreateRuntime("$ce-orders", -1, 2, settings => settings with { Start = StreamPosition.Ordinal.Start, CheckpointUpperBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -406,25 +406,25 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         await sut.AcknowledgeAsync([first.Record.Id]);
         await sut.RefuseAsync([second.Record.Id], NackAction.Park, "no");
 
-        // Assert: every number the group keeps is an ordinal, never the position.
+        // Assert: every number the subscription keeps is an ordinal, never the position.
         first.Record.Ordinal.ShouldBe(0);
         second.Record.Ordinal.ShouldBe(1);
         sut.Checkpoint.ShouldBe(1);
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappened();
-        A.CallTo(() => _groups.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 17 && parked.Ordinal == 1 && parked.Revision == 0 && parked.EventId == second.Record.Id), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappened();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 17 && parked.Ordinal == 1 && parked.Revision == 0 && parked.EventId == second.Record.Id), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
     public async Task Delivery_OfAnOrdinalPersistentSubscriptionFromTheEnd_ShouldStartAfterTheLastOrdinal()
     {
-        // Arrange: the category's last ordinal is 4 when the group starts, so the feed begins at 5.
+        // Arrange: the category's last ordinal is 4 when the subscription starts, so the feed begins at 5.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
         _tail.Advance(20);
         _tail.Number(20);
         A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 4));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 5, 500, A<CancellationToken>._))
             .Returns([Record("orders-9", 0, 33) with { Ordinal = 5 }]);
-        await using var sut = Group("$ce-orders", -1, 1, settings => settings with { Start = StreamPosition.Ordinal.End });
+        await using var sut = CreateRuntime("$ce-orders", -1, 1, settings => settings with { Start = StreamPosition.Ordinal.End });
 
         // Act
         var first = await Next(sut);
@@ -439,7 +439,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 3), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12), Record("orders-1", 3, 13)]));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
 
         // Act
@@ -469,7 +469,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         _tail.Advance(21);
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 0, 21, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnWhenAsync(joined.Task, records, call.GetArgument<CancellationToken>(4)));
-        await using var sut = Group(StreamNames.All, -1, 12, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
+        await using var sut = CreateRuntime(StreamNames.All, -1, 12, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
         var second = sut.Join(12, "two");
         var third = sut.Join(12, "three");
         var consumers = new[] { _consumer!, second, third };
@@ -497,7 +497,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         _tail.Advance(24);
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 0, 24, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnWhenAsync(joined.Task, records, call.GetArgument<CancellationToken>(4)));
-        await using var sut = Group(StreamNames.All, -1, 15, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.PinnedByCorrelation });
+        await using var sut = CreateRuntime(StreamNames.All, -1, 15, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.PinnedByCorrelation });
         var second = sut.Join(15, "two");
         var third = sut.Join(15, "three");
         var consumers = new[] { _consumer!, second, third };
@@ -522,7 +522,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
-        await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.DispatchToSingle });
+        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.DispatchToSingle });
         var second = sut.Join(2, "two");
 
         // Act
@@ -545,7 +545,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
-        await using var sut = Group("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1 });
+        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1 });
         var first = await Next(sut);
         await Next(sut);
 
@@ -556,27 +556,27 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
 
         // Assert
         _consumer.Outgoing.Reader.Completion.IsCompletedSuccessfully.ShouldBeTrue();
-        sut.Checkpoint.ShouldBe(-1, "the acknowledgement arrived after the event went back to the group, so it is not done");
+        sut.Checkpoint.ShouldBe(-1, "the acknowledgement arrived after the event went back to the persistent subscription, so it is not done");
         sut.Describe().AwaitingRetryCount.ShouldBe(2);
     }
 
     [Fact]
-    public async Task Acknowledging_WhenTheStoreRefusesTheWriteAsAnotherInstances_ShouldEndEveryConsumerWithWhoOwnsTheGroup()
+    public async Task Acknowledging_WhenTheStoreRefusesTheWriteAsAnotherInstances_ShouldEndEveryConsumerWithWhoOwnsThePersistentSubscription()
     {
         // Arrange: the checkpoint is written on every acknowledgement, and the store refuses it:
         // the lease is no longer this instance's, and another holds it.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        A.CallTo(() => _groups.SaveCheckpointAsync(A<Guid>._, 0, Me, A<CancellationToken>._)).Returns(false);
-        A.CallTo(() => _groups.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns(new LeaseHolder("two", new Uri("http://two:5000")));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 });
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 0, Me, A<CancellationToken>._)).Returns(false);
+        A.CallTo(() => _subscriptions.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns(new LeaseHolder("two", new Uri("http://two:5000")));
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 });
         var first = await Next(sut);
 
         // Act
         await sut.AcknowledgeAsync([first.Record.Id]);
         var ended = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(async () => await _consumer!.Outgoing.Reader.Completion.WaitAsync(Wait, TestContext.Current.CancellationToken));
 
-        // Assert: the consumer's call ends with who owns the group, and a late joiner is refused the same way.
+        // Assert: the consumer's call ends with who owns the subscription, and a late joiner is refused the same way.
         ended.Owner.ShouldBe("two");
         ended.Address.ShouldBe(new Uri("http://two:5000"));
         var late = sut.Join(1, "late");
@@ -589,7 +589,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
         var cause = new InvalidOperationException("updated");
 
@@ -618,7 +618,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         // Arrange
         var cause = new InvalidOperationException("The store is gone.");
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._)).ThrowsAsync(cause);
-        await using var sut = Group("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
 
         // Act
         var ended = await Should.ThrowAsync<InvalidOperationException>(async () => await _consumer!.Outgoing.Reader.Completion.WaitAsync(Wait, TestContext.Current.CancellationToken));
@@ -651,16 +651,16 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
         return messages;
     }
 
-    /// <summary>A store read that answers once the test lets it, and ends with the group if the test never does.</summary>
+    /// <summary>A store read that answers once the test lets it, and ends with the subscription if the test never does.</summary>
     private static async Task<IReadOnlyList<EventRecord>> ReturnWhenAsync(Task gate, IReadOnlyList<EventRecord> records, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
         return records;
     }
 
-    private async Task<PersistentSubscriptionMessage.Recorded> Next(SubscriptionGroupRuntime group) => await Next(_consumer!);
+    private async Task<PersistentSubscriptionMessage.Recorded> Next(PersistentSubscriptionRuntime runtime) => await Next(_consumer!);
 
-    /// <summary>Polls for something the group does on its own thread, within the usual wait.</summary>
+    /// <summary>Polls for something the subscription does on its own thread, within the usual wait.</summary>
     private static async Task WaitUntilAsync(Func<bool> condition, Func<string>? state = null)
     {
         var deadline = DateTimeOffset.UtcNow + Wait;
@@ -676,15 +676,15 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     /// <summary>
-    /// A running group with one consumer joined, the one <see cref="Next(SubscriptionGroupRuntime)"/>
-    /// reads for. The router is made with the group, so it starts at the head as the test has set
+    /// A running subscription with one consumer joined, the one <see cref="Next(PersistentSubscriptionRuntime)"/>
+    /// reads for. The router is made with the subscription, so it starts at the head as the test has set
     /// it, as a host's does at the first subscription.
     /// </summary>
-    private SubscriptionGroupRuntime Group(string stream, long checkpoint, int consumerBuffer, Func<PersistentSubscriptionSettings, PersistentSubscriptionSettings>? adjust = null)
+    private PersistentSubscriptionRuntime CreateRuntime(string stream, long checkpoint, int consumerBuffer, Func<PersistentSubscriptionSettings, PersistentSubscriptionSettings>? adjust = null)
     {
         var settings = (adjust ?? (defaults => defaults))(PersistentSubscriptionSettings.Default);
         _router ??= new StreamRouter(_store, _tail, StringComparer.Ordinal);
-        var runtime = new SubscriptionGroupRuntime(_store, _tail, _router, _groups, Me, _time, new SubscriptionGroupDefinition(stream, "g", settings, checkpoint));
+        var runtime = new PersistentSubscriptionRuntime(_store, _tail, _router, _subscriptions, Me, _time, new PersistentSubscriptionDefinition(stream, "g", settings, checkpoint));
         _consumer = runtime.Join(consumerBuffer, "one");
         return runtime;
     }

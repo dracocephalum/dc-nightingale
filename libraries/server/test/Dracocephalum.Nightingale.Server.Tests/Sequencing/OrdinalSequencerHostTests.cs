@@ -21,7 +21,7 @@ public sealed class OrdinalSequencerHostTests
         // Arrange: the first ask fails, with a cancellation nobody asked for or with anything
         // else; from the second on another instance holds the lease.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 9, 22, 8, 0, 0, TimeSpan.Zero));
-        var leases = A.Fake<ISubscriptionGroupRepository>();
+        var leases = A.Fake<IPersistentSubscriptionRepository>();
         var asked = 0;
         var askedTwice = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var askedOnce = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -40,7 +40,7 @@ public sealed class OrdinalSequencerHostTests
         var tail = new FollowedTail();
         var sequences = new SharedSequence(tail, tail.Numbering);
         var follower = new OrdinalSequencingFollower(sequences, new FakeOrdinalSequencingProgressReader(), time, NullLogger<OrdinalSequencingFollower>.Instance);
-        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new SubscriptionGroupRegistry(), A.Fake<IOrdinalSequencer>(), new FakeOrdinalSequencingFaults(), time, NullLogger<OrdinalSequencerHost>.Instance);
+        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new PersistentSubscriptionRegistry(), A.Fake<IOrdinalSequencer>(), new FakeOrdinalSequencingFaults(), time, NullLogger<OrdinalSequencerHost>.Instance);
 
         // Act: the loop waits out the interval after the failure, then asks again.
         await sut.StartAsync(TestContext.Current.CancellationToken);
@@ -65,7 +65,7 @@ public sealed class OrdinalSequencerHostTests
     {
         // Arrange: this instance holds the lease; the head is at 10; the first three batches fail.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 8, 0, 0, TimeSpan.Zero));
-        var leases = A.Fake<ISubscriptionGroupRepository>();
+        var leases = A.Fake<IPersistentSubscriptionRepository>();
         A.CallTo(() => leases.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).Returns(Task.FromResult<LeaseHolder?>(null));
         var tail = new FollowedTail();
         tail.Followed.Publish(10);
@@ -78,7 +78,7 @@ public sealed class OrdinalSequencerHostTests
                 : Task.FromResult(head));
         var faults = new FakeOrdinalSequencingFaults();
         var follower = new OrdinalSequencingFollower(sequences, new FakeOrdinalSequencingProgressReader(), time, NullLogger<OrdinalSequencingFollower>.Instance);
-        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new SubscriptionGroupRegistry(), sequencer, faults, time, NullLogger<OrdinalSequencerHost>.Instance);
+        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new PersistentSubscriptionRegistry(), sequencer, faults, time, NullLogger<OrdinalSequencerHost>.Instance);
 
         // Act: a pass a renewal interval, until the third failure; then until the next batch.
         await sut.StartAsync(TestContext.Current.CancellationToken);
@@ -101,7 +101,7 @@ public sealed class OrdinalSequencerHostTests
     {
         // Arrange: the progress row says the shared sequence is faulted; this instance numbers it.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 8, 0, 0, TimeSpan.Zero));
-        var leases = A.Fake<ISubscriptionGroupRepository>();
+        var leases = A.Fake<IPersistentSubscriptionRepository>();
         A.CallTo(() => leases.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).Returns(Task.FromResult<LeaseHolder?>(null));
         var tail = new FollowedTail();
         tail.Followed.Publish(5);
@@ -110,7 +110,7 @@ public sealed class OrdinalSequencerHostTests
         A.CallTo(() => sequencer.SequenceBatchAsync(null, A<long>._, A<CancellationToken>._)).ReturnsLazily((string? _, long head, CancellationToken _) => Task.FromResult(head));
         var faults = new FakeOrdinalSequencingFaults().Recording(null, "the batch timed out");
         var follower = new OrdinalSequencingFollower(sequences, new FakeOrdinalSequencingProgressReader(), time, NullLogger<OrdinalSequencingFollower>.Instance);
-        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new SubscriptionGroupRegistry(), sequencer, faults, time, NullLogger<OrdinalSequencerHost>.Instance);
+        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new PersistentSubscriptionRegistry(), sequencer, faults, time, NullLogger<OrdinalSequencerHost>.Instance);
 
         // Act
         await sut.StartAsync(TestContext.Current.CancellationToken);
@@ -130,7 +130,7 @@ public sealed class OrdinalSequencerHostTests
         // Arrange: the head is at 10 and the first batch reaches 4, taking a renewal interval;
         // the lease is then asked for again, and is this instance's still or another's.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 8, 0, 0, TimeSpan.Zero));
-        var leases = A.Fake<ISubscriptionGroupRepository>();
+        var leases = A.Fake<IPersistentSubscriptionRepository>();
         var asked = 0;
         var askedAgain = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         A.CallTo(() => leases.AcquireLeaseAsync(OrdinalSequencing.LeaseName, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._))
@@ -149,7 +149,7 @@ public sealed class OrdinalSequencerHostTests
         var sequences = new SharedSequence(tail, tail.Numbering);
         var sequencer = A.Fake<IOrdinalSequencer>();
         var follower = new OrdinalSequencingFollower(sequences, new FakeOrdinalSequencingProgressReader(), time, NullLogger<OrdinalSequencingFollower>.Instance);
-        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new SubscriptionGroupRegistry(), sequencer, new FakeOrdinalSequencingFaults(), time, NullLogger<OrdinalSequencerHost>.Instance);
+        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new PersistentSubscriptionRegistry(), sequencer, new FakeOrdinalSequencingFaults(), time, NullLogger<OrdinalSequencerHost>.Instance);
         var batches = 0;
         A.CallTo(() => sequencer.SequenceBatchAsync(null, A<long>._, A<CancellationToken>._))
             .ReturnsLazily((string? _, long head, CancellationToken _) =>
@@ -193,7 +193,7 @@ public sealed class OrdinalSequencerHostTests
     {
         // Arrange: this instance holds the lease and has numbered up to the head.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 8, 0, 0, TimeSpan.Zero));
-        var leases = A.Fake<ISubscriptionGroupRepository>();
+        var leases = A.Fake<IPersistentSubscriptionRepository>();
         A.CallTo(() => leases.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).Returns(Task.FromResult<LeaseHolder?>(null));
         A.CallTo(() => leases.ReleaseLeaseAsync(A<string>._, A<string>._, A<CancellationToken>._)).ThrowsAsync(new InvalidOperationException("The database is down."));
         var tail = new FollowedTail();
@@ -202,7 +202,7 @@ public sealed class OrdinalSequencerHostTests
         var sequencer = A.Fake<IOrdinalSequencer>();
         A.CallTo(() => sequencer.SequenceBatchAsync(null, A<long>._, A<CancellationToken>._)).ReturnsLazily((string? _, long head, CancellationToken _) => Task.FromResult(head));
         var follower = new OrdinalSequencingFollower(sequences, new FakeOrdinalSequencingProgressReader(), time, NullLogger<OrdinalSequencingFollower>.Instance);
-        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new SubscriptionGroupRegistry(), sequencer, new FakeOrdinalSequencingFaults(), time, NullLogger<OrdinalSequencerHost>.Instance);
+        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new PersistentSubscriptionRegistry(), sequencer, new FakeOrdinalSequencingFaults(), time, NullLogger<OrdinalSequencerHost>.Instance);
         await sut.StartAsync(TestContext.Current.CancellationToken);
         await tail.WaitForNumberedAsync(5, TestContext.Current.CancellationToken);
 
@@ -219,7 +219,7 @@ public sealed class OrdinalSequencerHostTests
         // Arrange: the first three batches fail, and so do the write of the fault and the first
         // write of its end.
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 8, 0, 0, TimeSpan.Zero));
-        var leases = A.Fake<ISubscriptionGroupRepository>();
+        var leases = A.Fake<IPersistentSubscriptionRepository>();
         A.CallTo(() => leases.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).Returns(Task.FromResult<LeaseHolder?>(null));
         var tail = new FollowedTail();
         tail.Followed.Publish(10);
@@ -242,7 +242,7 @@ public sealed class OrdinalSequencerHostTests
                 }
             });
         var follower = new OrdinalSequencingFollower(sequences, new FakeOrdinalSequencingProgressReader(), time, NullLogger<OrdinalSequencingFollower>.Instance);
-        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new SubscriptionGroupRegistry(), sequencer, faults, time, NullLogger<OrdinalSequencerHost>.Instance);
+        using var sut = new OrdinalSequencerHost(leases, sequences, follower, new PersistentSubscriptionRegistry(), sequencer, faults, time, NullLogger<OrdinalSequencerHost>.Instance);
 
         // Act: a pass a renewal interval, until the fault; then until its end has been written.
         await sut.StartAsync(TestContext.Current.CancellationToken);

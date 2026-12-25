@@ -23,7 +23,7 @@ internal static class OrdinalSequencing
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
 
     /// <summary>Registers the sequencer's host, sequencing each batch through the backend's sequencer.</summary>
-    /// <param name="services">The service collection, holding the tails, the group repository and the gateway's context.</param>
+    /// <param name="services">The service collection, holding the tails, the persistent subscription repository and the gateway's context.</param>
     /// <param name="sequencer">Makes the backend's sequencer.</param>
     /// <param name="sequencePerTenant">Whether the store has a sequence per tenant rather than one shared sequence.</param>
     /// <param name="followInterval">How long the follower waits between reads of the progress while a sequence is behind.</param>
@@ -43,12 +43,12 @@ internal static class OrdinalSequencing
         }
 
         // The registry is the server's, but a host that registers only the backend still numbers.
-        services.TryAddSingleton<SubscriptionGroupRegistry>();
+        services.TryAddSingleton<PersistentSubscriptionRegistry>();
         services.AddSingleton<INumberedSequences>(provider => sequencePerTenant
             ? new TenantSequences(provider.GetRequiredService<SequenceTails>(), provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>())
             : new SharedSequence(provider.GetRequiredService<IStoreTail>(), provider.GetRequiredService<SequenceTails>().NumberingOf(SequenceKey.Shared)));
         services.AddSingleton<IHostedService>(provider => new OrdinalSequencerHost(
-            provider.GetRequiredService<ISubscriptionGroupRepository>(),
+            provider.GetRequiredService<IPersistentSubscriptionRepository>(),
             provider.GetRequiredService<INumberedSequences>(),
             new OrdinalSequencingFollower(
                 provider.GetRequiredService<INumberedSequences>(),
@@ -56,7 +56,7 @@ internal static class OrdinalSequencing
                 provider.GetService<TimeProvider>() ?? TimeProvider.System,
                 provider.GetService<ILogger<OrdinalSequencingFollower>>() ?? NullLogger<OrdinalSequencingFollower>.Instance,
                 followInterval),
-            provider.GetRequiredService<SubscriptionGroupRegistry>(),
+            provider.GetRequiredService<PersistentSubscriptionRegistry>(),
             sequencer(provider),
             new OrdinalSequencingFaults(provider.GetRequiredService<IDbContextFactory<NightingaleDbContext>>()),
             provider.GetService<TimeProvider>() ?? TimeProvider.System,

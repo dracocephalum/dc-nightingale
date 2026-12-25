@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Dracocephalum.Nightingale.Server.Data;
 
 /// <summary>
-/// The gateway's own tables as one model: persistent-subscription groups, their parked events
+/// The gateway's own tables as one model: persistent subscriptions, their parked events
 /// and outbox, the leases, the sequence heads and the progress of the gateway's background processes, and the settings
 /// the store was initialized with. The context owns these tables. It names no provider and no
 /// column type, so each backend generates its own migrations from this one model, in its own
@@ -16,8 +16,8 @@ namespace Dracocephalum.Nightingale.Server.Data;
 /// <param name="schema">The schema the tables live in.</param>
 internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext> options, NightingaleSchema schema) : DbContext(options), ISchemaScoped
 {
-    /// <summary>Gets the groups.</summary>
-    public DbSet<SubscriptionGroup> SubscriptionGroups => Set<SubscriptionGroup>();
+    /// <summary>Gets the persistent subscriptions.</summary>
+    public DbSet<PersistentSubscription> PersistentSubscriptions => Set<PersistentSubscription>();
 
     /// <summary>Gets the parked events.</summary>
     public DbSet<SubscriptionParkedEvent> SubscriptionParkedEvents => Set<SubscriptionParkedEvent>();
@@ -64,18 +64,18 @@ internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext
         // compares without conversion. Under the collation the server requires those hold any
         // character too, so no name loses one anywhere. A column that
         // refers to a row of another of these tables is named for that table and is a foreign key
-        // to it, never cascading: a group's rows are deleted with it, by the code that deletes it.
-        modelBuilder.Entity<SubscriptionGroup>(group =>
+        // to it, never cascading: a persistent subscription's rows are deleted with it, by the code that deletes it.
+        modelBuilder.Entity<PersistentSubscription>(subscription =>
         {
-            group.ToTable(nameof(SubscriptionGroup));
-            group.HasKey(row => row.Id);
-            group.Property(row => row.TenantId).HasMaxLength(250).IsUnicode(false);
-            group.Property(row => row.Stream).HasMaxLength(250).IsUnicode(false);
-            group.Property(row => row.Name).HasMaxLength(250);
-            group.Property(row => row.PositionKind).HasConversion<string>().HasMaxLength(20);
-            group.Property(row => row.ConsumerStrategy).HasConversion<string>().HasMaxLength(20);
-            group.Property(row => row.LiveConsumerAddress).HasMaxLength(200);
-            group.HasIndex(row => new { row.TenantId, row.Stream, row.Name }).IsUnique();
+            subscription.ToTable(nameof(PersistentSubscription));
+            subscription.HasKey(row => row.Id);
+            subscription.Property(row => row.TenantId).HasMaxLength(250).IsUnicode(false);
+            subscription.Property(row => row.Stream).HasMaxLength(250).IsUnicode(false);
+            subscription.Property(row => row.Name).HasMaxLength(250);
+            subscription.Property(row => row.PositionKind).HasConversion<string>().HasMaxLength(20);
+            subscription.Property(row => row.ConsumerStrategy).HasConversion<string>().HasMaxLength(20);
+            subscription.Property(row => row.LiveConsumerAddress).HasMaxLength(200);
+            subscription.HasIndex(row => new { row.TenantId, row.Stream, row.Name }).IsUnique();
         });
 
         modelBuilder.Entity<SubscriptionParkedEvent>(parked =>
@@ -83,8 +83,8 @@ internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext
             parked.ToTable(nameof(SubscriptionParkedEvent));
             parked.HasKey(row => row.Id);
             parked.Property(row => row.Reason).HasMaxLength(1000);
-            parked.HasIndex(row => new { row.SubscriptionGroupId, row.Position }).IsUnique();
-            parked.HasOne<SubscriptionGroup>().WithMany().HasForeignKey(row => row.SubscriptionGroupId).OnDelete(DeleteBehavior.Restrict);
+            parked.HasIndex(row => new { row.PersistentSubscriptionId, row.Position }).IsUnique();
+            parked.HasOne<PersistentSubscription>().WithMany().HasForeignKey(row => row.PersistentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<SubscriptionOutboxEntry>(outbox =>
@@ -92,8 +92,8 @@ internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext
             outbox.ToTable(nameof(SubscriptionOutboxEntry));
             outbox.HasKey(row => row.Id);
             outbox.Property(row => row.Reason).HasMaxLength(1000);
-            outbox.HasIndex(row => new { row.SubscriptionGroupId, row.Position }).IsUnique();
-            outbox.HasOne<SubscriptionGroup>().WithMany().HasForeignKey(row => row.SubscriptionGroupId).OnDelete(DeleteBehavior.Restrict);
+            outbox.HasIndex(row => new { row.PersistentSubscriptionId, row.Position }).IsUnique();
+            outbox.HasOne<PersistentSubscription>().WithMany().HasForeignKey(row => row.PersistentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Lease>(lease =>

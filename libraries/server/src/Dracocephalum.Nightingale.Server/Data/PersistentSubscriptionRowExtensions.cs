@@ -1,10 +1,10 @@
 namespace Dracocephalum.Nightingale.Server.Data;
 
-/// <summary>What the group repository reads off its rows: a group's row as its definition and its live snapshot, a lease's as its holder.</summary>
-internal static class SubscriptionGroupRowExtensions
+/// <summary>What the subscription repository reads off its rows: a subscription's row as its definition and its live snapshot, a lease's as its holder.</summary>
+internal static class PersistentSubscriptionRowExtensions
 {
-    /// <summary>The group the row defines, under the names it was created with.</summary>
-    public static SubscriptionGroupDefinition ToDefinition(this SubscriptionGroup row)
+    /// <summary>The subscription the row defines, under the names it was created with.</summary>
+    public static PersistentSubscriptionDefinition ToDefinition(this PersistentSubscription row)
     {
         // The start is of the kind the row keeps; a row that states none leaves it to the stream.
         StreamPosition from = row.StartPosition is { } start ? StreamPosition.From(start) : StreamPosition.End;
@@ -21,18 +21,18 @@ internal static class SubscriptionGroupRowExtensions
             FilterColumn.FromColumn(row.Filter));
 
         // The names are the row's own: a case-insensitive database finds the row under another
-        // spelling, and the group still goes by the names it was created with.
-        return new SubscriptionGroupDefinition(row.Stream, row.Name, settings, row.CheckpointPosition) { Id = row.Id, TenantId = row.TenantId };
+        // spelling, and the subscription still goes by the names it was created with.
+        return new PersistentSubscriptionDefinition(row.Stream, row.Name, settings, row.CheckpointPosition) { Id = row.Id, TenantId = row.TenantId };
     }
 
     /// <summary>
-    /// The row's snapshot, while the group's lease is held. Without a holder the columns are
+    /// The row's snapshot, while the subscription's lease is held. Without a holder the columns are
     /// what an instance that stopped without clearing them left behind, and say nothing.
     /// </summary>
-    public static SubscriptionGroupLive? ToLive(this SubscriptionGroup row, LeaseHolder? holder) =>
+    public static PersistentSubscriptionLive? ToLive(this PersistentSubscription row, LeaseHolder? holder) =>
         holder is null || row.LiveSnapshotAt is not { } asOf
             ? null
-            : new SubscriptionGroupLive(
+            : new PersistentSubscriptionLive(
                 row.LiveConnectedAt ?? asOf,
                 row.LiveInFlightCount ?? 0,
                 row.LiveAwaitingRetryCount ?? 0,

@@ -382,70 +382,70 @@ moved, and only those are read. A backend supplies the reads,
 `ISequencePositions`, and the horizon; the rules are tested in the server
 against positions and a horizon written by hand.
 
-### 5. A group runs in one place, on a lease
+### 5. A persistent subscription runs in one place, on a lease
 
-A persistent-subscription group is a checkpoint the server keeps and a set of
-events in flight to its consumers. The checkpoint, the group's settings and
+A persistent subscription is a checkpoint the server keeps and a set of events
+in flight to its consumers. The checkpoint, the subscription's settings and
 its parked messages are rows in the gateway's own tables, through the
-`ISubscriptionGroupRepository` port and its one implementation,
-`SubscriptionGroupRepository`, over the context of seam 7; the in-flight events,
-their retry counts, their deadlines and which consumer holds each are in
-memory, in `SubscriptionGroupRuntime`, in the one instance that holds the
-group's lease. The runtime is one per group per instance, one reader and one
-dispatcher feeding every consumer connected there by the group's strategy;
-`SubscriptionGroupRegistry` seats the consumers, the first to arrive
-starting the runtime under the lease and the last to leave stopping it, and
-`SubscriptionGroupHost` keeps the lease renewed, redelivers what timed out
-and writes how the group stands for as long as any consumer is there.
+`IPersistentSubscriptionRepository` port and its one implementation,
+`PersistentSubscriptionRepository`, over the context of seam 7; the in-flight
+events, their retry counts, their deadlines and which consumer holds each are
+in memory, in `PersistentSubscriptionRuntime`, in the one instance that holds
+the subscription's lease. The runtime is one per subscription per instance,
+one reader and one dispatcher feeding every consumer connected there by the
+subscription's strategy; `PersistentSubscriptionRegistry` seats the consumers,
+the first to arrive starting the runtime under the lease and the last to leave
+stopping it, and `PersistentSubscriptionHost` keeps the lease renewed,
+redelivers what timed out and writes how the subscription stands for as long
+as any consumer is there.
 
 The lease is a row that only a free, expired or already owned lease lets an
 instance write, two instances racing for it told apart by the row's
 concurrency tokens, renewed while a consumer stays, released when the last
-leaves. The same tokens fence everything a running group writes: its
-checkpoint, a parked message, a message off the outbox, how it stands. Each
-such write reads the lease, checks it is this instance's and unexpired, and
-saves the lease row with it, unchanged but token-checked, in one
-transaction, so an instance that stalled past its lease while another took
-the group over writes nothing when it wakes; the refused write ends its
-consumers' calls with who owns the group now, the same answer a refused
-renewal gives. The checkpoint never moves back. The lease carries the
-owner's address, derived from what the owner listens on unless configured,
-and an instance asked for a group another runs refuses with that address;
-the client goes there itself, once, and keeps the connection. That is the
-whole of the cluster: no gossip, no registry, no relay, the database the
-only coordination point. A replay, and an update, is refused the same way
-while a consumer is connected elsewhere, since only the instance running the
-group can wake or end its consumers. A relay inside the cluster, for a
+leaves. The same tokens fence everything a running persistent subscription
+writes: its checkpoint, a parked message, a message off the outbox, how it
+stands. Each such write reads the lease, checks it is this instance's and
+unexpired, and saves the lease row with it, unchanged but token-checked, in
+one transaction, so an instance that stalled past its lease while another took
+the subscription over writes nothing when it wakes; the refused write ends its
+consumers' calls with who owns the subscription now, the same answer a refused
+renewal gives. The checkpoint never moves back. The lease carries the owner's
+address, derived from what the owner listens on unless configured, and an
+instance asked for a subscription another runs refuses with that address; the
+client goes there itself, once, and keeps the connection. That is the whole of
+the cluster: no gossip, no registry, no relay, the database the only
+coordination point. A replay, and an update, is refused the same way while a
+consumer is connected elsewhere, since only the instance running the
+subscription can wake or end its consumers. A relay inside the cluster, for a
 client that can reach one load-balanced address only, would sit on the same
 lease-carried address and is not built.
 
-The checkpoint is the last position every delivered event up to which is
-done: acknowledged, skipped, or parked; it is written, whenever it has moved,
-on the group's policy and when the group stops. A group over a stream counts
-in revisions, one over `$all` or a virtual stream in positions, or in
-ordinals when it was created under ordinal numbering (seam 6). A group over
-`$all` may carry a
-filter, fixed at creation; what its catch-up subscription delivers, its
-feed, then comes from the store's scan a
+The checkpoint is the last position every delivered event up to which is done:
+acknowledged, skipped, or parked; it is written, whenever it has moved, on the
+subscription's policy and when the subscription stops. A subscription over a
+stream counts in revisions, one over `$all` or a virtual stream in positions,
+or in ordinals when it was created under ordinal numbering (seam 6). A
+subscription over `$all` may carry a filter, fixed at creation; what its
+catch-up subscription delivers, its feed, then comes from the store's scan a
 stretch at a time, and a stretch the filter keeps nothing of travels through
 the feed as a marker, after the events before it, so the runtime moves the
 checkpoint over it once everything delivered before it is done. Parked
-messages are rows, one per event, each carrying every number its event has,
-so one can be replayed by itself and addressed by whichever number the group
-speaks; a replay is a move, the shape of a service bus's dead-letter queue,
-from parked to the group's outbox, a message always in exactly one of the
-two, and a delivery that fails again moves it back with its new reason and
-count. Delivery has the reference's shape: one dispatcher counts each
-consumer's slots and serves a list of retries before the live buffer, so
-what is due on the outbox, queued as retries when the group starts and
-whenever it is woken, goes out ahead of the next event the stream would have
-sent; the events already in flight complete as they are. A message stays on
-the outbox while it is in flight, so a wake in the meantime never delivers
-it twice, and the outbox row has a due time, so a retry with a delay is the
-same row with a later one. What a consumer sees of all this is
+messages are rows, one per event, each carrying every number its event has, so
+one can be replayed by itself and addressed by whichever number the
+subscription speaks; a replay is a move, the shape of a service bus's
+dead-letter queue, from parked to the subscription's outbox, a message always
+in exactly one of the two, and a delivery that fails again moves it back with
+its new reason and count. Delivery has the reference's shape: one dispatcher
+counts each consumer's slots and serves a list of retries before the live
+buffer, so what is due on the outbox, queued as retries when the subscription
+starts and whenever it is woken, goes out ahead of the next event the stream
+would have sent; the events already in flight complete as they are. A message
+stays on the outbox while it is in flight, so a wake in the meantime never
+delivers it twice, and the outbox row has a due time, so a retry with a delay
+is the same row with a later one. What a consumer sees of all this is
 `VARIANCES.md`, *Parked messages are rows: listed, replayed and skipped by
-number* and *Competing consumers share a
-group where it runs*.
+number* and *Competing consumers share a persistent subscription where it
+runs*.
 
 `IStoreTail` is the seam for liveness: each subscription waits on the tails
 of seam 4 instead of polling the store, so a thousand subscribers cost the
@@ -534,24 +534,24 @@ is the witness that an event is numbered.
 
 `OrdinalSequencerHost`, in the server's `Sequencing` namespace, hosts the
 sequencer for every backend, its lease and its loop, with only the batch the
-backend's own (`IOrdinalSequencer`, `SqlServerOrdinalSequencer` on SQL Server):
-one per journal in the cluster, on the same lease rows the persistent-subscription
-groups use, walking the events table behind the sequence head in batches, by its
-key, and giving each event its links, each
-batch continuing from the last ordinal of each key found with one backward
-seek in the links' key. A batch is the range from the progress to its end,
-read once, into a table variable, so every link is made from the same rows.
-The append path is untouched, because numbering at append time would
-serialize every append to a category. A batch and the progress row, the
-position numbered through, are one transaction, and the progress row is read
-under an update lock, so a sequencer whose lease overlapped a takeover
-continues from what the other committed. A range numbered is never looked at
-again: the tails pass a missing position only once it is final (seam 4), so
-nothing commits below the head once it has passed, and nothing below the
-sequencer's progress is unnumbered. The price is lag: ordinals trail the
-sequence head by the sequencer's cadence, which is the tails', and a removed
-event leaves a numbered hole the reader skips and the sequencer never reuses,
-which is what a link whose event is gone does in the reference.
+backend's own (`IOrdinalSequencer`, `SqlServerOrdinalSequencer` on SQL
+Server): one per journal in the cluster, on the same lease rows the persistent
+subscriptions use, walking the events table behind the sequence head in
+batches, by its key, and giving each event its links, each batch continuing
+from the last ordinal of each key found with one backward seek in the links'
+key. A batch is the range from the progress to its end, read once, into a
+table variable, so every link is made from the same rows. The append path is
+untouched, because numbering at append time would serialize every append to a
+category. A batch and the progress row, the position numbered through, are one
+transaction, and the progress row is read under an update lock, so a sequencer
+whose lease overlapped a takeover continues from what the other committed. A
+range numbered is never looked at again: the tails pass a missing position
+only once it is final (seam 4), so nothing commits below the head once it has
+passed, and nothing below the sequencer's progress is unnumbered. The price is
+lag: ordinals trail the sequence head by the sequencer's cadence, which is the
+tails', and a removed event leaves a numbered hole the reader skips and the
+sequencer never reuses, which is what a link whose event is gone does in the
+reference.
 
 The sequencer is running, disabled or faulted, and a client never waits on
 one that is not running (`VARIANCES.md`, *The ordinals stop together, and
@@ -570,31 +570,30 @@ succeeds lifts the stop and clears the row, and a host that takes the lease
 over clears what an earlier holder recorded as it numbers again. The server
 features call reports the state for the caller's sequence.
 
-The numbering is the caller's explicit choice per read or subscription, by
-the kind of position it starts from, `StreamPosition.Ordinal.End`; sequence
+The numbering is the caller's explicit choice per read or subscription, by the
+kind of position it starts from, `StreamPosition.Ordinal.End`; sequence
 positions where none is stated; refused for `$all` and `$de`, and with
 `ORDINALS_NOT_ENABLED` on a store without the feature, before anything is
-delivered; a persistent-subscription group chooses once, when it is created,
-and keeps it for life, since its start, its checkpoint and the key of a
-parked message are all in that numbering (`VARIANCES.md`, *Positions of
-virtual streams are the global sequence*; *Updating a group changes its
-tunables, not where it stands*). A bounded read is a snapshot of what is
-numbered and needs no
-head, because a batch is atomic. A subscription waits on the tail like every
-other, then looks for newly numbered rows; while the sequencer is behind the
-head it woke for, it waits for the numbering to reach that head rather than
-for an advance a quiet store would never bring. The tail carries the
-numbering beside the head, as the process knows it: the instance that
-numbers publishes each batch as it commits, and every other instance follows
-the progress rows with one reader per process, on the tail's cadence and
-only while a followed sequence is behind, so no subscription polls the store
-for the sequencer. Ordinals are per tenant by construction, the sequencer
-partitions by tenant and the indexes lead with the tenant column, so a read
-across all tenants has no single ordinal sequence and is served under global
-numbering only. Under a sequence per tenant the sequencer walks each
-tenant's sequence in turn, behind that tenant's own mark, with a progress
-row per tenant, and a batch is one tenant's rows, since a position is only
-unique with its tenant there.
+delivered; a persistent subscription chooses once, when it is created, and
+keeps it for life, since its start, its checkpoint and the key of a parked
+message are all in that numbering (`VARIANCES.md`, *Positions of virtual
+streams are the global sequence*; *Updating a persistent subscription changes
+its tunables, not where it stands*). A bounded read is a snapshot of what is
+numbered and needs no head, because a batch is atomic. A subscription waits on
+the tail like every other, then looks for newly numbered rows; while the
+sequencer is behind the head it woke for, it waits for the numbering to reach
+that head rather than for an advance a quiet store would never bring. The tail
+carries the numbering beside the head, as the process knows it: the instance
+that numbers publishes each batch as it commits, and every other instance
+follows the progress rows with one reader per process, on the tail's cadence
+and only while a followed sequence is behind, so no subscription polls the
+store for the sequencer. Ordinals are per tenant by construction, the
+sequencer partitions by tenant and the indexes lead with the tenant column, so
+a read across all tenants has no single ordinal sequence and is served under
+global numbering only. Under a sequence per tenant the sequencer walks each
+tenant's sequence in turn, behind that tenant's own mark, with a progress row
+per tenant, and a batch is one tenant's rows, since a position is only unique
+with its tenant there.
 
 "Ordinal" means these numbers and nothing else; the store's `tenant_ordinal`
 is a partition key, as `GLOSSARY.md` has it, and value `k` lands in
@@ -609,48 +608,47 @@ and a lease of its own.
 
 ### 7. The gateway's own tables are one model, and its own schema
 
-A group's settings are columns of its row, a value each: its start, its
-timeouts in milliseconds, its bounds, and its kind of position by name. A group is
-one of many rows of one shape, which is what columns are for; they are read
-and compared in the database, and changing one is a column update. The
-store's properties are the other case, one object with a few facts, and are
-a row each.
+A persistent subscription's settings are columns of its row, a value each: its
+start, its timeouts in milliseconds, its bounds, and its kind of position by
+name. A subscription is one of many rows of one shape, which is what columns
+are for; they are read and compared in the database, and changing one is a
+column update. The store's properties are the other case, one object with a
+few facts, and are a row each.
 
-A group's row has three kinds of column: its settings, its state, the
-checkpoint and when it was created, and a snapshot of how it stands while
-it runs, the columns named `Live`, written with each renewal of its lease
-and cleared when its last consumer leaves. The snapshot is what lets any
-instance list every group with its live numbers. It is read only under a
-held lease and nothing decides by it.
+A persistent subscription's row has three kinds of column: its settings, its
+state, the checkpoint and when it was created, and a snapshot of how it stands
+while it runs, the columns named `Live`, written with each renewal of its
+lease and cleared when its last consumer leaves. The snapshot is what lets any
+instance list every subscription with its live numbers. It is read only under
+a held lease and nothing decides by it.
 
-The tables the gateway keeps, subscription groups, their parked events and
-outbox, leases, the sequencer's progress and the store's properties, are one
-EF Core context, `NightingaleDbContext`, in the server library, under the
-repository's EF rules for a context that owns its tables, with the
-conventions check run by a test. A column that refers to a row of the event
-store's tables is named as the rules name one and takes no constraint: the
-store's tables are the store's, an event's id has no unique index to refer
-to there, and the store deletes events of a tombstoned stream whatever
-refers to them. Such a column is listed by name where the check is run, and
-anything that joins to the store's events joins on the position, which is
-their key. Two more exceptions are stated where they apply, both on the
-ordinal links (seam 6), which extend the store's events table rather than
-hold anything of the gateway's own. The table is keyed by what it describes,
-as the store's data is, and carries no id: an id would be one more thing
-the database invents for every row, since the sequencer writes a batch of
-links in one statement no code sees row by row, on a table that grows with
-the events. Its class carries `[StoreExtension]`, and the check exempts such
-a table from the rule of one `Guid` key, and from that rule only. And its
-type is stored as a byte, not a name, because it leads the key and the index
-of every link: its enum carries `[StoredAsNumber]`, the check accepts a
-numeric column only for such an enum and only as its own width, and a test
-pins the numbers, which may never change or be reused. The model names no
-provider and no column type, only lengths and whether a string is Unicode,
-so each backend generates its own migrations from the one model, with
-`dotnet ef migrations add`, into its own project: SQL Server's are in the
-Polecat backend, and the Marten backend brings PostgreSQL's for the same
-context, not a second model. A second test fails when the model has changed
-and no migration carries the change.
+The tables the gateway keeps, persistent subscriptions, their parked events
+and outbox, leases, the sequencer's progress and the store's properties, are
+one EF Core context, `NightingaleDbContext`, in the server library, under the
+repository's EF rules for a context that owns its tables, with the conventions
+check run by a test. A column that refers to a row of the event store's tables
+is named as the rules name one and takes no constraint: the store's tables are
+the store's, an event's id has no unique index to refer to there, and the
+store deletes events of a tombstoned stream whatever refers to them. Such a
+column is listed by name where the check is run, and anything that joins to
+the store's events joins on the position, which is their key. Two more
+exceptions are stated where they apply, both on the ordinal links (seam 6),
+which extend the store's events table rather than hold anything of the
+gateway's own. The table is keyed by what it describes, as the store's data
+is, and carries no id: an id would be one more thing the database invents for
+every row, since the sequencer writes a batch of links in one statement no
+code sees row by row, on a table that grows with the events. Its class carries
+`[StoreExtension]`, and the check exempts such a table from the rule of one
+`Guid` key, and from that rule only. And its type is stored as a byte, not a
+name, because it leads the key and the index of every link: its enum carries
+`[StoredAsNumber]`, the check accepts a numeric column only for such an enum
+and only as its own width, and a test pins the numbers, which may never change
+or be reused. The model names no provider and no column type, only lengths and
+whether a string is Unicode, so each backend generates its own migrations from
+the one model, with `dotnet ef migrations add`, into its own project: SQL
+Server's are in the Polecat backend, and the Marten backend brings
+PostgreSQL's for the same context, not a second model. A second test fails
+when the model has changed and no migration carries the change.
 
 The tables live in a schema of their own, `nightingale` unless
 `Nightingale:Schema` names another, with the migrations history beside
@@ -665,13 +663,14 @@ otherwise read the first one's tables through the second context. The
 mirror reads the links from the gateway's schema beside the store's, so
 both are in its key.
 
-A group's key is an id made with the group, and its tenant, stream and
-group name sit under a unique index: the names find a group, by whatever
-rule the database's collation has for which names are the same, and the id
-is the group. Its parked events, its outbox and its lease go by the id, so
-nothing downstream of the lookup depends on how a name is spelt or compared.
-A park that arrives for a group deleted meanwhile is refused by the foreign
-key and taken for what it is: the group is gone.
+A subscription's key is an id made with the subscription, and its tenant,
+stream and persistent subscription name sit under a unique index: the names
+find a subscription, by whatever rule the database's collation has for which
+names are the same, and the id is the subscription. Its parked events, its
+outbox and its lease go by the id, so nothing downstream of the lookup depends
+on how a name is spelt or compared. A park that arrives for a subscription
+deleted meanwhile is refused by the foreign key and taken for what it is: the
+subscription is gone.
 
 The backend has a second, read-only context beside it, a mirror of the
 tables the store owns that the gateway reads: its events, with the columns
@@ -722,13 +721,13 @@ set-based statement under a lock where row-by-row writes would be an order
 of magnitude slower; and the initializer's questions of the catalog and
 its creation of the database.
 
-The group repository's plain reads and writes, the reader's queries and the
-store's property rows run on the in-memory provider in unit tests. That provider
-has no transactions, no unique indexes, no collation and no filtered
-indexes, so it stands in for exactly those reads and writes and for nothing
-else; the lease is written so that it needs nothing else, an optimistic
-write settled by the row's concurrency tokens, and the integration suite
-still runs the same tests on SQL Server.
+The persistent subscription repository's plain reads and writes, the reader's
+queries and the store's property rows run on the in-memory provider in unit
+tests. That provider has no transactions, no unique indexes, no collation and
+no filtered indexes, so it stands in for exactly those reads and writes and
+for nothing else; the lease is written so that it needs nothing else, an
+optimistic write settled by the row's concurrency tokens, and the integration
+suite still runs the same tests on SQL Server.
 
 ### 8. History is read from a read-only connection
 
@@ -769,44 +768,44 @@ sequencer use the main connection whatever is configured.
 ### 9. A call is authenticated by scheme and authorized by role and tenant
 
 `AuthenticationInterceptor` runs before every service method, reads the
-`authorization` header and hands its parameter to the handler for the
-scheme: `BasicAuthenticator` today, a token validator when the Bearer
-scheme comes. Whatever the handler, the result is one
-`NightingalePrincipal`, a name, a role and the tenant the credential is
-bound to or none, left on the call; the services never learn how the caller
-was authenticated. Each service method then asks `Authorization`, the gRPC
-face of `Authorizer`, for a role and a kind of access, and gets back the
-`TenantScope` the call works in: the credential's own tenant, or the one a
-global credential named in `nightingale-tenant`, resolved through
-`TenantDirectory`. `Authorizer` decides on the principal and on the tenant
-the transport read, and refuses with the shared exceptions;
-`NightingaleErrors.TryTranslate` turns those into the statuses the contract
-promises, once, for every service. Credentials and tenants are managed the
-same way: `CredentialManager` and `TenantManager` hold every rule and know
-no transport, and `CredentialsService` and `TenantsService` parse the wire,
-hand them the caller, and write the answer back. The directory maps a
-tenant's id to the id the store keeps on its rows, which never changes and
-is kept on first use, and whether it is disabled, which is read again on a
-cadence by `TenantRefresher`; a tenant found disabled has its running groups
-failed here. Credentials are rows hashed by `PasswordHasher`, the built-in
-administrator is configuration, and a verified name and password are
-remembered per instance for a short while, keyed by a digest of what was
-presented; the scheme, the hash and the roles are `VARIANCES.md`,
-*Authentication is Basic, roles are three, and a credential has a tenant*. The
-scope is what a call resolves its stores
-through: `ITenantStores` hands out the stream store, the group repository and the
-tail of the tenant, one of each per tenant served, made on first use over
-the one document store and the one set of gateway tables: the Polecat stream
-store opens every session for its tenant, the group repository reads and writes
-its tenant's rows, the tail is the process's one tail while the sequence is
-shared and the tenant's own under a sequence per tenant (seam 4), and a
-running group resolves its own tenant's stores and tail from the tenant its
-row carries, so a disabled tenant stops its groups alone. The wildcard
-resolves to a stream store with no tenant, which reads `$all` and the
-virtual streams across tenants through the mirror of the events table and
-refuses a stream name, which is per tenant; it exists while the sequence is
-shared, which `ServerFeatures` says. A host without a backend registers
-`TenantStores`, which hands every scope the one store it has.
+`authorization` header and hands its parameter to the handler for the scheme:
+`BasicAuthenticator` today, a token validator when the Bearer scheme comes.
+Whatever the handler, the result is one `NightingalePrincipal`, a name, a role
+and the tenant the credential is bound to or none, left on the call; the
+services never learn how the caller was authenticated. Each service method
+then asks `Authorization`, the gRPC face of `Authorizer`, for a role and a
+kind of access, and gets back the `TenantScope` the call works in: the
+credential's own tenant, or the one a global credential named in
+`nightingale-tenant`, resolved through `TenantDirectory`. `Authorizer` decides
+on the principal and on the tenant the transport read, and refuses with the
+shared exceptions; `NightingaleErrors.TryTranslate` turns those into the
+statuses the contract promises, once, for every service. Credentials and
+tenants are managed the same way: `CredentialManager` and `TenantManager` hold
+every rule and know no transport, and `CredentialsService` and
+`TenantsService` parse the wire, hand them the caller, and write the answer
+back. The directory maps a tenant's id to the id the store keeps on its rows,
+which never changes and is kept on first use, and whether it is disabled,
+which is read again on a cadence by `TenantRefresher`; a tenant found disabled
+has its running persistent subscriptions failed here. Credentials are rows
+hashed by `PasswordHasher`, the built-in administrator is configuration, and a
+verified name and password are remembered per instance for a short while,
+keyed by a digest of what was presented; the scheme, the hash and the roles
+are `VARIANCES.md`, *Authentication is Basic, roles are three, and a
+credential has a tenant*. The scope is what a call resolves its stores
+through: `ITenantStores` hands out the stream store, the subscription
+repository and the tail of the tenant, one of each per tenant served, made on
+first use over the one document store and the one set of gateway tables: the
+Polecat stream store opens every session for its tenant, the subscription
+repository reads and writes its tenant's rows, the tail is the process's one
+tail while the sequence is shared and the tenant's own under a sequence per
+tenant (seam 4), and a running subscription resolves its own tenant's stores
+and tail from the tenant its row carries, so a disabled tenant stops its
+subscriptions alone. The wildcard resolves to a stream store with no tenant,
+which reads `$all` and the virtual streams across tenants through the mirror
+of the events table and refuses a stream name, which is per tenant; it exists
+while the sequence is shared, which `ServerFeatures` says. A host without a
+backend registers `TenantStores`, which hands every scope the one store it
+has.
 
 ### 10. The transport is an adapter over the core
 
@@ -842,10 +841,8 @@ transports at once and of a client that can fall back between them.
 - **Names** say "persistent subscription" for the thing, and never "group":
   `PersistentSubscriptionSettings`, `PersistentSubscriptionExistsException`,
   `PERSISTENT_SUBSCRIPTION_NOT_FOUND`. What the reference calls the group
-  name is the persistent subscription's name. The contract, the wire and the
-  client say so already; the server's own types and tables still say
-  "subscription group", `SubscriptionGroupRepository`, until they are renamed
-  (`TODO.md`, *Naming review*).
+  name is the persistent subscription's name. The contract, the wire, the
+  client and the server's own types and tables all say so.
 - **Data access** lives in a `Data` folder and namespace: the contexts, their
   entities, and the migrations under `Data/Migrations`. A context exposes
   every table it maps through a set named for its entity, the class name or
@@ -862,12 +859,12 @@ transports at once and of a client that can fall back between them.
 
 ## How it is tested
 
-- `*.Tests` projects, the unit tests: the service against a strict fake of
-  the port and a tail a test moves by hand, the router against the same, the
-  tails against positions and a horizon a test writes, the append signal on
-  a clock a test moves, the client against a scripted call, the conversions,
-  the marker comparison, the group repository and the mirror's queries on the
-  in-memory provider, and the model against the schema feature.
+- `*.Tests` projects, the unit tests: the service against a strict fake of the
+  port and a tail a test moves by hand, the router against the same, the tails
+  against positions and a horizon a test writes, the append signal on a clock
+  a test moves, the client against a scripted call, the conversions, the
+  marker comparison, the persistent subscription repository and the mirror's
+  queries on the in-memory provider, and the model against the schema feature.
 - `*.Tests.Integration` projects, against the local SQL Server: the store
   adapter, the initializer's every path, the guards the seams above name,
   the wake, proven by a host whose polling interval is minutes long reaching

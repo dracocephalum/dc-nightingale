@@ -74,30 +74,30 @@ undecided adds it here rather than mentioning it once in a conversation.
   store writes each stream as its own command (`PLANNED.md`).
 
 - **The server has a catch-up subscription and the streams service does not
-  use it.** `CatchUpSubscription` is what a persistent-subscription group
-  reads its stream through: catch up in pages, then what the router brings.
-  The streams service serves a client's catch-up subscription by loops of
-  its own, one for each kind of stream, that do the same and also tell the
-  client where the stream ends, when it has caught up and when it has
-  fallen behind; the two share only the scan window and the tail's wait for
-  the numbering. Close by: the service's loops built on the one
-  subscription, which then says what the notes need, the stream's last at
-  each catch-up among it, with the service's tests holding what a client
-  sees. To be decided with it: whether the subscription then delivers
-  Core's own `SubscriptionMessage`, whose `Recorded` and `Checkpoint` the
-  server's `CatchUpSubscriptionMessage` repeats. On the client's path the
-  message would be the same from the subscription to the client, and one
-  type would save a translation; on a group's path a recorded event becomes
-  a delivery and a checkpoint is consumed in the server, so the public type
-  would pass through code that is none of the client's contract.
+  use it.** `CatchUpSubscription` is what a persistent subscription reads its
+  stream through: catch up in pages, then what the router brings. The streams
+  service serves a client's catch-up subscription by loops of its own, one for
+  each kind of stream, that do the same and also tell the client where the
+  stream ends, when it has caught up and when it has fallen behind; the two
+  share only the scan window and the tail's wait for the numbering. Close by:
+  the service's loops built on the one subscription, which then says what the
+  notes need, the stream's last at each catch-up among it, with the service's
+  tests holding what a client sees. To be decided with it: whether the
+  subscription then delivers Core's own `SubscriptionMessage`, whose
+  `Recorded` and `Checkpoint` the server's `CatchUpSubscriptionMessage`
+  repeats. On the client's path the message would be the same from the
+  subscription to the client, and one type would save a translation; on a
+  subscription's path a recorded event becomes a delivery and a checkpoint is
+  consumed in the server, so the public type would pass through code that is
+  none of the client's contract.
 
 - **Allocations have not been looked at.** Features come first; a pass over
   what the hot paths allocate comes after, by measurement
   (`agentics/rules/coding/measuring-speed.md`). Known to be there: a
-  `CatchUpSubscriptionMessage` is an object for each event a group is
-  handed, where the item before it was a struct; it was made two record
-  classes for the shape, one type a case, as Core's `SubscriptionMessage`
-  is. Close by: the pass, with figures.
+  `CatchUpSubscriptionMessage` is an object for each event a persistent
+  subscription is handed, where the item before it was a struct; it was made
+  two record classes for the shape, one type a case, as Core's
+  `SubscriptionMessage` is. Close by: the pass, with figures.
 
 ## Simpler code and clearer seams, from a review
 
@@ -108,14 +108,14 @@ rebuild, which it makes a re-shaping and no more; what came before it, one
 place in the server that judges a stream's name (`StreamDescriptor`) and
 the kind of position stated on the wire, is done.
 
-- **Groups have no manager.** Tenants and credentials each have one, for
-  whichever transport carries the request; a group's lease, its owner and
-  its host's start and stop are worked by the gRPC service, which hands its
-  own transport's exception to the runtime as a group's cause of failure.
-  Close by: a `SubscriptionGroupManager` that owns create, update, the
-  owner, replay and a host's life, and throws Core's exceptions; the service
-  keeps the wire. Creating a group only where there is none (`PLANNED.md`)
-  compares settings there.
+- **Persistent subscriptions have no manager.** Tenants and credentials each
+  have one, for whichever transport carries the request; a subscription's
+  lease, its owner and its host's start and stop are worked by the gRPC
+  service, which hands its own transport's exception to the runtime as a
+  subscription's cause of failure. Close by: a `PersistentSubscriptionManager`
+  that owns create, update, the owner, replay and a host's life, and throws
+  Core's exceptions; the service keeps the wire. Creating a subscription only
+  where there is none (`PLANNED.md`) compares settings there.
 - **A refusal is mapped to its status by hand at forty call sites.**
   `NightingaleErrors.TryTranslate` knows a part of Core's exceptions, and
   the rest are caught one by one, not always alike: a stream name too long
@@ -123,10 +123,10 @@ the kind of position stated on the wire, is done.
   the whole table in `TryTranslate`, applied by one interceptor; a service
   keeps a catch only where it adds what the exception lacks.
 - **The server reads a stream by its shape in six places.** Plain, `$all`,
-  virtual and by ordinal are told apart in the bounded reads, the
-  subscription loops, the catch-up subscription, the group's runtime and a
-  group's description, and four bounded reads are near copies. Close by: a
-  reader for each shape behind one small surface (a page, the range, a
+  virtual and by ordinal are told apart in the bounded reads, the subscription
+  loops, the catch-up subscription, the persistent subscription's runtime and
+  a subscription's description, and four bounded reads are near copies. Close
+  by: a reader for each shape behind one small surface (a page, the range, a
   record's number), chosen once. `CatchUpSubscription` takes a
   `StreamPosition` and finds the end itself, which the entry on the streams
   service's loops, above, needs first.
@@ -137,7 +137,7 @@ the kind of position stated on the wire, is done.
   a metadata stream's state.
 - **Two ports are wider than what takes them.** Of `IStreamStore`'s
   nineteen members thirteen throw for the store of all tenants; the ordinal
-  sequencer takes the whole `ISubscriptionGroupRepository` to hold one
+  sequencer takes the whole `IPersistentSubscriptionRepository` to hold one
   lease. Close by: a port for reads by sequence that the tenant's store
   extends, with `OrdinalsEnabled` on `ITenantStores`, since it is the
   store's and two callers fetch the default tenant's store to ask it; and an
@@ -163,14 +163,14 @@ the kind of position stated on the wire, is done.
   those reads begin (`VirtualStreamReader.QueryLive`) and in
   `SqlServerSequencePositions`, held by a test that forces the seek, as the
   stream's read is.
-- **Small things, left of a first pass.** `-1` for "none" in the group's
-  definition, the runtime and a conflict's revision, which goes with the
-  server's own types under the rule for a number's name (`PLANNED.md`); the
-  parked and the outbox queries written once, if the mapping takes an
-  interface in a query; and "head" and "numbering" in the server's own
-  comments and in the groups' wire comments, where the client's, Core's and
-  the shared wire glossary are done. Close by: each with the change it sits
-  beside.
+- **Small things, left of a first pass.** `-1` for "none" in the persistent
+  subscription's definition, the runtime and a conflict's revision, which goes
+  with the server's own types under the rule for a number's name
+  (`PLANNED.md`); the parked and the outbox queries written once, if the
+  mapping takes an interface in a query; and "head" and "numbering" in the
+  server's own comments and in the subscriptions' wire comments, where the
+  client's, Core's and the shared wire glossary are done. Close by: each with
+  the change it sits beside.
 - **Every event read has its body parsed and written again.** The reason
   given is a read path that is gone. Close by: decide whether the bytes a
   client reads have to be the gateway's own spelling, by the tests that hold
@@ -185,12 +185,6 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
 
 - **Agreed, not yet done.** Close by: one pull request per component, Core
   and its protocol first, since their renames reach everything.
-  - "Group" goes everywhere, for "persistent subscription": one word for the
-    thing, and its name is its name (`PLANNED.md`, *A client for each
-    stream*, decided since). Done in Core, the wire, the error reasons, the
-    client and the examples. Left: the server's `SubscriptionGroup…` types,
-    its table, its locals and comments, and the prose of `DESIGN.md`,
-    `PLANNED.md`, `VARIANCES.md` and this file.
   - Optional: the static `OrdinalSequencing` becomes
     `OrdinalSequencerRegistration`. The rest of the sequencer's names hold:
     `OrdinalSequencer…` is the actor, `OrdinalSequencing…` its activity.
@@ -209,13 +203,13 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
     `ServiceCollectionExtensions` becomes `NightingalePolecatExtensions`;
     `WireConversions` against `…WireExtensions`; the entities
     `SubscriptionOutboxEntry` and `SubscriptionParkedEvent` against their
-    records' `…Message`, and `SubscriptionGroupRowExtensions`;
-    `StreamFollowing` against the groups' `Seat`;
+    records' `…Message`, and `PersistentSubscriptionRowExtensions`;
+    `StreamFollowing` against the persistent subscriptions' `Seat`;
     `DisabledOrdinalSequencer` stands in for the host;
     `SubscriptionParkedNumber` reads as a number; `OrdinalLinkType` has no
-    zero; `NoTenantProvisioning` as `NullTenantProvisioner`; and,
-    optionally, the nested `…Settings` as `…Options`, with `DeletionLevel`
-    nested under its own.
+    zero; `NoTenantProvisioning` as `NullTenantProvisioner`; and, optionally,
+    the nested `…Settings` as `…Options`, with `DeletionLevel` nested
+    under its own.
 - **Members, the review's next level.** Close by: a review component by
   component, Core's public surface first: 135 of the 317 types are public.
 

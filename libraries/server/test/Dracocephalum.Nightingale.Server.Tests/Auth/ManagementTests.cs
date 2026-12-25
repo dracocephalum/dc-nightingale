@@ -27,7 +27,7 @@ public sealed class ManagementTests : IAsyncLifetime
     private const string AdminPassword = "admin-password-12";
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>();
-    private readonly ISubscriptionGroupRepository _groups = A.Fake<ISubscriptionGroupRepository>();
+    private readonly IPersistentSubscriptionRepository _subscriptions = A.Fake<IPersistentSubscriptionRepository>();
     private readonly FakeTail _tail = new();
     private readonly string _database = Guid.NewGuid().ToString("N");
     private WebApplication? _app;
@@ -39,9 +39,9 @@ public sealed class ManagementTests : IAsyncLifetime
         builder.WebHost.UseTestServer();
         builder.Services.AddNightingaleServer();
         builder.Services.AddNightingaleOptions(new TestOptions { Auth = { AdminPassword = AdminPassword, AllowInsecureTransport = true, Iterations = 10_000 } });
-        builder.Services.AddNightingaleSubscriptionGroupRepository("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
+        builder.Services.AddNightingalePersistentSubscriptionRepository("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
         builder.Services.AddSingleton(_store);
-        builder.Services.AddSingleton(_groups);
+        builder.Services.AddSingleton(_subscriptions);
         builder.Services.AddSingleton<IStoreTail>(_tail);
         _app = builder.Build();
         _app.MapNightingaleServer();
@@ -51,7 +51,7 @@ public sealed class ManagementTests : IAsyncLifetime
             await context.EnsureDefaultTenantAsync(DateTimeOffset.UnixEpoch, TestContext.Current.CancellationToken);
         }
 
-        A.CallTo(() => _groups.ListAsync(null, A<CancellationToken>._)).Returns(new List<SubscriptionGroupSummary>());
+        A.CallTo(() => _subscriptions.ListAsync(null, A<CancellationToken>._)).Returns(new List<PersistentSubscriptionSummary>());
         await _app.StartAsync();
         _channel = GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = _app.GetTestServer().CreateHandler() });
     }
@@ -70,7 +70,7 @@ public sealed class ManagementTests : IAsyncLifetime
     {
         // Arrange
         var credentials = new Protocols.Grpc.V1.Credentials.CredentialsClient(_channel);
-        var groups = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+        var subscriptions = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         var admin = Headers("admin", AdminPassword);
 
         // Act: an ops credential and a user, both bound to the default tenant; the user tries
@@ -81,11 +81,11 @@ public sealed class ManagementTests : IAsyncLifetime
         var duplicate = await Refusal(async () => await credentials.CreateAsync(new CreateCredentialRequest { Name = "reader", Password = "reader-password-12", Tenant = Tenant.DefaultId.ToString("D") }, admin, cancellationToken: TestContext.Current.CancellationToken));
         var tooShort = await Refusal(async () => await credentials.CreateAsync(new CreateCredentialRequest { Name = "short", Password = "short", Tenant = Tenant.DefaultId.ToString("D") }, admin, cancellationToken: TestContext.Current.CancellationToken));
         var readerManages = await Refusal(async () => await credentials.ListAsync(new ListCredentialsRequest(), Headers("reader", "reader-password-12"), cancellationToken: TestContext.Current.CancellationToken));
-        var operatorLists = await groups.ListAsync(new ListRequest(), Headers("operator", "operator-password-12"), cancellationToken: TestContext.Current.CancellationToken);
+        var operatorLists = await subscriptions.ListAsync(new ListRequest(), Headers("operator", "operator-password-12"), cancellationToken: TestContext.Current.CancellationToken);
         await credentials.ChangeOwnPasswordAsync(new ChangeOwnPasswordRequest { CurrentPassword = "reader-password-12", NewPassword = "reader-password-13" }, Headers("reader", "reader-password-12"), cancellationToken: TestContext.Current.CancellationToken);
         var oldPassword = await Refusal(async () => await credentials.ChangeOwnPasswordAsync(new ChangeOwnPasswordRequest { CurrentPassword = "reader-password-12", NewPassword = "reader-password-14" }, Headers("reader", "reader-password-12"), cancellationToken: TestContext.Current.CancellationToken));
         var disabled = await credentials.UpdateAsync(new UpdateCredentialRequest { Name = "operator", Disabled = true }, admin, cancellationToken: TestContext.Current.CancellationToken);
-        var operatorRefused = await Refusal(async () => await groups.ListAsync(new ListRequest(), Headers("operator", "operator-password-12"), cancellationToken: TestContext.Current.CancellationToken));
+        var operatorRefused = await Refusal(async () => await subscriptions.ListAsync(new ListRequest(), Headers("operator", "operator-password-12"), cancellationToken: TestContext.Current.CancellationToken));
         var listed = await credentials.ListAsync(new ListCredentialsRequest(), Headers("admin", AdminPassword, Tenant.DefaultId), cancellationToken: TestContext.Current.CancellationToken);
         await credentials.DeleteAsync(new DeleteCredentialRequest { Name = "operator" }, admin, cancellationToken: TestContext.Current.CancellationToken);
         var gone = await Refusal(async () => await credentials.DeleteAsync(new DeleteCredentialRequest { Name = "operator" }, admin, cancellationToken: TestContext.Current.CancellationToken));
