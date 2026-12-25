@@ -22,13 +22,14 @@ public sealed class StreamSubscription : IAsyncEnumerable<EventRecord>, IAsyncDi
     private readonly TaskCompletionSource<SubscriptionMessage.Confirmed> _confirmed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _stopping;
     private readonly Task _pump;
-    private readonly StreamPositionKind _kind;
+
+    // The kind of position the subscription is in, as its confirmation says it: the first message.
+    private StreamPositionKind _kind;
     private int _disposed;
 
-    internal StreamSubscription(string stream, StreamPositionKind kind, AsyncServerStreamingCall<ReadResponse> call, CancellationToken cancellationToken)
+    internal StreamSubscription(string stream, AsyncServerStreamingCall<ReadResponse> call, CancellationToken cancellationToken)
     {
         Stream = stream;
-        _kind = kind;
         _call = call;
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _pump = PumpAsync(_stopping.Token);
@@ -97,6 +98,11 @@ public sealed class StreamSubscription : IAsyncEnumerable<EventRecord>, IAsyncDi
         {
             await foreach (var response in _call.ResponseStream.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
+                if (response.ContentCase == ReadResponse.ContentOneofCase.Confirmed)
+                {
+                    _kind = response.Confirmed.StreamPositionKind.ToStreamPositionKind();
+                }
+
                 var message = ToMessage(response);
                 if (message is null)
                 {

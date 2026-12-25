@@ -782,9 +782,10 @@ which kind it is.
 - **`Any` is a position whose kind was not stated**; the call that takes it
   gives it the kind its stream has. It is what a caller types by hand, and
   the zero value, so `default` is `Any` at 0, the start.
-- **A stated kind is checked**: one the stream does not have is refused with
-  an `ArgumentException`, by the client before the call, since Core parses a
-  virtual stream's name, and by the server for any other client. A plain
+- **A stated kind is checked**, by the server, which is the one place a
+  stream's name is judged: one the stream does not have is refused, as an
+  `ArgumentException`, and ordinals of a stream that has none as a
+  `NotSupportedException`. The client holds no rule of its own. A plain
   stream has revisions, `$all` sequence positions, a virtual stream sequence
   positions or, where asked for, ordinals.
 - **What the library hands back is never `Any`**: a range, a subscription's
@@ -900,8 +901,9 @@ the sequencing's word for a sequence position, so `DESIGN.md` and
 **Built so far.** The type, its kinds and its comparisons; `Next()`, which
 the type had, is the next position of the same kind, in place of a
 caller's own `+ 1`. `StreamRange`, `StreamLast`, and the wire's `range` and
-`stream_last`. A stated kind checked against the stream, by the client
-before the call and by the server; `stream_position_kind` on the wire; the
+`stream_last`. A stated kind checked against the stream, by the server;
+`stream_position_kind` on the wire, in the requests and in the answers that
+open a read and a subscription, so the client takes the kind from there; the
 `Numbering` enum and every `numbering` parameter gone, a group's among
 them.
 

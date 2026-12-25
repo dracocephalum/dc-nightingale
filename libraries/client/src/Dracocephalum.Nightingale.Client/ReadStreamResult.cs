@@ -21,13 +21,11 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
     private readonly TaskCompletionSource<StreamRange?> _streamRange = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource _stopping;
     private readonly Task _pump;
-    private readonly StreamPositionKind _kind;
     private int _disposed;
 
-    internal ReadStreamResult(string stream, StreamPositionKind kind, AsyncServerStreamingCall<ReadResponse> call, CancellationToken cancellationToken)
+    internal ReadStreamResult(string stream, AsyncServerStreamingCall<ReadResponse> call, CancellationToken cancellationToken)
     {
         Stream = stream;
-        _kind = kind;
         _call = call;
         _stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _pump = PumpAsync(_stopping.Token);
@@ -91,7 +89,7 @@ public sealed class ReadStreamResult : IAsyncEnumerable<EventRecord>, IAsyncDisp
                 switch (message.ContentCase)
                 {
                     case ReadResponse.ContentOneofCase.Range:
-                        _streamRange.TrySetResult(Nightingale.StreamRange.From(_kind, message.Range.First, message.Range.Last));
+                        _streamRange.TrySetResult(Nightingale.StreamRange.From(message.Range.StreamPositionKind.ToStreamPositionKind(), message.Range.First, message.Range.Last));
                         _state.TrySetResult(Client.ReadState.Ok);
                         break;
                     case ReadResponse.ContentOneofCase.StreamNotFound:

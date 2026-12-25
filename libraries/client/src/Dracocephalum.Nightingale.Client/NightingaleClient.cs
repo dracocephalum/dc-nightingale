@@ -196,7 +196,6 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The read in progress.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The count is not positive.</exception>
-    /// <exception cref="ArgumentException">The stream is not read in the kind of position <paramref name="from"/> states.</exception>
     public ReadStreamResult ReadStreamAsync(Direction direction, string stream, StreamPosition from, long maxCount = long.MaxValue, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
@@ -206,18 +205,16 @@ public sealed class NightingaleClient : IAsyncDisposable
 
     private ReadStreamResult Read(Direction direction, string stream, StreamPosition from, long maxCount, Filter? filter, CancellationToken cancellationToken)
     {
-        from = StreamNames.ResolvePosition(stream, from);
         var request = new ReadRequest { Stream = stream, Direction = direction.ToWire(), Count = (ulong)maxCount, Filter = filter };
         request.SetFrom(from);
-        return new ReadStreamResult(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new ReadStreamResult(stream, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     private StreamSubscription Subscribe(string stream, StreamPosition from, Filter? filter, CancellationToken cancellationToken)
     {
-        from = StreamNames.ResolvePosition(stream, from);
         var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), Filter = filter };
         request.SetFrom(from);
-        return new StreamSubscription(stream, from.Kind, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return new StreamSubscription(stream, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -250,7 +247,6 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="from">Where to begin, inclusive; <see cref="StreamPosition.End"/> for only what comes after; of the stream's kind where it states none.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The subscription in progress.</returns>
-    /// <exception cref="ArgumentException">The stream is not read in the kind of position <paramref name="from"/> states.</exception>
     public StreamSubscription SubscribeToStreamAsync(string stream, StreamPosition from, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
@@ -386,12 +382,12 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <returns>A task that completes when the group exists.</returns>
     /// <exception cref="GroupExistsException">A group with that name exists on the stream.</exception>
     /// <exception cref="ArgumentException">The stream is not read in the kind of position the settings' start states.</exception>
+    /// <exception cref="NotSupportedException">The stream takes no group, no filter, or no ordinals, and the settings ask for one.</exception>
     public Task CreatePersistentSubscriptionAsync(string stream, string group, GroupSettings? settings = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentException.ThrowIfNullOrEmpty(group);
         var resolved = settings ?? GroupSettings.Default;
-        resolved = resolved with { Start = StreamNames.ResolvePosition(stream, resolved.Start) };
         return NightingaleErrorMapping.CallAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Group = group, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 

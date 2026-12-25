@@ -423,6 +423,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Assert
         messages.Count.ShouldBe(3);
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(1));
+        messages[0].Range.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Revision);
         messages[1].Event.ShouldSatisfyAllConditions(
             record => record.Id.ShouldBe(first.Id.ToString("D")),
             record => record.Revision.ShouldBe(0),
@@ -525,6 +526,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // delivered, the two shipments count towards a checkpoint, and caught up names the last
         // position examined.
         catchUp[0].Confirmed.StreamLast.ShouldBe(3000);
+        catchUp[0].Confirmed.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Sequence);
         catchUp[1].Checkpoint.Position.ShouldBe(3000);
         catchUp[2].CaughtUp.StreamLast.ShouldBe(3000);
         live[0].Event.Sequence.ShouldBe(3001);
@@ -576,6 +578,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages.ShouldHaveSingleItem().Range.Last.ShouldBe(0);
+        messages[0].Range.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Sequence);
     }
 
     [Fact]
@@ -600,6 +603,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert: the other stream's event was pointed at and never read.
         catchUp[0].Confirmed.StreamLast.ShouldBe(1);
+        catchUp[0].Confirmed.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Revision);
         catchUp[0].Confirmed.SubscriptionId.ShouldNotBeNullOrEmpty();
         catchUp[1].Event.Revision.ShouldBe(0);
         catchUp[2].Event.Revision.ShouldBe(1);
@@ -756,6 +760,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(5), head => head.Last.ShouldBe(17));
+        messages[0].Range.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Sequence);
         messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([5, 9, 17]);
     }
 
@@ -806,6 +811,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert: never the global head, 20, 30 or 40.
         catchUp[0].Confirmed.StreamLast.ShouldBe(17);
+        catchUp[0].Confirmed.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Sequence);
         catchUp.Skip(1).Take(2).Select(message => message.Event.Sequence).ShouldBe([5, 17]);
         catchUp[3].CaughtUp.StreamLast.ShouldBe(17);
         live[0].Event.Sequence.ShouldBe(35);
@@ -942,6 +948,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         messages[0].Range.ShouldSatisfyAllConditions(head => head.First.ShouldBe(0), head => head.Last.ShouldBe(2));
+        messages[0].Range.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Ordinal);
         messages.Skip(1).Select(message => message.Event.Ordinal).ShouldBe([0, 1, 2]);
         messages.Skip(1).Select(message => message.Event.Sequence).ShouldBe([5, 9, 17]);
         messages.Skip(1).ShouldAllBe(message => message.Event.HasOrdinal);
@@ -1060,6 +1067,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert: every number an ordinal, never a position.
         catchUp[0].Confirmed.StreamLast.ShouldBe(1);
+        catchUp[0].Confirmed.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Ordinal);
         catchUp.Skip(1).Take(2).Select(message => message.Event.Ordinal).ShouldBe([0, 1]);
         catchUp[3].CaughtUp.StreamLast.ShouldBe(1);
         live[0].Event.Ordinal.ShouldBe(2);
