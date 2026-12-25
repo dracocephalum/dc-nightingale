@@ -74,7 +74,15 @@ public sealed class RedirectTests : IAsyncLifetime
         var refusedRead = await Should.ThrowAsync<RpcException>(async () =>
         {
             using var call = onSecond.Read(cancellationToken: TestContext.Current.CancellationToken);
-            await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing" } }, TestContext.Current.CancellationToken);
+            try
+            {
+                await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing" } }, TestContext.Current.CancellationToken);
+            }
+            catch (RpcException)
+            {
+                // The server may have refused before the write returned; the response says why, in full.
+            }
+
             await call.ResponseStream.MoveNext(TestContext.Current.CancellationToken);
         });
         var refusedReplay = await Should.ThrowAsync<RpcException>(async () =>

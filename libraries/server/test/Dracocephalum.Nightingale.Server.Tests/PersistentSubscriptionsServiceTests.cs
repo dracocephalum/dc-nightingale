@@ -600,7 +600,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Act: a second consumer and a replay, both under the other spelling.
         using var second = client.Read(cancellationToken: TestContext.Current.CancellationToken);
-        await second.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "Orders-1", Name = "Billing" } }, TestContext.Current.CancellationToken);
+        await second.RequestStream.WriteUnlessEndedAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "Orders-1", Name = "Billing" } });
         var refused = await Should.ThrowAsync<RpcException>(async () => await second.ResponseStream.MoveNextOrFailAsync([]));
         await client.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "Orders-1", Name = "Billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
         await first.RequestStream.CompleteAsync();
@@ -643,7 +643,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
 
         // Act
-        await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing" } }, TestContext.Current.CancellationToken);
+        await call.RequestStream.WriteUnlessEndedAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing" } });
         var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseStream.MoveNextOrFailAsync([]));
 
         // Assert
@@ -671,7 +671,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Act
         await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
         var messages = await Next(call, 2);
-        await call.RequestStream.WriteAsync(new PersistentReadRequest { Ack = new Ack { Ids = { messages[1].Event.Event.Id } } }, TestContext.Current.CancellationToken);
+        await call.RequestStream.WriteUnlessEndedAsync(new PersistentReadRequest { Ack = new Ack { Ids = { messages[1].Event.Event.Id } } });
         var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseStream.MoveNextOrFailAsync([]));
 
         // Assert: the status the contract promises, which a client follows to the owner.
@@ -693,7 +693,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
 
         // Act
-        await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "nobody" } }, TestContext.Current.CancellationToken);
+        await call.RequestStream.WriteUnlessEndedAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "nobody" } });
         var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseStream.MoveNextOrFailAsync([]));
 
         // Assert
