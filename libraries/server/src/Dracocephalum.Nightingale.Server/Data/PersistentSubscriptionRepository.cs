@@ -167,7 +167,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
     /// <returns>True when the write landed, or the subscription was gone; false when the lease is not the owner's.</returns>
     private async Task<bool> WriteFencedAsync(Guid subscriptionId, string owner, Func<NightingaleDbContext, CancellationToken, Task> write, CancellationToken cancellationToken)
     {
-        var name = PersistentSubscriptionRegistry.GetLeaseName(subscriptionId);
+        var name = PersistentSubscriptionDefinition.GetLeaseName(subscriptionId);
         for (var attempt = 1; ; attempt++)
         {
             await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
@@ -221,7 +221,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             return null;
         }
 
-        var lease = PersistentSubscriptionRegistry.GetLeaseName(row.Id);
+        var lease = PersistentSubscriptionDefinition.GetLeaseName(row.Id);
         var now = timeProvider.GetUtcNow();
         var held = await context.Leases.AsNoTracking().SingleOrDefaultAsync(held => held.Name == lease, cancellationToken).ConfigureAwait(false);
         var holder = held is null || held.ExpiresAt <= now ? null : held.ToHolder();
@@ -265,7 +265,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             .Select(counted => new { counted.Key, Count = counted.LongCount() })
             .ToDictionaryAsync(counted => counted.Key, counted => counted.Count, cancellationToken)
             .ConfigureAwait(false);
-        var names = ids.Select(PersistentSubscriptionRegistry.GetLeaseName).ToList();
+        var names = ids.Select(PersistentSubscriptionDefinition.GetLeaseName).ToList();
         var now = timeProvider.GetUtcNow();
         var leases = (await context.Leases.AsNoTracking()
                 .Where(held => names.Contains(held.Name))
@@ -277,7 +277,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
         return rows
             .Select(row =>
             {
-                var holder = leases.GetValueOrDefault(PersistentSubscriptionRegistry.GetLeaseName(row.Id));
+                var holder = leases.GetValueOrDefault(PersistentSubscriptionDefinition.GetLeaseName(row.Id));
                 return new PersistentSubscriptionSummary(row.ToDefinition(), row.CreatedAt, parked.GetValueOrDefault(row.Id), outbox.GetValueOrDefault(row.Id), holder, row.ToLive(holder));
             })
             .ToList();

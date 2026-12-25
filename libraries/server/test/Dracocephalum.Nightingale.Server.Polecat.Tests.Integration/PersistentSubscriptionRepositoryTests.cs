@@ -67,7 +67,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ReplayAsync(first, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
-        await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(first), Owner, new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await sut.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(first), Owner, new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         var live = new PersistentSubscriptionLive(Now.AddMinutes(-5), 4, 1, 10, 41, Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now);
         var written = await sut.SaveLiveAsync(first, live, Owner, TestContext.Current.CancellationToken);
         var unleased = await sut.SaveLiveAsync(second, live, Owner, TestContext.Current.CancellationToken);
@@ -330,7 +330,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         await HoldAsync(sut, id);
         var held = await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
-        (await rival.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(id), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await rival.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(id), "two", null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
         // Act
         var checkpoint = await sut.SaveCheckpointAsync(id, 50, Owner, TestContext.Current.CancellationToken);
@@ -354,7 +354,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
 
     /// <summary>Takes a subscription's lease for the writer, for thirty seconds: what every fenced write needs.</summary>
     private static async Task HoldAsync(PersistentSubscriptionRepository sut, Guid subscriptionId) =>
-        (await sut.AcquireLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(subscriptionId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await sut.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(subscriptionId), Owner, null, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeNull();
 
     private PersistentSubscriptionRepository Store() => new(database.Services.GetRequiredService<IDbContextFactory<NightingaleDbContext>>(), JasperFx.StorageConstants.DefaultTenantId, _time);
 }

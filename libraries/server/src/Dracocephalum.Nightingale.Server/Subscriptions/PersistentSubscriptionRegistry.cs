@@ -1,4 +1,4 @@
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// The subscriptions this instance is serving right now, the consumers each has here, and the id the
@@ -17,11 +17,6 @@ internal sealed class PersistentSubscriptionRegistry
 
     /// <summary>Gets the id this instance leases subscriptions under, unique per process.</summary>
     public string InstanceId { get; } = Guid.NewGuid().ToString("N");
-
-    /// <summary>The lease name of a subscription.</summary>
-    /// <param name="subscriptionId">The subscription's id.</param>
-    /// <returns>The name.</returns>
-    public static string GetLeaseName(Guid subscriptionId) => "persistent-subscription:" + subscriptionId.ToString("N");
 
     /// <summary>Wakes a subscription running here, so it looks at its outbox.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
@@ -93,7 +88,7 @@ internal sealed class PersistentSubscriptionRegistry
     /// <returns>The seat, or <see langword="null"/> when the subscription is full.</returns>
     internal async Task<PersistentSubscriptionSeat?> JoinAsync(Guid subscriptionId, int limit, CancellationToken cancellationToken)
     {
-        var name = GetLeaseName(subscriptionId);
+        var name = PersistentSubscriptionDefinition.GetLeaseName(subscriptionId);
         while (true)
         {
             Task closed;
@@ -166,7 +161,7 @@ internal sealed class PersistentSubscriptionRegistry
     {
         lock (_gate)
         {
-            return _subscriptions.TryGetValue(GetLeaseName(subscriptionId), out var entry) && !entry.Closing && entry.Ready.Task.IsCompletedSuccessfully
+            return _subscriptions.TryGetValue(PersistentSubscriptionDefinition.GetLeaseName(subscriptionId), out var entry) && !entry.Closing && entry.Ready.Task.IsCompletedSuccessfully
                 ? entry.Ready.Task.Result
                 : null;
         }

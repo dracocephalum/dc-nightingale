@@ -1,4 +1,4 @@
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// A consumer's place at a subscription in this instance, from <see cref="PersistentSubscriptionRegistry.JoinAsync"/>

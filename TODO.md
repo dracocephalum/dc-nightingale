@@ -190,8 +190,11 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
     `OrdinalSequencer…` is the actor, `OrdinalSequencing…` its activity.
 - **Not yet decided.** Close by: a decision on each, then the same pull
   requests.
-  - Namespaces: the server's `Subscriptions`, and `Tenancy` out of `Auth`;
-    the backend's `Schema` and `Sequencing`.
+  - Namespaces: `Tenancy` out of `Auth`; the backend's `Schema` and
+    `Sequencing`. The server's `Subscriptions` is made (`DESIGN.md`,
+    *Conventions the code relies on*), and the id of the instance sits in its
+    registry, which `Sequencing` takes for it: it belongs beside
+    `InstanceAddress`.
   - A common base for each component's exceptions, as the coding rules'
     *Design* asks where a caller catches two together, against the BCL
     bases Core's exceptions derive from today.

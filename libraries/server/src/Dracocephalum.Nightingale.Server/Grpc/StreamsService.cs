@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
 using Dracocephalum.Nightingale.Server.Auth;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 

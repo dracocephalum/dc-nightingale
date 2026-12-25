@@ -1,11 +1,12 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
-namespace Dracocephalum.Nightingale.Server.Tests;
+namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
 
 /// <summary>
 /// The subscription runtime against a strict fake of the stream store, a recording fake of the subscription

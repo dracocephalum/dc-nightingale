@@ -1,4 +1,4 @@
-namespace Dracocephalum.Nightingale.Server;
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// What a <see cref="CatchUpSubscription"/> delivers, in order: an event, or, under a filter, a

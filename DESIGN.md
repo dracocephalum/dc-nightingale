@@ -843,6 +843,17 @@ transports at once and of a client that can fall back between them.
   `PERSISTENT_SUBSCRIPTION_NOT_FOUND`. What the reference calls the group
   name is the persistent subscription's name. The contract, the wire, the
   client and the server's own types and tables all say so.
+- **The server's namespaces** keep their references one way. The root holds
+  the ports and the records they carry, the streams and the hosting:
+  `IStreamStore`, `IPersistentSubscriptionRepository` and a persistent
+  subscription's definition, summary and parked message are there, since the
+  port that hands out a tenant's stores names them. `Subscriptions` holds
+  what runs a subscription through those ports, the runtime, the registry,
+  the host and the catch-up subscription, and nothing in the root refers to
+  it but the registration. `Data` implements the ports, and `Grpc` is above
+  them all. Two references still go sideways: `Sequencing` takes the
+  registry for the instance's id, and `Auth` takes it to stop a disabled
+  tenant's subscriptions.
 - **Data access** lives in a `Data` folder and namespace: the contexts, their
   entities, and the migrations under `Data/Migrations`. A context exposes
   every table it maps through a set named for its entity, the class name or

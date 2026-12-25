@@ -1,6 +1,7 @@
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
 using Dracocephalum.Nightingale.Server.Auth;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using Grpc.Core;
 
 namespace Dracocephalum.Nightingale.Server.Grpc;
@@ -100,7 +101,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
         // A running subscription has its settings in memory and a consumer delivered to under them, so
         // the change is made where it runs: refused with the owner's address, and the client
         // repeats it there, where the consumer's call can be ended.
-        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
+        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
         if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
         {
             throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, holder);
@@ -260,7 +261,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
         // A running subscription's consumer is woken by the instance that runs it, so a replay goes
         // there: refused with the owner's address, and the client repeats it there. With no
         // consumer anywhere, the move is done here and delivered at the next connection.
-        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
+        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
         if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
         {
             throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(stream, name, holder);
@@ -446,7 +447,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         // Refused with the owner's address: the client goes there itself, the way the reference
         // client follows a not-leader answer.
-        var lease = PersistentSubscriptionRegistry.GetLeaseName(definition.Id);
+        var lease = PersistentSubscriptionDefinition.GetLeaseName(definition.Id);
         var owner = await GetPersistentSubscriptions(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
         if (owner is not null)
         {
@@ -470,7 +471,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
             // no lease; an instance that dies first leaves it, and readers go by the lease.
             var subscriptions = GetPersistentSubscriptions(host.Definition);
             _ = await subscriptions.SaveLiveAsync(host.Definition.Id, null, registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
-            await subscriptions.ReleaseLeaseAsync(PersistentSubscriptionRegistry.GetLeaseName(host.Definition.Id), registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
+            await subscriptions.ReleaseLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(host.Definition.Id), registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

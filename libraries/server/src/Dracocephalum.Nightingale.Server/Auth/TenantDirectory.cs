@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 
 using Dracocephalum.Nightingale.Server.Data;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 

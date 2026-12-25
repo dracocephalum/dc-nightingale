@@ -1,5 +1,6 @@
 using Dracocephalum.Nightingale.Server.Auth;
 using Dracocephalum.Nightingale.Server.Data;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;

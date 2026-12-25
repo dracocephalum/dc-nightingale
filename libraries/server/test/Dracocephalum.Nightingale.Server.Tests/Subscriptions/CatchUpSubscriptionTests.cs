@@ -1,11 +1,12 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
+using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 
-namespace Dracocephalum.Nightingale.Server.Tests;
+namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
 
 /// <summary>
 /// The catch-up subscription a persistent subscription reads its stream through: on a plain
