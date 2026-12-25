@@ -105,7 +105,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Refusing_WithRetry_WhenTheGroupRetriesNothing_ShouldParkAtOnce()
+    public async Task Refusing_WithRetry_WhenThePersistentSubscriptionRetriesNothing_ShouldParkAtOnce()
     {
         // Arrange: no retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
@@ -277,7 +277,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Delivery_OfAnAllGroupFromTheEnd_ShouldWaitForTheTailThenDeliverWhatItBrings()
+    public async Task Delivery_OfAnAllPersistentSubscriptionFromTheEnd_ShouldWaitForTheTailThenDeliverWhatItBrings()
     {
         // Arrange: the head is 7 when the group starts, so the feed begins at 8. What comes after
         // is read either by the router, when the feed follows it before the advance, or by the
@@ -296,7 +296,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Delivery_OfAFilteredAllGroup_ShouldAdvanceTheCheckpointOverAStretchScannedAfterTheEventBeforeItIsDone()
+    public async Task Delivery_OfAFilteredAllPersistentSubscription_ShouldAdvanceTheCheckpointOverAStretchScannedAfterTheEventBeforeItIsDone()
     {
         // Arrange: a hundred positions of which one, at 40, is the group's. The scan's first window
         // ends at the event, and the window after it, which reports that it looked through 100 and
@@ -334,7 +334,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Delivery_OfAFilteredAllGroup_ShouldHoldTheCheckpointBelowEveryEventInFlightWhateverWasScannedPastIt()
+    public async Task Delivery_OfAFilteredAllPersistentSubscription_ShouldHoldTheCheckpointBelowEveryEventInFlightWhateverWasScannedPastIt()
     {
         // Arrange: the scan keeps the event at 40 and reports it looked through 100; the tail then
         // brings a shipment at 101, which the filter drops, and an order at 102, read by the
@@ -389,7 +389,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Delivery_OfAnOrdinalGroup_ShouldKeyTheCheckpointAndTheParkedRowByOrdinal()
+    public async Task Delivery_OfAnOrdinalPersistentSubscription_ShouldKeyTheCheckpointAndTheParkedRowByOrdinal()
     {
         // Arrange: a category group created under ordinal numbering, from the start; two numbered
         // events at sparse positions, and the sequencer level with the tail so the feed waits on it.
@@ -415,7 +415,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Delivery_OfAnOrdinalGroupFromTheEnd_ShouldStartAfterTheLastOrdinal()
+    public async Task Delivery_OfAnOrdinalPersistentSubscriptionFromTheEnd_ShouldStartAfterTheLastOrdinal()
     {
         // Arrange: the category's last ordinal is 4 when the group starts, so the feed begins at 5.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
@@ -574,7 +574,7 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
 
         // Act
         await sut.AcknowledgeAsync([first.Record.Id]);
-        var ended = await Should.ThrowAsync<GroupOwnedElsewhereException>(async () => await _consumer!.Outgoing.Reader.Completion.WaitAsync(Wait, TestContext.Current.CancellationToken));
+        var ended = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(async () => await _consumer!.Outgoing.Reader.Completion.WaitAsync(Wait, TestContext.Current.CancellationToken));
 
         // Assert: the consumer's call ends with who owns the group, and a late joiner is refused the same way.
         ended.Owner.ShouldBe("two");
@@ -680,9 +680,9 @@ public sealed partial class SubscriptionGroupRuntimeTests : IAsyncDisposable
     /// reads for. The router is made with the group, so it starts at the head as the test has set
     /// it, as a host's does at the first subscription.
     /// </summary>
-    private SubscriptionGroupRuntime Group(string stream, long checkpoint, int consumerBuffer, Func<GroupSettings, GroupSettings>? adjust = null)
+    private SubscriptionGroupRuntime Group(string stream, long checkpoint, int consumerBuffer, Func<PersistentSubscriptionSettings, PersistentSubscriptionSettings>? adjust = null)
     {
-        var settings = (adjust ?? (defaults => defaults))(GroupSettings.Default);
+        var settings = (adjust ?? (defaults => defaults))(PersistentSubscriptionSettings.Default);
         _router ??= new StreamRouter(_store, _tail, StringComparer.Ordinal);
         var runtime = new SubscriptionGroupRuntime(_store, _tail, _router, _groups, Me, _time, new SubscriptionGroupDefinition(stream, "g", settings, checkpoint));
         _consumer = runtime.Join(consumerBuffer, "one");

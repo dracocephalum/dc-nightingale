@@ -530,8 +530,8 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
 
         var holder = await _groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(_definition.Id), CancellationToken.None).ConfigureAwait(false);
         Fail(holder is null
-            ? new GroupOwnedElsewhereException(_definition.Stream, _definition.Group)
-            : new GroupOwnedElsewhereException(_definition.Stream, _definition.Group, holder.Owner, holder.Address));
+            ? new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Group)
+            : new PersistentSubscriptionOwnedElsewhereException(_definition.Stream, _definition.Group, holder.Owner, holder.Address));
     }
 
     private async Task WriteCheckpointIfDueAsync(bool force, CancellationToken cancellationToken)

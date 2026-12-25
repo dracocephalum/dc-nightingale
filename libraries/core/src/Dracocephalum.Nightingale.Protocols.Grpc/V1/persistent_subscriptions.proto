@@ -1,19 +1,17 @@
-// Persistent subscriptions: a named group over a stream whose checkpoint the
-// server keeps, delivering each event to a connected consumer until it is
+// Persistent subscriptions: a named subscription to a stream whose checkpoint
+// the server keeps, delivering each event to a connected consumer until it is
 // acknowledged, retrying or parking what is not.
 //
 // The shape follows the reference protocol: unary Create, Update, Delete,
-// GetInfo, List and ReplayParked, with ListParked, ListOutbox and SkipParked beside
-// them, and one bidirectional Read whose request stream carries the
+// GetInfo, List and ReplayParked, with ListParked, ListOutbox and SkipParked
+// beside them, and one bidirectional Read whose request stream carries the
 // options first and then acknowledgements, while the response stream carries
-// the confirmation and the events. A group runs in one server instance at a
-// time; see "Ownership" below. Numbers, names, bodies and errors are defined
-// in shared.proto and errors.proto.
+// the confirmation and the events. A subscription runs in one server instance
+// at a time; see "Ownership" below. Numbers, names, bodies and errors are
+// defined in shared.proto and errors.proto.
 //
-// The names here, "persistent subscription" and "group", are the reference
-// protocol's, kept on purpose so the contract reads as the one its callers
-// already know. The server's own types and tables say "subscription group"
-// for the same thing; the difference is deliberate, and it stops at the wire.
+// Below, "the subscription" is the persistent subscription. Its name is what
+// the reference protocol calls the group name.
 
 syntax = "proto3";
 
@@ -27,104 +25,108 @@ import "shared.proto";
 option csharp_namespace = "Dracocephalum.Nightingale.Protocols.Grpc.V1";
 
 service PersistentSubscriptions {
-  // Creates a group over a stream, $all or a virtual stream, with its
-  // settings, its starting position and its numbering. Errors: GROUP_EXISTS,
-  // INVALID_STREAM_NAME, ORDINALS_NOT_ENABLED, INVALID_ARGUMENT.
+  // Creates a subscription over a stream, $all or a virtual stream, with its
+  // settings, its starting position and its numbering. Errors:
+  // PERSISTENT_SUBSCRIPTION_EXISTS, INVALID_STREAM_NAME, ORDINALS_NOT_ENABLED,
+  // INVALID_ARGUMENT.
   rpc Create (CreateRequest) returns (CreateResponse);
 
-  // Changes a group's settings in place: its timeouts, its retry limit, its
-  // checkpoint bounds, its buffer size, its consumer limit and its strategy. A field left
-  // unset keeps its value. Where the group starts and how it is numbered
-  // are fixed when it is created: naming another value for either is
-  // refused, and a consumer that wants one deletes the group and creates it
-  // again. A connected consumer's call ends with GROUP_UPDATED, so it
-  // connects again under the new settings; the call is served by the
-  // instance that runs the group, and another refuses with its address, as
-  // for ReplayParked. Errors: GROUP_NOT_FOUND, GROUP_OWNED_ELSEWHERE,
+  // Changes a subscription's settings in place: its timeouts, its retry limit,
+  // its checkpoint bounds, its buffer size, its consumer limit and its
+  // strategy. A field left unset keeps its value. Where the subscription starts
+  // and how it is numbered are fixed when it is created: naming another value
+  // for either is refused, and a consumer that wants one deletes the
+  // subscription and creates it again. A connected consumer's call ends with
+  // PERSISTENT_SUBSCRIPTION_UPDATED, so it connects again under the new
+  // settings; the call is served by the instance that runs the subscription,
+  // and another refuses with its address, as for ReplayParked. Errors:
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND, PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE,
   // INVALID_STREAM_NAME, INVALID_ARGUMENT.
   rpc Update (UpdateRequest) returns (UpdateResponse);
 
-  // Deletes a group: its checkpoint and its parked messages go with it, and a
-  // connected consumer's call ends. Errors: GROUP_NOT_FOUND.
-  rpc Delete (DeleteGroupRequest) returns (DeleteGroupResponse);
+  // Deletes a subscription: its checkpoint and its parked messages go with it,
+  // and a connected consumer's call ends. Errors:
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND.
+  rpc Delete (DeletePersistentSubscriptionRequest) returns (DeletePersistentSubscriptionResponse);
 
-  // Describes one group: its settings, its checkpoint, what is parked and on
-  // its outbox, the last number of its stream, and where it runs. While a
-  // consumer is connected the answer comes from the instance that runs the
-  // group, which adds what only it knows; an instance asked for a group
-  // another runs refuses with that instance's address, as Read does. A group
-  // nobody runs is described by any instance. Errors: GROUP_NOT_FOUND,
-  // GROUP_OWNED_ELSEWHERE, INVALID_STREAM_NAME, INVALID_ARGUMENT.
+  // Describes one subscription: its settings, its checkpoint, what is parked
+  // and on its outbox, the last number of its stream, and where it runs. While
+  // a consumer is connected the answer comes from the instance that runs the
+  // subscription, which adds what only it knows; an instance asked for a
+  // subscription another runs refuses with that instance's address, as Read
+  // does. A subscription nobody runs is described by any instance. Errors:
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND, PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE,
+  // INVALID_STREAM_NAME, INVALID_ARGUMENT.
   rpc GetInfo (GetInfoRequest) returns (GetInfoResponse);
 
-  // Lists the groups, every one or those of one stream, each with what the
-  // store holds about it. Any instance answers, and none redirects: groups
-  // run in whichever instance their consumer reached, so no instance has
-  // them all in memory. A running group writes how it stands to the store
-  // each time it renews its lease, and the listing carries that: the live
-  // numbers as they were at as_of, a few seconds old. The groups the
-  // answering instance runs itself are the exception: their numbers are as
-  // of now, and from_owner says which is which. GetInfo gives them as they
-  // are now, for one group. Errors: INVALID_STREAM_NAME.
+  // Lists the subscriptions, every one or those of one stream, each with what
+  // the store holds about it. Any instance answers, and none redirects:
+  // subscriptions run in whichever instance their consumer reached, so no
+  // instance has them all in memory. A running subscription writes how it
+  // stands to the store each time it renews its lease, and the listing carries
+  // that: the live numbers as they were at as_of, a few seconds old. The
+  // subscriptions the answering instance runs itself are the exception: their
+  // numbers are as of now, and from_owner says which is which. GetInfo gives
+  // them as they are now, for one subscription. Errors: INVALID_STREAM_NAME.
   rpc List (ListRequest) returns (ListResponse);
 
-  // Connects a consumer to a group, one of as many as the group allows, and
-  // the group's events are shared among them by its strategy. The first
-  // request carries the options;
-  // every following request acknowledges or refuses delivered events. The
-  // first response is the confirmation; every following one is an event with
-  // its retry count. An event not acknowledged within the group's message
-  // timeout is redelivered; one refused with park, or retried past the
-  // group's limit, is parked. The call ends with GROUP_UPDATED when the
-  // group's settings are changed under it. Errors: GROUP_NOT_FOUND,
-  // GROUP_OWNED_ELSEWHERE, CONSUMER_LIMIT_REACHED, GROUP_UPDATED,
+  // Connects a consumer to a subscription, one of as many as the subscription
+  // allows, and the subscription's events are shared among them by its
+  // strategy. The first request carries the options; every following request
+  // acknowledges or refuses delivered events. The first response is the
+  // confirmation; every following one is an event with its retry count. An
+  // event not acknowledged within the subscription's message timeout is
+  // redelivered; one refused with park, or retried past the subscription's
+  // limit, is parked. The call ends with PERSISTENT_SUBSCRIPTION_UPDATED when
+  // the subscription's settings are changed under it. Errors:
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND, PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE,
+  // CONSUMER_LIMIT_REACHED, PERSISTENT_SUBSCRIPTION_UPDATED,
   // SEQUENCER_DISABLED, SEQUENCER_FAULTED, INVALID_ARGUMENT.
   rpc Read (stream PersistentReadRequest) returns (stream PersistentReadResponse);
 
-  // Moves parked messages to the group's outbox, from which they are
+  // Moves parked messages to the subscription's outbox, from which they are
   // delivered again ahead of the stream: all of them, one by its number, or
-  // every one below a number.
-  // A consumer connected to the instance that serves the call receives them
-  // at once; otherwise they are delivered at the next connection. Idempotent:
-  // a message already on the outbox is counted and left there. A message
-  // that fails again goes back to parked. Errors: GROUP_NOT_FOUND,
-  // PARKED_MESSAGE_NOT_FOUND.
+  // every one below a number. A consumer connected to the instance that serves
+  // the call receives them at once; otherwise they are delivered at the next
+  // connection. Idempotent: a message already on the outbox is counted and left
+  // there. A message that fails again goes back to parked. Errors:
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND, PARKED_MESSAGE_NOT_FOUND.
   rpc ReplayParked (ParkedMessagesRequest) returns (ReplayParkedResponse);
 
-  // Lists a group's parked messages in the order of their numbers, a page at
-  // a time: which event each is, why it was parked and at which retry
+  // Lists a subscription's parked messages in the order of their numbers, a
+  // page at a time: which event each is, why it was parked and at which retry
   // count. Any instance answers; the rows are the store's. Errors:
-  // GROUP_NOT_FOUND, INVALID_STREAM_NAME, INVALID_ARGUMENT.
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND, INVALID_STREAM_NAME, INVALID_ARGUMENT.
   rpc ListParked (ListMessagesRequest) returns (ListParkedResponse);
 
-  // Lists the messages on a group's outbox, the same way: parked messages a
-  // replay put back, not delivered yet. Errors: GROUP_NOT_FOUND,
-  // INVALID_STREAM_NAME, INVALID_ARGUMENT.
+  // Lists the messages on a subscription's outbox, the same way: parked
+  // messages a replay put back, not delivered yet. Errors:
+  // PERSISTENT_SUBSCRIPTION_NOT_FOUND, INVALID_STREAM_NAME, INVALID_ARGUMENT.
   rpc ListOutbox (ListMessagesRequest) returns (ListOutboxResponse);
 
-  // Removes parked messages for good, so the group never delivers them: all
-  // of them, one by its number, or every one below a number. The events
-  // stay in their streams; only the group's record of them goes. A message
-  // on the outbox is not parked and is not touched. Any instance answers.
-  // Errors: GROUP_NOT_FOUND, PARKED_MESSAGE_NOT_FOUND, INVALID_STREAM_NAME,
-  // INVALID_ARGUMENT.
+  // Removes parked messages for good, so the subscription never delivers them:
+  // all of them, one by its number, or every one below a number. The events
+  // stay in their streams; only the subscription's record of them goes. A
+  // message on the outbox is not parked and is not touched. Any instance
+  // answers. Errors: PERSISTENT_SUBSCRIPTION_NOT_FOUND,
+  // PARKED_MESSAGE_NOT_FOUND, INVALID_STREAM_NAME, INVALID_ARGUMENT.
   rpc SkipParked (ParkedMessagesRequest) returns (SkipParkedResponse);
 }
 
 message CreateRequest {
   string stream = 1;
-  string group = 2;
-  GroupSettings settings = 3;
+  string name = 2;
+  PersistentSubscriptionSettings settings = 3;
 }
 
 message CreateResponse {}
 
-// What the server keeps for a group. Defaults are the reference's where it
-// has them.
-message GroupSettings {
-  // Where the group starts: the first event, the next event after creation,
-  // or an explicit position (a revision for a stream, a position for $all and
-  // the virtual streams), inclusive. Default: end.
+// What the server keeps for a subscription. Defaults are the reference's where
+// it has them.
+message PersistentSubscriptionSettings {
+  // Where the subscription starts: the first event, the next event after
+  // creation, or an explicit position (a revision for a stream, a position for
+  // $all and the virtual streams), inclusive. Default: end.
   oneof start {
     google.protobuf.Empty from_start = 1;
     google.protobuf.Empty from_end = 2;
@@ -155,82 +157,83 @@ message GroupSettings {
   // is set, so that an Update can take a limit away again.
   optional int32 max_subscriber_count = 10;
 
-  // The kind of position the group's numbers are, fixed when the group is
-  // created: its start, its checkpoint, and the position a parked message
-  // is replayed by are all of this kind, and every event it delivers
-  // carries its ordinal under ORDINAL. See "Kinds of position" in shared.proto. Not
-  // stated, it is the stream's own, and a description of the group states
-  // it. A kind the stream is not read in is refused with INVALID_ARGUMENT,
-  // and ORDINAL with ORDINALS_NOT_ENABLED on a store without ordinals. A
-  // consumer that wants the other numbering creates another group.
+  // The kind of position the subscription's numbers are, fixed when the
+  // subscription is created: its start, its checkpoint, and the position a
+  // parked message is replayed by are all of this kind, and every event it
+  // delivers carries its ordinal under ORDINAL. See "Kinds of position" in
+  // shared.proto. Not stated, it is the stream's own, and a description of the
+  // subscription states it. A kind the stream is not read in is refused with
+  // INVALID_ARGUMENT, and ORDINAL with ORDINALS_NOT_ENABLED on a store without
+  // ordinals. A consumer that wants the other numbering creates another
+  // subscription.
   StreamPositionKind stream_position_kind = 11;
 
-  // How the group's events are shared among its consumers. Default
+  // How the subscription's events are shared among its consumers. Default
   // ROUND_ROBIN; see ConsumerStrategy in shared.proto. Changed through
   // Update like the other settings; the consumers connect again under it.
   ConsumerStrategy consumer_strategy = 12;
 
-  // What the group keeps of $all, by stream name or event type; unset for
-  // everything. $all only: STREAM_OPERATION_NOT_SUPPORTED on any other. Fixed when
-  // the group is created, since the checkpoint means what the filter kept;
-  // a consumer that wants another filter creates another group, and Update
-  // refuses one with INVALID_ARGUMENT. The checkpoint advances over a
-  // stretch the filter keeps nothing of, so a restart reads nothing twice.
-  // See Filter in shared.proto.
+  // What the subscription keeps of $all, by stream name or event type; unset
+  // for everything. $all only: STREAM_OPERATION_NOT_SUPPORTED on any other.
+  // Fixed when the subscription is created, since the checkpoint means what the
+  // filter kept; a consumer that wants another filter creates another
+  // subscription, and Update refuses one with INVALID_ARGUMENT. The checkpoint
+  // advances over a stretch the filter keeps nothing of, so a restart reads
+  // nothing twice. See Filter in shared.proto.
   Filter filter = 13;
 }
 
 message UpdateRequest {
   string stream = 1;
-  string group = 2;
+  string name = 2;
   // The settings to change; an unset field keeps its value.
-  GroupSettings settings = 3;
+  PersistentSubscriptionSettings settings = 3;
 }
 
 message UpdateResponse {
-  // The group's settings after the change, all of them.
-  GroupSettings settings = 1;
+  // The subscription's settings after the change, all of them.
+  PersistentSubscriptionSettings settings = 1;
 }
 
-message DeleteGroupRequest {
+message DeletePersistentSubscriptionRequest {
   string stream = 1;
-  string group = 2;
+  string name = 2;
 }
 
-message DeleteGroupResponse {}
+message DeletePersistentSubscriptionResponse {}
 
 message GetInfoRequest {
   string stream = 1;
-  string group = 2;
+  string name = 2;
 }
 
 message GetInfoResponse {
-  GroupInfo info = 1;
+  PersistentSubscriptionInfo info = 1;
 }
 
 message ListRequest {
-  // The stream whose groups are listed; empty lists every group.
+  // The stream whose subscriptions are listed; empty lists every subscription.
   string stream = 1;
 }
 
 message ListResponse {
-  // Ordered by stream, then by group.
-  repeated GroupInfo groups = 1;
+  // Ordered by stream, then by name.
+  repeated PersistentSubscriptionInfo persistent_subscriptions = 1;
 }
 
-// A group as the server describes it. Fields 1 to 9 are what the store
+// A subscription as the server describes it. Fields 1 to 9 are what the store
 // holds and are in every answer; last_known_position is only in the answer
 // of GetInfo.
-message GroupInfo {
-  // The names the group was created with.
+message PersistentSubscriptionInfo {
+  // The names the subscription was created with.
   string stream = 1;
-  string group = 2;
+  string name = 2;
 
-  GroupSettings settings = 3;
+  PersistentSubscriptionSettings settings = 3;
   google.protobuf.Timestamp created_at = 4;
 
-  // The last number every event up to which is done, in the group's
-  // numbering. Absent when the group has no checkpoint yet.
+  // The last number every event up to which is done, in the subscription's
+  // numbering. Absent when the subscription has no checkpoint yet.
   optional sint64 checkpoint = 5;
 
   // How many messages are parked, and how many wait on the outbox to be
@@ -238,24 +241,25 @@ message GroupInfo {
   int64 parked_count = 6;
   int64 outbox_count = 7;
 
-  // Whether an instance runs the group now, which it does while a consumer
-  // is connected, and where that instance is reached; empty when none runs
-  // it or it advertises no address.
+  // Whether an instance runs the subscription now, which it does while a
+  // consumer is connected, and where that instance is reached; empty when none
+  // runs it or it advertises no address.
   bool running = 8;
   string owner_address = 9;
 
-  // The last number of the group's stream, in the group's numbering. Absent
-  // when the stream holds nothing, and in List.
+  // The last number of the subscription's stream, in the subscription's
+  // numbering. Absent when the stream holds nothing, and in List.
   optional sint64 last_known_position = 10;
 
-  // How the running group stands. From GetInfo answered by the instance
-  // that runs the group it is as of now; in List, and from GetInfo answered
-  // by an instance that could not send the client to the owner, it is what
-  // the group last wrote to the store. Absent when the group is not running.
-  GroupLiveInfo live = 11;
+  // How the running subscription stands. From GetInfo answered by the instance
+  // that runs the subscription it is as of now; in List, and from GetInfo
+  // answered by an instance that could not send the client to the owner, it is
+  // what the subscription last wrote to the store. Absent when the subscription
+  // is not running.
+  PersistentSubscriptionLiveInfo live = 11;
 }
 
-message GroupLiveInfo {
+message PersistentSubscriptionLiveInfo {
   // When the consumer connected.
   google.protobuf.Timestamp connected_at = 1;
   // Events delivered and neither acknowledged nor refused yet, over every
@@ -265,8 +269,8 @@ message GroupLiveInfo {
   int32 awaiting_retry_count = 3;
   // How many delivered, unacknowledged events the consumer asked to hold.
   int32 consumer_buffer_size = 4;
-  // The group's checkpoint as the running group has it, which may be ahead
-  // of the one written to the store. Absent when there is none yet.
+  // The subscription's checkpoint as the running subscription has it, which may
+  // be ahead of the one written to the store. Absent when there is none yet.
   optional sint64 checkpoint = 5;
   // When the oldest event still in flight was delivered: a consumer that is
   // connected and not answering shows here. Absent when nothing is in flight.
@@ -275,9 +279,10 @@ message GroupLiveInfo {
   string consumer_address = 7;
   // When these numbers were taken.
   google.protobuf.Timestamp as_of = 8;
-  // Where these numbers came from: true when the instance that answered
-  // runs the group and read them from the running group, so they are as of
-  // now; false when they are what the group last wrote to the store.
+  // Where these numbers came from: true when the instance that answered runs
+  // the subscription and read them from the running subscription, so they are
+  // as of now; false when they are what the subscription last wrote to the
+  // store.
   bool from_owner = 9;
   // How many consumers are connected.
   int32 consumer_count = 10;
@@ -310,7 +315,7 @@ message PersistentReadRequest {
 
 message PersistentReadOptions {
   string stream = 1;
-  string group = 2;
+  string name = 2;
   // How many delivered, unacknowledged events the consumer holds at once; the
   // server sends no more until some are acknowledged. Default 10.
   int32 buffer_size = 3;
@@ -348,9 +353,9 @@ message PersistentReadResponse {
 
 message PersistentSubscriptionConfirmed {
   string subscription_id = 1;
-  // The group's checkpoint at that moment: the last position every event up
-  // to which is acknowledged; not set when nothing is yet. Of the group's
-  // kind, which is said beside it.
+  // The subscription's checkpoint at that moment: the last position every event
+  // up to which is acknowledged; not set when nothing is yet. Of the
+  // subscription's kind, which is said beside it.
   optional sint64 checkpoint = 2;
   StreamPositionKind stream_position_kind = 3;
 }
@@ -364,7 +369,7 @@ message PersistentEvent {
 
 message ParkedMessagesRequest {
   string stream = 1;
-  string group = 2;
+  string name = 2;
   oneof which {
     // Every parked message; a replay takes them in the order they were parked.
     google.protobuf.Empty all = 3;
@@ -374,7 +379,8 @@ message ParkedMessagesRequest {
     sint64 before = 5;
   }
   // The kind the caller states `position` or `before` to be; not stated, the
-  // group's. One that is not the group's is refused with INVALID_ARGUMENT.
+  // subscription's. One that is not the subscription's is refused with
+  // INVALID_ARGUMENT.
   StreamPositionKind stream_position_kind = 6;
 }
 
@@ -385,22 +391,22 @@ message ReplayParkedResponse {
 
 message ListMessagesRequest {
   string stream = 1;
-  string group = 2;
-  // Only messages above this number, in the group's numbering: the last
+  string name = 2;
+  // Only messages above this number, in the subscription's numbering: the last
   // number of the page before. Absent for the first page.
   optional sint64 after = 3;
   // The most messages to return: 100 when not set, 1000 at most.
   int32 limit = 4;
-  // The kind the caller states `after` to be; not stated, the group's. One
-  // that is not the group's is refused with INVALID_ARGUMENT.
+  // The kind the caller states `after` to be; not stated, the subscription's.
+  // One that is not the subscription's is refused with INVALID_ARGUMENT.
   StreamPositionKind stream_position_kind = 5;
 }
 
 message ParkedMessage {
-  // The message's position in what the group reads, the one ReplayParked
-  // and SkipParked take: a revision for a group over a stream, a sequence
-  // over $all or a virtual stream, an ordinal for a group created under
-  // ORDINAL. The listing says which.
+  // The message's position in what the subscription reads, the one ReplayParked
+  // and SkipParked take: a revision for a subscription over a stream, a
+  // sequence over $all or a virtual stream, an ordinal for a subscription
+  // created under ORDINAL. The listing says which.
   sint64 position = 1;
   string event_id = 2;
   // Why it was parked: the consumer's reason, or that its retries were spent.
@@ -410,19 +416,20 @@ message ParkedMessage {
   int32 retry_count = 4;
   google.protobuf.Timestamp parked_at = 5;
   // The event's sequence and its revision within its own stream,
-  // whichever the group counts by.
+  // whichever the subscription counts by.
   sint64 sequence = 6;
   sint64 revision = 7;
 }
 
 message ListParkedResponse {
   repeated ParkedMessage messages = 1;
-  // The kind every message's `position` is: the group's.
+  // The kind every message's `position` is: the subscription's.
   StreamPositionKind stream_position_kind = 2;
 }
 
 message OutboxMessage {
-  // The message's position in what the group reads, as a parked message's.
+  // The message's position in what the subscription reads, as a parked
+  // message's.
   sint64 position = 1;
   string event_id = 2;
   string reason = 3;
@@ -436,7 +443,7 @@ message OutboxMessage {
 
 message ListOutboxResponse {
   repeated OutboxMessage messages = 1;
-  // The kind every message's `position` is: the group's.
+  // The kind every message's `position` is: the subscription's.
   StreamPositionKind stream_position_kind = 2;
 }
 

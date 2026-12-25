@@ -33,7 +33,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     }
 
     [Fact]
-    public async Task Refusing_AnEventTheGroupDoesNotHold_ShouldChangeNothing()
+    public async Task Refusing_AnEventThePersistentSubscriptionDoesNotHold_ShouldChangeNothing()
     {
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
@@ -95,7 +95,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     }
 
     [Fact]
-    public async Task Delivery_OfAnAllGroup_ShouldReadAReplayedEventBackByItsPosition()
+    public async Task Delivery_OfAnAllPersistentSubscription_ShouldReadAReplayedEventBackByItsPosition()
     {
         // Arrange: the group stands at the head, so only the outbox has anything for it.
         var replayed = Record("orders-1", 5, 50);
@@ -114,7 +114,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     }
 
     [Fact]
-    public async Task Delivery_OfACategoryGroup_ShouldReadAReplayedEventBackByItsPosition()
+    public async Task Delivery_OfACategoryPersistentSubscription_ShouldReadAReplayedEventBackByItsPosition()
     {
         // Arrange: the group stands at the head, so only the outbox has anything for it.
         var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
@@ -134,7 +134,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     }
 
     [Fact]
-    public async Task Delivery_OfAnOrdinalGroup_ShouldReadAReplayedEventBackByItsOrdinalAndDropOneWithout()
+    public async Task Delivery_OfAnOrdinalPersistentSubscription_ShouldReadAReplayedEventBackByItsOrdinalAndDropOneWithout()
     {
         // Arrange: two messages on the outbox, one with the ordinal its event has and one from
         // before the group spoke ordinals, with none; the feed itself has nothing past ordinal 7.
@@ -162,7 +162,7 @@ public sealed partial class SubscriptionGroupRuntimeTests
     }
 
     [Fact]
-    public async Task Delivery_OfAStreamGroupFromTheEnd_ShouldStartAfterTheLastRevision()
+    public async Task Delivery_OfAStreamPersistentSubscriptionFromTheEnd_ShouldStartAfterTheLastRevision()
     {
         // Arrange: the stream's last revision is 4 when the group starts, so the feed begins at 5.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, long.MaxValue, 1, A<CancellationToken>._))

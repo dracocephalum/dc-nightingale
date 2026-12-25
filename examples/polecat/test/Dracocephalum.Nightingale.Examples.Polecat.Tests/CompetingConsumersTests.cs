@@ -36,7 +36,7 @@ public sealed class CompetingConsumersTests(SharedRun.Fixture fixture)
         live.InFlightCount.ShouldBe(0);
 
         // The update ended both calls and changed the strategy, nothing else.
-        report.EndedWith.ShouldBe([nameof(GroupUpdatedException), nameof(GroupUpdatedException)]);
+        report.EndedWith.ShouldBe([nameof(PersistentSubscriptionUpdatedException), nameof(PersistentSubscriptionUpdatedException)]);
         report.Updated.ConsumerStrategy.ShouldBe(ConsumerStrategy.RoundRobin);
         report.Updated.Start.ShouldBe(StreamPosition.Sequence.Start);
 

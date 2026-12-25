@@ -1,6 +1,6 @@
 namespace Dracocephalum.Nightingale;
 
-/// <summary>The group already has as many consumers as it allows.</summary>
+/// <summary>The persistent subscription already has as many consumers as it allows.</summary>
 public sealed class ConsumerLimitReachedException : InvalidOperationException
 {
     /// <summary>Initializes a new instance of the <see cref="ConsumerLimitReachedException"/> class.</summary>
@@ -15,7 +15,7 @@ public sealed class ConsumerLimitReachedException : InvalidOperationException
         : base(message)
     {
         Stream = string.Empty;
-        Group = string.Empty;
+        PersistentSubscription = string.Empty;
     }
 
     /// <summary>Initializes a new instance of the <see cref="ConsumerLimitReachedException"/> class.</summary>
@@ -25,22 +25,22 @@ public sealed class ConsumerLimitReachedException : InvalidOperationException
         : base(message, innerException)
     {
         Stream = string.Empty;
-        Group = string.Empty;
+        PersistentSubscription = string.Empty;
     }
 
     /// <summary>Initializes a new instance of the <see cref="ConsumerLimitReachedException"/> class.</summary>
     /// <param name="stream">The stream.</param>
-    /// <param name="group">The group.</param>
-    public ConsumerLimitReachedException(string stream, string group)
-        : base($"The group already has as many consumers as it allows. Stream '{stream}', group '{group}'.")
+    /// <param name="name">The persistent subscription's name.</param>
+    public ConsumerLimitReachedException(string stream, string name)
+        : base($"The persistent subscription already has as many consumers as it allows. Stream '{stream}', persistent subscription '{name}'.")
     {
         Stream = stream;
-        Group = group;
+        PersistentSubscription = name;
     }
 
     /// <summary>Gets the stream.</summary>
     public string Stream { get; }
 
-    /// <summary>Gets the group.</summary>
-    public string Group { get; }
+    /// <summary>Gets the persistent subscription's name.</summary>
+    public string PersistentSubscription { get; }
 }

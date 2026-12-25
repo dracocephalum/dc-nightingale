@@ -839,13 +839,13 @@ transports at once and of a client that can fall back between them.
   explicit expectation, the stored events from that revision on are compared
   with the batch by id, and an exact match returns the original result. Event
   ids are not enforced unique.
-- **Names** come in two vocabularies, on purpose. The contract, the wire and
-  the client say "persistent subscription" and "group", as the reference
-  does, so they read as the contract their callers already know:
-  `GroupSettings`, `GroupExistsException`, `GROUP_NOT_FOUND`. The server's
-  own types and tables say "subscription group" for the same thing:
-  `SubscriptionGroupRepository`, `SubscriptionParkedEvent`. The difference stops
-  at the wire, and each contract type says so where it is declared.
+- **Names** say "persistent subscription" for the thing, and never "group":
+  `PersistentSubscriptionSettings`, `PersistentSubscriptionExistsException`,
+  `PERSISTENT_SUBSCRIPTION_NOT_FOUND`. What the reference calls the group
+  name is the persistent subscription's name. The contract, the wire and the
+  client say so already; the server's own types and tables still say
+  "subscription group", `SubscriptionGroupRepository`, until they are renamed
+  (`TODO.md`, *Naming review*).
 - **Data access** lives in a `Data` folder and namespace: the contexts, their
   entities, and the migrations under `Data/Migrations`. A context exposes
   every table it maps through a set named for its entity, the class name or

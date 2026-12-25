@@ -16,8 +16,8 @@ public static class Scenario
 {
     /// <summary>What the run observed, in the order the steps happened.</summary>
     /// <param name="Made">The names of the credentials the administrator created, in order.</param>
-    /// <param name="ReaderRefusal">How the user's attempt to create a group ended.</param>
-    /// <param name="OperatorCreated">Whether the ops credential created the group.</param>
+    /// <param name="ReaderRefusal">How the user's attempt to create a persistent subscription ended.</param>
+    /// <param name="OperatorCreated">Whether the ops credential created the persistent subscription.</param>
     /// <param name="ReaderReadAfterPasswordChange">Whether the user read the stream under its new password.</param>
     /// <param name="Tenant">The second tenant, made during the run.</param>
     /// <param name="BoundRefusal">How the bound credential's read of the scenario's own tenant ended.</param>
@@ -86,7 +86,7 @@ public static class Scenario
             operatorCreated = (await asOperator.Client.ListPersistentSubscriptionsAsync("orders-1", cancellationToken).ConfigureAwait(false)).Count == 1;
         }
 
-        await output.WriteLineAsync($"4. The user tried to create a group and was refused: {readerRefusal}; the ops credential created it.").ConfigureAwait(false);
+        await output.WriteLineAsync($"4. The user tried to create a persistent subscription and was refused: {readerRefusal}; the ops credential created it.").ConfigureAwait(false);
 
         bool readerReadAfterChange;
         await using (var asReader = server.ConnectAs("reader", "reader-password-12"))

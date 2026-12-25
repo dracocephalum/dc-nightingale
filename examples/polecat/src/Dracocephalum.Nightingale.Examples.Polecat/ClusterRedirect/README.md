@@ -9,11 +9,11 @@ Creates a tenant of its own in the run's database and starts a second server
 instance over that database beside the run's, each on a loopback port of its
 own in the program's process, and drives them through two clients working in
 the tenant:
-append two events and create a group with room for one consumer through the
+append two events and create a persistent subscription with room for one consumer through the
 second instance, which any instance serves; connect a consumer to the first instance, which then runs the
-group and writes its address on the group's lease; ask the second instance for
+persistent subscription and writes its address on the subscription's lease; ask the second instance for
 a second consumer and see the client sent to the first and refused there,
-where the group's limit is kept; replay the parked message through the second
+where the persistent subscription's limit is kept; replay the parked message through the second
 instance and see the client sent to the first, where the consumer receives it
 at once; and open a third client from one connection string naming both
 instances, which reads the stream from each in rotation. Then it disposes the consumer.

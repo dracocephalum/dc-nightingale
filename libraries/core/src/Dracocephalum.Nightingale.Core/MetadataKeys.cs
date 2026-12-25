@@ -3,7 +3,7 @@ namespace Dracocephalum.Nightingale;
 /// <summary>
 /// The metadata properties the server understands, all strings a caller writes into an event's
 /// metadata. The first two the store keeps in columns of their own and gives back in the
-/// metadata, and a persistent-subscription group pinned by correlation goes by the first; the
+/// metadata, and a persistent subscription pinned by correlation goes by the first; the
 /// third stays among the other keys and describes the event's binary data.
 /// </summary>
 public static class MetadataKeys

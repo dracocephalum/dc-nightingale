@@ -1,7 +1,7 @@
 # catch-up-subscription
 
 Two catch-up subscriptions against a Nightingale server, then a filtered one
-and a filtered persistent group over `$all`, as a program that narrates each
+and a filtered persistent subscription over `$all`, as a program that narrates each
 step and as a test that asserts the same run.
 
 ## What it does
@@ -17,9 +17,9 @@ position order. Then it subscribes to `$all` from the start with a filter on
 the event type, `EventTypeFilter.Prefix("order_")`, and sees the three orders
 delivered, the shipment left out, and a checkpoint carrying the shipment's
 position, so a consumer's position moves past what the filter did not keep;
-and it creates a persistent group over `$all` with a filter on the stream
+and it creates a persistent subscription over `$all` with a filter on the stream
 name, `StreamFilter.Prefix("orders-")`, consumes and acknowledges the three
-orders, and reads the group's checkpoint standing at the shipment's position
+orders, and reads the persistent subscription's checkpoint standing at the shipment's position
 too. Then it disposes the subscriptions.
 The scenario's test runs exactly the same code and asserts the report it
 returns.

@@ -30,7 +30,7 @@ public sealed class PersistentSubscriptionTests(SharedRun.Fixture fixture)
         report.CheckpointOnReturn.ShouldBe(StreamPosition.Revision.From(2));
         report.ReplayedType.ShouldBe("order_paid");
 
-        // While the second consumer waited: the group ran, at the address the client used, with
+        // While the second consumer waited: the subscription ran, at the address the client used, with
         // its checkpoint at the stream's last revision, one message parked and nothing in flight.
         report.Info.Running.ShouldBeTrue();
         report.Info.OwnerAddress.ShouldNotBeNull();

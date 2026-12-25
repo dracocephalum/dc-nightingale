@@ -35,15 +35,15 @@ public static class Scenarios
             "category-ordinals",
             "the virtual streams by ordinal: dense numbers, and the holes a delete leaves",
             CategoryOrdinals.Scenario.RunAsync,
-            report => $"Done: ordinals {string.Join(", ", report.Ordinals)} read, {string.Join(", ", report.AfterDelete)} after the delete; live ordinal {report.LiveOrdinal}; the group's checkpoint {report.GroupCheckpoint}."),
+            report => $"Done: ordinals {string.Join(", ", report.Ordinals)} read, {string.Join(", ", report.AfterDelete)} after the delete; live ordinal {report.LiveOrdinal}; the persistent subscription's checkpoint {report.PersistentCheckpoint}."),
         ExampleScenario.Create(
             "cluster-redirect",
-            "two instances over one store: a group runs on one, the other sends the client there",
+            "two instances over one store: a persistent subscription runs on one, the other sends the client there",
             ClusterRedirect.Scenario.RunAsync,
             report => $"Done: the second consumer was refused as {report.SecondConsumerRefusal}; {report.Replayed} replayed through the other instance and the {report.ReplayedType} arrived at once."),
         ExampleScenario.Create(
             "competing-consumers",
-            "two consumers on one group: pinned streams, both ended by an update, a leaver's event handed over",
+            "two consumers on one persistent subscription: pinned streams, both ended by an update, a leaver's event handed over",
             CompetingConsumers.Scenario.RunAsync,
             report => $"Done: {report.PinnedDelivered} events pinned over {report.PinnedStreams[0].Count} and {report.PinnedStreams[1].Count} streams; both ended with {report.EndedWith[0]}; the leaver's event was handed over with retry count {report.QuickReceived[^1].RetryCount}."),
         ExampleScenario.Create(
@@ -58,9 +58,9 @@ public static class Scenarios
             report => $"Done: the transfer committed whole; refused on stale revisions for {report.StaleConflicts.Count} streams and by its check once frozen, {report.FrozenConflict}."),
         ExampleScenario.Create(
             "persistent-subscription",
-            "a group: consume with acknowledgements, retry and park, replay, resume from the checkpoint",
+            "a persistent subscription: consume with acknowledgements, retry and park, replay, resume from the checkpoint",
             PersistentSubscription.Scenario.RunAsync,
-            report => $"Done: {report.Delivered.Count} delivered, one parked and replayed as {report.ReplayedType}; the group ended at checkpoint {report.CheckpointOnReturn}."),
+            report => $"Done: {report.Delivered.Count} delivered, one parked and replayed as {report.ReplayedType}; the persistent subscription ended at checkpoint {report.CheckpointOnReturn}."),
         ExampleScenario.Create(
             "reset-archive-delete",
             "reset hides a stream until its next append, archive hides it everywhere, delete frees its name; the default server only resets",

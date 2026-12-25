@@ -9,7 +9,7 @@ Creates a tenant of its own in the run's database and drives the run's
 server, hosted in the program's own process on a loopback port, through the
 client as the built-in administrator, whose password is the server's
 configuration: create an ops credential and a user bound to the scenario's
-tenant, see the user refused a group's creation and the ops credential
+tenant, see the user refused a persistent subscription's creation and the ops credential
 allowed it, have the user change its own password and read under the new
 one, create a second tenant and a credential bound to it, see that credential
 refused when it names the first tenant, have it append to `orders-1` in its

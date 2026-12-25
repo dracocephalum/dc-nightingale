@@ -17,10 +17,10 @@ end and be confirmed at ordinal 2; delete `orders-1`, append to `orders-3`,
 and see the subscription deliver ordinal 3, never one the deleted stream
 held; then read the category again and see ordinals 2 and 3 with the holes
 skipped and the range still counting from 0. Then it creates a
-persistent-subscription group over the category under ordinal numbering,
+persistent subscription over the category under ordinal numbering,
 from the start, acknowledges the two events it delivers as ordinals 2 and 3,
 reconnects and is confirmed at checkpoint 3, an ordinal, because the
-numbering is the group's for life.
+numbering is the persistent subscription's for life.
 The scenario's test runs exactly the same code and asserts the report it
 returns.
 

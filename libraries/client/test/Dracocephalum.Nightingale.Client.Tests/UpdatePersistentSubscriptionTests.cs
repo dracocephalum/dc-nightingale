@@ -8,8 +8,8 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Client.Tests;
 
 /// <summary>
-/// Changing a group's settings over scripted unary calls: what the client sends and leaves out,
-/// that it follows the owner's address once, and what a consumer is told when its group changes.
+/// Changing a persistent subscription's settings over scripted unary calls: what the client sends and leaves out,
+/// that it follows the owner's address once, and what a consumer is told when its persistent subscription changes.
 /// </summary>
 public sealed class UpdatePersistentSubscriptionTests
 {
@@ -18,9 +18,9 @@ public sealed class UpdatePersistentSubscriptionTests
     {
         // Arrange: the settings object says ordinal from the start; neither is the update's to change.
         var asked = new List<UpdateRequest>();
-        var after = GroupSettings.Default with { Start = StreamPosition.From(3), MaxRetryCount = 7 };
+        var after = PersistentSubscriptionSettings.Default with { Start = StreamPosition.From(3), MaxRetryCount = 7 };
         var invoker = Answering(asked, new UpdateResponse { Settings = after.ToWire() });
-        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.Start, MaxRetryCount = 7, MessageTimeout = TimeSpan.FromSeconds(5) };
+        var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.Start, MaxRetryCount = 7, MessageTimeout = TimeSpan.FromSeconds(5) };
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -29,24 +29,24 @@ public sealed class UpdatePersistentSubscriptionTests
         // Assert
         var request = asked.ShouldHaveSingleItem();
         request.Stream.ShouldBe("orders-1");
-        request.Group.ShouldBe("billing");
-        request.Settings.StartCase.ShouldBe(Protocols.Grpc.V1.GroupSettings.StartOneofCase.None);
+        request.Name.ShouldBe("billing");
+        request.Settings.StartCase.ShouldBe(Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.None);
         request.Settings.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Any);
         request.Settings.MaxRetryCount.ShouldBe(7);
         request.Settings.MessageTimeout.ToTimeSpan().ShouldBe(TimeSpan.FromSeconds(5));
-        request.Settings.BufferSize.ShouldBe(GroupSettings.Default.BufferSize);
+        request.Settings.BufferSize.ShouldBe(PersistentSubscriptionSettings.Default.BufferSize);
         result.ShouldBe(after);
     }
 
     [Fact]
-    public async Task Update_WhenTheGroupRunsElsewhereWithAnAddress_ShouldMakeTheChangeThereOnce()
+    public async Task Update_WhenThePersistentSubscriptionRunsElsewhereWithAnAddress_ShouldMakeTheChangeThereOnce()
     {
         // Arrange
         var front = A.Fake<CallInvoker>();
         A.CallTo(() => front.AsyncUnaryCall(A<Method<UpdateRequest, UpdateResponse>>._, A<string?>._, A<CallOptions>._, A<UpdateRequest>._))
-            .ReturnsLazily(_ => Unary(Task.FromException<UpdateResponse>(Failure(StatusCode.Unavailable, "GROUP_OWNED_ELSEWHERE", ("stream", "orders-1"), ("group", "billing"), ("owner", "node-2"), ("address", "http://node-2:5000/")))));
+            .ReturnsLazily(_ => Unary(Task.FromException<UpdateResponse>(Failure(StatusCode.Unavailable, "PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("owner", "node-2"), ("address", "http://node-2:5000/")))));
         var askedOfOwner = new List<UpdateRequest>();
-        var owner = Answering(askedOfOwner, new UpdateResponse { Settings = GroupSettings.Default.ToWire() });
+        var owner = Answering(askedOfOwner, new UpdateResponse { Settings = PersistentSubscriptionSettings.Default.ToWire() });
         var redirectedTo = new List<Uri>();
         await using var sut = new NightingaleClient(front, address =>
         {
@@ -55,26 +55,26 @@ public sealed class UpdatePersistentSubscriptionTests
         });
 
         // Act
-        await sut.UpdatePersistentSubscriptionAsync("orders-1", "billing", GroupSettings.Default, TestContext.Current.CancellationToken);
+        await sut.UpdatePersistentSubscriptionAsync("orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken);
 
         // Assert
         redirectedTo.ShouldBe([new Uri("http://node-2:5000/")]);
-        askedOfOwner.ShouldHaveSingleItem().Group.ShouldBe("billing");
+        askedOfOwner.ShouldHaveSingleItem().Name.ShouldBe("billing");
     }
 
     [Fact]
-    public void GroupUpdated_ShouldMapToItsExceptionWithTheGroupsNames()
+    public void PersistentSubscriptionUpdated_ShouldMapToItsExceptionWithThePersistentSubscriptionsNames()
     {
-        // Arrange: what a consumer's call ends with when its group's settings change.
-        var failure = Failure(StatusCode.Aborted, "GROUP_UPDATED", ("stream", "orders-1"), ("group", "billing"));
+        // Arrange: what a consumer's call ends with when its persistent subscription's settings change.
+        var failure = Failure(StatusCode.Aborted, "PERSISTENT_SUBSCRIPTION_UPDATED", ("stream", "orders-1"), ("persistent_subscription", "billing"));
 
         // Act
         var mapped = NightingaleErrorMapping.ToException(failure);
 
         // Assert
-        var updated = mapped.ShouldBeOfType<GroupUpdatedException>();
+        var updated = mapped.ShouldBeOfType<PersistentSubscriptionUpdatedException>();
         updated.Stream.ShouldBe("orders-1");
-        updated.Group.ShouldBe("billing");
+        updated.PersistentSubscription.ShouldBe("billing");
     }
 
     private static CallInvoker Answering(List<UpdateRequest> asked, UpdateResponse response)

@@ -7,13 +7,13 @@ using Grpc.Core;
 namespace Dracocephalum.Nightingale.Client;
 
 /// <summary>
-/// A consumer connected to a persistent-subscription group. Events arrive through a one-slot
+/// A consumer connected to a persistent subscription. Events arrive through a one-slot
 /// channel, each with the number of times it was delivered before, and the consumer answers for
 /// every one with <see cref="AckAsync"/> or <see cref="NackAsync"/>; an event left unanswered is
-/// redelivered after the group's message timeout. Enumerate the subscription itself for the
+/// redelivered after the subscription's message timeout. Enumerate the subscription itself for the
 /// events, or <see cref="Messages"/> for the confirmation as well; one or the other, once.
-/// Disposal leaves the group cleanly: the server is told, applies whatever the consumer last
-/// asked for, and hands what the consumer still had in flight to the group's other consumers
+/// Disposal leaves the subscription cleanly: the server is told, applies whatever the consumer last
+/// asked for, and hands what the consumer still had in flight to the subscription's other consumers
 /// at once, rather than after the message timeout.
 /// </summary>
 public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscriptionMessage.Recorded>, IAsyncDisposable
@@ -24,19 +24,19 @@ public sealed class PersistentSubscription : IAsyncEnumerable<PersistentSubscrip
     private readonly SemaphoreSlim _writing = new(1, 1);
     private readonly Task _pump;
 
-    internal PersistentSubscription(string stream, string group, AsyncDuplexStreamingCall<PersistentReadRequest, PersistentReadResponse> call, CancellationToken cancellationToken)
+    internal PersistentSubscription(string stream, string name, AsyncDuplexStreamingCall<PersistentReadRequest, PersistentReadResponse> call, CancellationToken cancellationToken)
     {
         Stream = stream;
-        Group = group;
+        Name = name;
         _call = call;
         _pump = PumpAsync(cancellationToken);
     }
 
-    /// <summary>Gets the stream the group is over.</summary>
+    /// <summary>Gets the stream the subscription is over.</summary>
     public string Stream { get; }
 
-    /// <summary>Gets the group name.</summary>
-    public string Group { get; }
+    /// <summary>Gets the persistent subscription's name.</summary>
+    public string Name { get; }
 
     /// <summary>Gets the confirmation, known once the first message arrives.</summary>
     public Task<PersistentSubscriptionMessage.Confirmed> Confirmed => _confirmed.Task;

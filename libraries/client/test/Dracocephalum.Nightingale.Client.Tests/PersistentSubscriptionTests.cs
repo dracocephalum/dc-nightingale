@@ -39,7 +39,7 @@ public sealed class PersistentSubscriptionTests
         // Assert
         (await subscription.Confirmed).ShouldBe(new PersistentSubscriptionMessage.Confirmed("p-1", 4));
         delivered.Select(message => (message.Record.Revision, message.RetryCount)).ShouldBe([(5, 0), (6, 2)]);
-        sent[0].Options.ShouldSatisfyAllConditions(options => options.Stream.ShouldBe("orders-1"), options => options.Group.ShouldBe("billing"), options => options.BufferSize.ShouldBe(7));
+        sent[0].Options.ShouldSatisfyAllConditions(options => options.Stream.ShouldBe("orders-1"), options => options.Name.ShouldBe("billing"), options => options.BufferSize.ShouldBe(7));
         sent.Skip(1).Select(request => request.Ack.Ids.Single()).ShouldBe(delivered.Select(message => message.Record.Id.ToString("D")));
     }
 
@@ -115,26 +115,26 @@ public sealed class PersistentSubscriptionTests
     }
 
     [Fact]
-    public async Task Subscribe_WhenTheGroupIsOwnedElsewhereWithoutAnAddress_ShouldFailNamingTheOwner()
+    public async Task Subscribe_WhenThePersistentSubscriptionIsOwnedElsewhereWithoutAnAddress_ShouldFailNamingTheOwner()
     {
         // Arrange: the owner advertised no address, so there is nowhere to go.
-        var (invoker, _) = DuplexRead([], Failure(StatusCode.Unavailable, "GROUP_OWNED_ELSEWHERE", ("stream", "orders-1"), ("group", "billing"), ("owner", "node-2"), ("address", string.Empty)));
+        var (invoker, _) = DuplexRead([], Failure(StatusCode.Unavailable, "PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("owner", "node-2"), ("address", string.Empty)));
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var exception = await Should.ThrowAsync<GroupOwnedElsewhereException>(() => sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(() => sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         exception.Owner.ShouldBe("node-2");
-        exception.Group.ShouldBe("billing");
+        exception.PersistentSubscription.ShouldBe("billing");
         exception.Address.ShouldBeNull();
     }
 
     [Fact]
-    public async Task Subscribe_WhenTheGroupIsOwnedElsewhereWithAnAddress_ShouldGoThereOnce()
+    public async Task Subscribe_WhenThePersistentSubscriptionIsOwnedElsewhereWithAnAddress_ShouldGoThereOnce()
     {
         // Arrange: the first instance refuses and names the owner's address; the owner confirms.
-        var (front, _) = DuplexRead([], Failure(StatusCode.Unavailable, "GROUP_OWNED_ELSEWHERE", ("stream", "orders-1"), ("group", "billing"), ("owner", "node-2"), ("address", "http://node-2:5000/")));
+        var (front, _) = DuplexRead([], Failure(StatusCode.Unavailable, "PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("owner", "node-2"), ("address", "http://node-2:5000/")));
         var (owner, ownerRequests) = DuplexRead([new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "s-2", Checkpoint = 4 } }]);
         var redirectedTo = new List<Uri>();
         await using var sut = new NightingaleClient(front, address =>
@@ -151,7 +151,7 @@ public sealed class PersistentSubscriptionTests
         confirmed.SubscriptionId.ShouldBe("s-2");
         confirmed.Checkpoint.ShouldBe(StreamPosition.From(4));
         redirectedTo.ShouldBe([new Uri("http://node-2:5000/")]);
-        ownerRequests.ShouldHaveSingleItem().Options.Group.ShouldBe("billing");
+        ownerRequests.ShouldHaveSingleItem().Options.Name.ShouldBe("billing");
     }
 
     private static RecordedEvent Recorded(string stream, long revision, long position) => new()

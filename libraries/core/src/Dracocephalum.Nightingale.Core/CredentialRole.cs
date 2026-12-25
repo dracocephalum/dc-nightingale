@@ -11,7 +11,7 @@ public enum CredentialRole
     /// <summary>Reads, appends and subscribes.</summary>
     User = 0,
 
-    /// <summary>Plus management of persistent-subscription groups and of streams: create, update, delete, replay, skip, tombstone.</summary>
+    /// <summary>Plus management of persistent subscriptions and of streams: create, update, delete, replay, skip, tombstone.</summary>
     Ops = 1,
 
     /// <summary>Plus management of credentials; globally, of tenants too.</summary>

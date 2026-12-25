@@ -34,7 +34,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         if (await context.SubscriptionGroups.AnyAsync(row => row.TenantId == tenantId && row.Stream == group.Stream && row.Name == group.Group, cancellationToken).ConfigureAwait(false))
         {
-            throw new GroupExistsException(group.Stream, group.Group);
+            throw new PersistentSubscriptionExistsException(group.Stream, group.Group);
         }
 
         var settings = group.Settings;
@@ -70,7 +70,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
             await using var check = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             if (await check.SubscriptionGroups.AnyAsync(row => row.TenantId == tenantId && row.Stream == group.Stream && row.Name == group.Group, cancellationToken).ConfigureAwait(false))
             {
-                throw new GroupExistsException(group.Stream, group.Group);
+                throw new PersistentSubscriptionExistsException(group.Stream, group.Group);
             }
 
             throw new ValueTooLongException("stream or group name", exception);
@@ -93,7 +93,7 @@ internal sealed class SubscriptionGroupRepository(IDbContextFactory<NightingaleD
     }
 
     /// <inheritdoc/>
-    public async Task<bool> UpdateSettingsAsync(Guid groupId, GroupSettings settings, CancellationToken cancellationToken)
+    public async Task<bool> UpdateSettingsAsync(Guid groupId, PersistentSubscriptionSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);

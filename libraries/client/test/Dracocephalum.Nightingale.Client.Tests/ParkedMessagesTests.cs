@@ -7,7 +7,7 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Client.Tests;
 
 /// <summary>
-/// Listing, skipping and replaying a group's parked messages over scripted unary calls: what the
+/// Listing, skipping and replaying a persistent subscription's parked messages over scripted unary calls: what the
 /// client asks and what it makes of the answer.
 /// </summary>
 public sealed class ParkedMessagesTests
@@ -32,7 +32,7 @@ public sealed class ParkedMessagesTests
 
         // Assert
         page.ShouldHaveSingleItem().ShouldBe(new ParkedMessageInfo(8, EventId, "poison", 2, At, 900, 3));
-        asked[0].ShouldBe(new ListMessagesRequest { Stream = "$ce-orders", Group = "billing", After = 7, Limit = 25 });
+        asked[0].ShouldBe(new ListMessagesRequest { Stream = "$ce-orders", Name = "billing", After = 7, Limit = 25 });
         asked[1].HasAfter.ShouldBeFalse();
         asked[1].Limit.ShouldBe(100);
     }
@@ -78,7 +78,7 @@ public sealed class ParkedMessagesTests
     public async Task Skip_WhenTheOneIsNotParked_ShouldFailAsNotFound()
     {
         // Arrange
-        var info = new Google.Rpc.ErrorInfo { Domain = "nightingale", Reason = "PARKED_MESSAGE_NOT_FOUND", Metadata = { ["stream"] = "orders-1", ["group"] = "billing", ["position"] = "9" } };
+        var info = new Google.Rpc.ErrorInfo { Domain = "nightingale", Reason = "PARKED_MESSAGE_NOT_FOUND", Metadata = { ["stream"] = "orders-1", ["persistent_subscription"] = "billing", ["position"] = "9" } };
         var failure = new Google.Rpc.Status { Code = (int)StatusCode.NotFound, Message = "PARKED_MESSAGE_NOT_FOUND", Details = { Any.Pack(info) } }.ToRpcException();
         var invoker = A.Fake<CallInvoker>();
         A.CallTo(() => invoker.AsyncUnaryCall(A<Method<ParkedMessagesRequest, SkipParkedResponse>>._, A<string?>._, A<CallOptions>._, A<ParkedMessagesRequest>._))
@@ -102,7 +102,7 @@ public sealed class ParkedMessagesTests
 
         // Assert
         replayed.ShouldBe(3);
-        asked.ShouldHaveSingleItem().ShouldBe(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", Before = 5 });
+        asked.ShouldHaveSingleItem().ShouldBe(new ParkedMessagesRequest { Stream = "orders-1", Name = "billing", Before = 5 });
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public sealed class ParkedMessagesTests
         // Assert
         all.ShouldBe(2);
         asked.Select(request => request.WhichCase).ShouldBe([ParkedMessagesRequest.WhichOneofCase.All, ParkedMessagesRequest.WhichOneofCase.Position]);
-        (asked[1].Stream, asked[1].Group, asked[1].Position).ShouldBe(("orders-1", "billing", 7L));
+        (asked[1].Stream, asked[1].Name, asked[1].Position).ShouldBe(("orders-1", "billing", 7L));
     }
 
     private static CallInvoker Answering<TRequest, TResponse>(List<TRequest> asked, TResponse response)

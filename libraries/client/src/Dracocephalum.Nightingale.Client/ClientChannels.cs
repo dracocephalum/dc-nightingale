@@ -33,7 +33,7 @@ internal static class ClientChannels
         }
 
         // Every instance serves every call, so the instances are used in rotation and one that is
-        // down is passed over; a group that runs elsewhere is the server's to point at.
+        // down is passed over; a persistent subscription that runs elsewhere is the server's to point at.
         var options = BuildChannelOptions(settings, settings.Tls);
         options.Credentials = settings.Tls ? ChannelCredentials.SecureSsl : ChannelCredentials.Insecure;
         options.ServiceConfig = new ServiceConfig { LoadBalancingConfigs = { new RoundRobinConfig() } };
@@ -47,7 +47,7 @@ internal static class ClientChannels
         return GrpcChannel.ForAddress($"static:///{ClusterAuthority}", options);
     }
 
-    /// <summary>Opens a channel to one instance, such as the one a server said runs a group.</summary>
+    /// <summary>Opens a channel to one instance, such as the one a server said runs a persistent subscription.</summary>
     /// <param name="address">The instance's address.</param>
     /// <returns>The channel, which owns its handler.</returns>
     public static GrpcChannel OpenTo(NightingaleClientSettings settings, Uri address) =>

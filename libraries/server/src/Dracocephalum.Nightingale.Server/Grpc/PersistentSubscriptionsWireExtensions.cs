@@ -7,13 +7,13 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 internal static class PersistentSubscriptionsWireExtensions
 {
     /// <summary>What the store holds about a group, in its wire form.</summary>
-    public static GroupInfo ToInfo(this SubscriptionGroupSummary summary)
+    public static Protocols.Grpc.V1.PersistentSubscriptionInfo ToInfo(this SubscriptionGroupSummary summary)
     {
         var definition = summary.Definition;
-        var info = new GroupInfo
+        var info = new Protocols.Grpc.V1.PersistentSubscriptionInfo
         {
             Stream = definition.Stream,
-            Group = definition.Group,
+            Name = definition.Group,
             Settings = definition.Settings.ToWire(),
             CreatedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(summary.CreatedAt),
             ParkedCount = summary.ParkedCount,
@@ -31,9 +31,9 @@ internal static class PersistentSubscriptionsWireExtensions
     }
 
     /// <summary>How a running group stands, in its wire form.</summary>
-    public static GroupLiveInfo ToLiveInfo(this SubscriptionGroupLive live, bool fromOwner)
+    public static Protocols.Grpc.V1.PersistentSubscriptionLiveInfo ToLiveInfo(this SubscriptionGroupLive live, bool fromOwner)
     {
-        var info = new GroupLiveInfo
+        var info = new Protocols.Grpc.V1.PersistentSubscriptionLiveInfo
         {
             ConnectedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(live.ConnectedAt),
             InFlightCount = live.InFlightCount,

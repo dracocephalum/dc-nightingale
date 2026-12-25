@@ -38,7 +38,7 @@ public sealed class TenantStoresTests
     }
 
     [Fact]
-    public void GetGroupsOrGetTail_UnderTheWildcardOrWithoutOne_ShouldRefuse()
+    public void GetPersistentSubscriptionsOrGetTail_UnderTheWildcardOrWithoutOne_ShouldRefuse()
     {
         // Arrange
         var sut = new TenantStores(_streams, _groups, _tail);
