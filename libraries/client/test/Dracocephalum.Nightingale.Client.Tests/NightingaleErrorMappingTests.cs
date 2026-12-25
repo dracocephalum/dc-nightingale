@@ -40,7 +40,7 @@ public sealed class NightingaleErrorMappingTests
     [InlineData("STREAM_DELETED", typeof(StreamDeletedException))]
     [InlineData("STREAM_NOT_FOUND", typeof(StreamNotFoundException))]
     [InlineData("INVALID_STREAM_NAME", typeof(ArgumentException))]
-    [InlineData("FILTER_NOT_ALLOWED", typeof(ArgumentException))]
+    [InlineData("STREAM_OPERATION_NOT_SUPPORTED", typeof(NotSupportedException))]
     [InlineData("INVALID_ARGUMENT", typeof(ArgumentException))]
     public void ToException_WhenReasonIsKnown_ShouldMapToItsException(string reason, System.Type expected)
     {

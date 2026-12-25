@@ -25,14 +25,10 @@ internal sealed record SubscriptionGroupDefinition(string Stream, string Group, 
 
     /// <summary>
     /// Says the kind of position the group goes by, which is the number of a parked message it is
-    /// addressed by: the ordinal under ordinal numbering, else the sequence position over
-    /// <c>$all</c> or a virtual stream, else the revision.
+    /// addressed by: ordinals where the group was created by ordinal, and else the kind its
+    /// stream is read in, which the stream's name says as it does for a read.
     /// </summary>
     /// <returns>The kind; never <see cref="StreamPositionKind.Any"/>.</returns>
     public StreamPositionKind GetPositionKind() =>
-        Settings.Start.Kind == StreamPositionKind.Ordinal
-            ? StreamPositionKind.Ordinal
-            : StreamNames.IsReserved(Stream)
-                ? StreamPositionKind.Sequence
-                : StreamPositionKind.Revision;
+        Settings.Start.Kind == StreamPositionKind.Ordinal ? StreamPositionKind.Ordinal : StreamDescriptor.Parse(Stream).PositionKind;
 }

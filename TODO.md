@@ -106,20 +106,18 @@ before the client for each stream is built (`PLANNED.md`). Nothing here
 changes what the gateway does. The first two come before the client's
 rebuild, which they make a re-shaping and no more.
 
-- **What a stream can do is decided in eight places, and they disagree.**
-  Both gRPC services, the group's definition and its runtime, the catch-up
-  subscription and Core's `StreamNames` each hold a part of it. Core takes
-  an ordinal on `$de` that the server refuses; two refusals name three kinds
-  of virtual stream where six can be read; a group's kind is found from its
-  name by one rule and a stream's by another. Close by: one internal type in
-  the server, made once from a name, that holds the stream's shape, its
-  kinds of position and what it takes (an append, a filter, a group, its
-  metadata), each with its refusal; both services ask it, and the planned
-  call for a stream's capabilities answers from it. `ResolvePositionKind`
-  and `ResolvePosition` then leave Core. The read and the subscription state
-  their kind on the wire first, in `StreamRange` and
-  `SubscriptionConfirmed`, as a group's answers already do, so the client
-  reads no name to learn it.
+- **The client still reads a stream's name to learn its kind of position.**
+  The server now judges a name in one place, `StreamDescriptor`, which both
+  services, the group's definition and its runtime and the catch-up
+  subscription ask, and refuses what a stream does not take with one reason,
+  `STREAM_OPERATION_NOT_SUPPORTED`. Core's `StreamNames.ResolvePositionKind`
+  and `ResolvePosition` are left for the client alone, which checks a stated
+  kind before the call and gives what it hands back its kind by the name.
+  Close by: the read and the subscription state their kind on the wire, in
+  `StreamRange` and `SubscriptionConfirmed`, as a group's answers already
+  do; the client takes it from there, and the two methods leave Core. The
+  planned call for a stream's capabilities (`PLANNED.md`) answers from the
+  descriptor.
 - **Groups have no manager.** Tenants and credentials each have one, for
   whichever transport carries the request; a group's lease, its owner and
   its host's start and stop are worked by the gRPC service, which hands its

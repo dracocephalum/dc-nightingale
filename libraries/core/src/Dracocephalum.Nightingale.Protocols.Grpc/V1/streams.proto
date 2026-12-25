@@ -19,8 +19,8 @@ option csharp_namespace = "Dracocephalum.Nightingale.Protocols.Grpc.V1";
 
 service Streams {
   // A bounded read, or a subscription, over a stream, $all, or a virtual
-  // stream. Errors: STREAM_DELETED, INVALID_STREAM_NAME, FILTER_NOT_ALLOWED,
-  // ORDINALS_NOT_ENABLED, SEQUENCER_DISABLED, SEQUENCER_FAULTED,
+  // stream. Errors: STREAM_DELETED, INVALID_STREAM_NAME,
+  // STREAM_OPERATION_NOT_SUPPORTED, ORDINALS_NOT_ENABLED, SEQUENCER_DISABLED, SEQUENCER_FAULTED,
   // INVALID_ARGUMENT. A stream with no events is not
   // an error: the first and only response is stream_not_found.
   rpc Read (ReadRequest) returns (stream ReadResponse);

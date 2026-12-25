@@ -171,7 +171,7 @@ message GroupSettings {
   ConsumerStrategy consumer_strategy = 12;
 
   // What the group keeps of $all, by stream name or event type; unset for
-  // everything. $all only: FILTER_NOT_ALLOWED on any other stream. Fixed when
+  // everything. $all only: STREAM_OPERATION_NOT_SUPPORTED on any other. Fixed when
   // the group is created, since the checkpoint means what the filter kept;
   // a consumer that wants another filter creates another group, and Update
   // refuses one with INVALID_ARGUMENT. The checkpoint advances over a

@@ -26,13 +26,18 @@ enum ErrorReason {
   // stream, expected, actual (actual is -1 when the stream does not exist).
   ERROR_REASON_REVISION_CONFLICT = 3;
 
-  // INVALID_ARGUMENT. Empty, too long, or a reserved name used where a plain
-  // stream is required. metadata: stream.
+  // INVALID_ARGUMENT. Empty, too long, or reserved and none of the reserved
+  // names there are. metadata: stream.
   ERROR_REASON_INVALID_STREAM_NAME = 4;
 
-  // INVALID_ARGUMENT. A filter was sent for a stream other than $all.
-  // metadata: stream.
-  ERROR_REASON_FILTER_NOT_ALLOWED = 5;
+  // INVALID_ARGUMENT. The stream does not take the operation, by what its
+  // name is a name of: an append to a virtual stream, a filter on a stream
+  // other than $all, ordinals of a plain stream. The same call is refused
+  // however often it is made. metadata: stream, operation (append, reset,
+  // archive, delete, metadata, filter, read_by_ordinal or
+  // persistent_subscription). Any call that names a stream may be
+  // refused so, though its own list of errors does not say it.
+  ERROR_REASON_STREAM_OPERATION_NOT_SUPPORTED = 5;
 
   // INVALID_ARGUMENT. The append carries more events than the server takes
   // in one append; nothing was written. The caller sends them in several

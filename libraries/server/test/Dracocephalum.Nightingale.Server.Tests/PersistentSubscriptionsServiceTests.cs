@@ -137,7 +137,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Create_WithAFilterOnAnythingButAll_ShouldRefuseAsNotAllowedBeforeTouchingTheStore()
+    public async Task Create_WithAFilterOnAnythingButAll_ShouldRefuseAsNotSupportedBeforeTouchingTheStore()
     {
         // Arrange
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
@@ -148,7 +148,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Assert
         onAStream.StatusCode.ShouldBe(StatusCode.InvalidArgument);
-        onAStream.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("FILTER_NOT_ALLOWED");
+        onAStream.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
         unrunnable.StatusCode.ShouldBe(StatusCode.InvalidArgument);
         unrunnable.Status.Detail.ShouldContain("regular expression");
         A.CallTo(() => _groups.CreateAsync(A<SubscriptionGroupDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
@@ -167,6 +167,24 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Assert
         exception.StatusCode.ShouldBe(StatusCode.FailedPrecondition);
         exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("ORDINALS_NOT_ENABLED");
+        A.CallTo(() => _groups.CreateAsync(A<SubscriptionGroupDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task Create_OverAMetadataStream_ShouldRefuseAsNotSupportedNamingTheOperation()
+    {
+        // Arrange
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+
+        // Act
+        var exception = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(new CreateRequest { Stream = "$$orders-1", Group = "billing" }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        exception.StatusCode.ShouldBe(StatusCode.InvalidArgument);
+        var info = exception.GetRpcStatus()?.GetDetail<ErrorInfo>();
+        info?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
+        info?.Metadata["stream"].ShouldBe("$$orders-1");
+        info?.Metadata["operation"].ShouldBe("persistent_subscription");
         A.CallTo(() => _groups.CreateAsync(A<SubscriptionGroupDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 

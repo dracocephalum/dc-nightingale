@@ -16,12 +16,12 @@ namespace Dracocephalum.Nightingale.Server;
 /// <param name="store">The store the catch-up pages are read from.</param>
 /// <param name="tail">The tail whose head the catch-up reads up to and whose advance is waited for.</param>
 /// <param name="router">The router the stream's events come through once the subscription has caught up.</param>
-/// <param name="stream">The stream name: a stream, <c>$all</c> or a virtual stream.</param>
+/// <param name="stream">The stream: a stream, <c>$all</c> or a virtual stream.</param>
 /// <param name="from">Where to begin, inclusive: a revision for a stream, a sequence position for <c>$all</c> or a virtual stream, an ordinal where <paramref name="kind"/> says so.</param>
 /// <param name="pageSize">How many events one store call asks for.</param>
 /// <param name="kind">The kind of position <paramref name="from"/> and the subscription's numbers are; ordinals only for a virtual stream.</param>
 /// <param name="filter">What to keep of <c>$all</c>; <see langword="null"/> for everything, and for any other stream.</param>
-internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, StreamRouter router, string stream, long from, int pageSize, StreamPositionKind kind, EventFilter? filter)
+internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, StreamRouter router, StreamDescriptor stream, long from, int pageSize, StreamPositionKind kind, EventFilter? filter)
 {
     /// <summary>
     /// The most positions one scan of <c>$all</c> under a filter examines: what bounds a call over
@@ -34,18 +34,18 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// <returns>The events, in order, without end; under a filter, the stretches examined that held none for it as checkpoints.</returns>
     public IAsyncEnumerable<CatchUpSubscriptionMessage> ReadAsync(CancellationToken cancellationToken)
     {
-        if (stream == StreamNames.All)
+        if (stream.Shape == StreamShape.All)
         {
             return filter is null
                 ? FollowBySequencePosition(null, cancellationToken)
                 : FollowAllWithFilter(filter, cancellationToken);
         }
 
-        if (StreamNames.TryParseVirtual(stream, out var virtualStream))
+        if (stream.Shape == StreamShape.Virtual)
         {
             return kind == StreamPositionKind.Ordinal
-                ? FollowByOrdinal(virtualStream, cancellationToken)
-                : FollowBySequencePosition(virtualStream, cancellationToken);
+                ? FollowByOrdinal(stream.Virtual, cancellationToken)
+                : FollowBySequencePosition(stream.Virtual, cancellationToken);
         }
 
         return FollowPlainStream(cancellationToken);
@@ -62,10 +62,10 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
         var next = from;
         while (true)
         {
-            using var following = router.Follow(stream);
+            using var following = router.Follow(stream.Name);
             while (true)
             {
-                var page = await store.ReadAsync(stream, Direction.Forwards, next, pageSize, cancellationToken).ConfigureAwait(false);
+                var page = await store.ReadAsync(stream.Name, Direction.Forwards, next, pageSize, cancellationToken).ConfigureAwait(false);
                 if (page is null)
                 {
                     break;

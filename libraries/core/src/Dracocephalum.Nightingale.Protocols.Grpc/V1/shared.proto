@@ -212,7 +212,8 @@ enum ExpectedRevision {
 }
 
 // Narrows a read of $all. A filter on any other stream name is rejected with
-// FILTER_NOT_ALLOWED; $ce- and $et- are themselves filters over $all.
+// STREAM_OPERATION_NOT_SUPPORTED; $ce- and $et- are themselves filters over
+// $all.
 message Filter {
   // Exactly one of the two.
   oneof kind {
