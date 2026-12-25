@@ -60,8 +60,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Append(cancellationToken: TestContext.Current.CancellationToken);
         await call.RequestStream.WriteAsync(new AppendRequest { Options = new AppendOptions { Stream = "orders-1", ExpectedRevision = -2 } }, TestContext.Current.CancellationToken);
-        await call.RequestStream.WriteAsync(new AppendRequest { Event = new ProposedEvent { Id = Guid.NewGuid().ToString("D"), EventType = "order_placed", Data = Google.Protobuf.ByteString.CopyFromUtf8("{}") } }, TestContext.Current.CancellationToken);
-        await call.RequestStream.CompleteAsync();
+        await call.RequestStream.WriteLastAsync(new AppendRequest { Event = new ProposedEvent { Id = Guid.NewGuid().ToString("D"), EventType = "order_placed", Data = Google.Protobuf.ByteString.CopyFromUtf8("{}") } });
 
         // Act
         var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseAsync);
@@ -283,8 +282,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Act
         using var call = client.Append(cancellationToken: TestContext.Current.CancellationToken);
         await call.RequestStream.WriteAsync(new AppendRequest { Options = new AppendOptions { Stream = "orders-1", ExpectedRevision = 3 } }, TestContext.Current.CancellationToken);
-        await call.RequestStream.WriteAsync(new AppendRequest { Event = Proposed(Guid.NewGuid(), "order_paid", "{}") }, TestContext.Current.CancellationToken);
-        await call.RequestStream.CompleteAsync();
+        await call.RequestStream.WriteLastAsync(new AppendRequest { Event = Proposed(Guid.NewGuid(), "order_paid", "{}") });
         var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseAsync);
 
         // Assert
@@ -360,8 +358,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Act
         using var call = client.Append(cancellationToken: TestContext.Current.CancellationToken);
-        await call.RequestStream.WriteAsync(new AppendRequest { Event = Proposed(Guid.NewGuid(), "order_paid", "{}") }, TestContext.Current.CancellationToken);
-        await call.RequestStream.CompleteAsync();
+        await call.RequestStream.WriteLastAsync(new AppendRequest { Event = Proposed(Guid.NewGuid(), "order_paid", "{}") });
         var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseAsync);
 
         // Assert
@@ -377,14 +374,8 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Act
         using var call = client.Append(cancellationToken: TestContext.Current.CancellationToken);
-        await call.RequestStream.WriteAsync(new AppendRequest { Options = new AppendOptions { Stream = "$all", ExpectedRevision = -2 } }, TestContext.Current.CancellationToken);
-
-        // The server refuses on the first message, so completing the request can be what fails.
-        var exception = await Should.ThrowAsync<RpcException>(async () =>
-        {
-            await call.RequestStream.CompleteAsync();
-            await call.ResponseAsync;
-        });
+        await call.RequestStream.WriteLastAsync(new AppendRequest { Options = new AppendOptions { Stream = "$all", ExpectedRevision = -2 } });
+        var exception = await Should.ThrowAsync<RpcException>(async () => await call.ResponseAsync);
 
         // Assert
         exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
