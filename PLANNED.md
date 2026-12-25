@@ -1063,13 +1063,20 @@ requests that create and delete, saying that the thing being there already,
 or not being there, is no error. The rest is as it is, and the adapter for
 the reference's protocol is not touched by any of it.
 
+**Decided since.**
+
+- **The flat methods go**, once the new ones do everything they did. There
+  are no users to keep them for, and two shapes are twice the surface to
+  test and to document.
+- **The names are `StreamClient` and `PersistentSubscriptionClient`.**
+- **The server's reason for an operation a stream does not take is
+  `STREAM_OPERATION_NOT_SUPPORTED`**, with the stream and the operation,
+  which the client gives as a `NotSupportedException`. Built: the server
+  refuses so from the one place it judges a name, `StreamDescriptor`.
+
 **Not decided.**
 
-- Whether the flat methods go, or stay as a thin layer over the new ones.
-- The names: `StreamClient`, `PersistentSubscriptionClient`, and the members
-  of what `GetCapabilitiesAsync()` gives.
-- The reason the server gives for an operation a stream does not support, so
-  that the client tells it from a malformed request.
+- The members of what `GetCapabilitiesAsync()` gives.
 - A helper a layer above, that folds a stream into an aggregate and appends
   with the revision it read: a feature of its own, and not what a stream's
   client is named for, since the store takes no view of what a stream holds.

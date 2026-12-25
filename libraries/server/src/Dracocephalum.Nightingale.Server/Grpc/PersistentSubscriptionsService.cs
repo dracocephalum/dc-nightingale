@@ -38,7 +38,8 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         ArgumentNullException.ThrowIfNull(context);
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var stream = RequireReadableStreamName(request.Stream);
+        var described = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription);
+        var stream = described.Name;
         var group = RequireGroupName(request.Group);
         GroupSettings settings;
         try
@@ -55,37 +56,21 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             throw NightingaleErrors.InvalidArgument(exception.Message);
         }
 
-        // The filter, like the numbering, is the group's for life, so it is checked once, here,
-        // the way a read checks it: on $all only.
-        if (settings.Filter is not null && stream != StreamNames.All)
+        // The filter and the kind of position the group's numbers are in are the group's for life,
+        // so each is checked once, here, the way a read checks it, and the kind is kept with the
+        // start: the stream's own where none was stated.
+        if (settings.Filter is not null)
         {
-            throw NightingaleErrors.FilterNotAllowed(stream);
+            described.RequireSupport(StreamOperation.Filter);
         }
 
-        // The kind of position the group's numbers are is the group's for life, so it is checked
-        // once, here, the way a read checks it, and kept with the start: the stream's own where
-        // none was stated.
-        if (settings.Start.Kind == StreamPositionKind.Ordinal)
+        var kind = described.ResolveKind(settings.Start.Kind);
+        if (kind == StreamPositionKind.Ordinal && !stores.GetStreams(TenantScope.Default).OrdinalsEnabled)
         {
-            if (!StreamNames.TryParseVirtual(stream, out var numbered) || !numbered.HasOrdinals)
-            {
-                throw NightingaleErrors.InvalidArgument("Ordinal numbering applies to $ce-, $et- and $mde streams only.");
-            }
-
-            if (!stores.GetStreams(TenantScope.Default).OrdinalsEnabled)
-            {
-                throw NightingaleErrors.OrdinalsNotEnabled(stream);
-            }
+            throw NightingaleErrors.OrdinalsNotEnabled(stream);
         }
 
-        try
-        {
-            settings = settings with { Start = StreamNames.ResolvePosition(stream, settings.Start) };
-        }
-        catch (ArgumentException exception)
-        {
-            throw NightingaleErrors.InvalidArgument(exception.Message);
-        }
+        settings = settings with { Start = settings.Start.ToKind(kind) };
 
         try
         {
@@ -185,7 +170,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         ArgumentNullException.ThrowIfNull(context);
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var stream = RequireReadableStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var group = RequireGroupName(request.Group);
         if (!await groups.DeleteAsync(stream, group, context.CancellationToken).ConfigureAwait(false))
         {
@@ -202,7 +187,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         ArgumentNullException.ThrowIfNull(context);
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var stream = RequireReadableStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var group = RequireGroupName(request.Group);
         var summary = await groups.DescribeAsync(stream, group, context.CancellationToken).ConfigureAwait(false)
             ?? throw NightingaleErrors.GroupNotFound(stream, group);
@@ -241,7 +226,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         ArgumentNullException.ThrowIfNull(context);
         var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var stream = request.Stream.Length == 0 ? null : RequireReadableStreamName(request.Stream);
+        var stream = request.Stream.Length == 0 ? null : StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var response = new ListResponse();
         foreach (var summary in await groups.ListAsync(stream, context.CancellationToken).ConfigureAwait(false))
         {
@@ -388,7 +373,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
 
         var options = requestStream.Current.Options;
-        var stream = RequireReadableStreamName(options.Stream);
+        var stream = StreamRequests.DescribeStream(options.Stream, StreamOperation.PersistentSubscription).Name;
         var group = RequireGroupName(options.Group);
         var buffer = options.BufferSize > 0 ? options.BufferSize : 10;
         var definition = await groups.GetAsync(stream, group, cancellationToken).ConfigureAwait(false)
@@ -404,7 +389,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         // A group numbered by ordinal delivers nothing while its sequence is not numbered: refused
         // with the reason, as a subscription by ordinal is. One that stops later ends its
         // consumers with the reason through the group's own failure.
-        if (definition.Settings.Start.Kind == StreamPositionKind.Ordinal && GetTail(definition).NumberingStopped is { } stopped && NightingaleErrors.TryTranslate(stopped, out var refused))
+        if (definition.GetPositionKind() == StreamPositionKind.Ordinal && GetTail(definition).NumberingStopped is { } stopped && NightingaleErrors.TryTranslate(stopped, out var refused))
         {
             throw refused;
         }
@@ -504,7 +489,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     /// </summary>
     private static async Task<SubscriptionGroupDefinition> GroupAsync(ISubscriptionGroupRepository groups, string streamName, string groupName, CancellationToken cancellationToken)
     {
-        var stream = RequireReadableStreamName(streamName);
+        var stream = StreamRequests.DescribeStream(streamName, StreamOperation.PersistentSubscription).Name;
         var group = RequireGroupName(groupName);
         return await groups.GetAsync(stream, group, cancellationToken).ConfigureAwait(false)
             ?? throw NightingaleErrors.GroupNotFound(stream, group);
@@ -518,15 +503,16 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         var store = GetStreams(definition);
         var tail = GetTail(definition);
-        if (StreamNames.TryParseVirtual(definition.Stream, out var virtualStream))
+        var stream = StreamDescriptor.Parse(definition.Stream);
+        if (stream.Shape == StreamShape.Virtual)
         {
-            var head = definition.Settings.Start.Kind == StreamPositionKind.Ordinal
-                ? await store.GetOrdinalRangeAsync(virtualStream, cancellationToken).ConfigureAwait(false)
-                : await store.GetVirtualStreamRangeAsync(virtualStream, tail.Head, cancellationToken).ConfigureAwait(false);
+            var head = definition.GetPositionKind() == StreamPositionKind.Ordinal
+                ? await store.GetOrdinalRangeAsync(stream.Virtual, cancellationToken).ConfigureAwait(false)
+                : await store.GetVirtualStreamRangeAsync(stream.Virtual, tail.Head, cancellationToken).ConfigureAwait(false);
             return head?.Last.Value;
         }
 
-        if (definition.Stream == StreamNames.All)
+        if (stream.Shape == StreamShape.All)
         {
             return tail.Head > 0 ? tail.Head : null;
         }
@@ -540,29 +526,6 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             // A group outlives its stream; a deleted stream has no last number to report.
             return null;
         }
-    }
-
-    private static string RequireReadableStreamName(string stream)
-    {
-        if (string.IsNullOrEmpty(stream))
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, "empty");
-        }
-
-        if (stream.Length > StreamsService.MaxStreamNameLength)
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, $"longer than {StreamsService.MaxStreamNameLength} characters");
-        }
-
-        // A metadata stream, $$<stream>, is refused here though it can be read and followed: a
-        // group over it would be numbered as the reserved names are, by position, and nobody has
-        // asked for one.
-        if (StreamNames.IsReserved(stream) && stream != StreamNames.All && !StreamNames.TryParseVirtual(stream, out _))
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, "reserved and not $all, $ce-<category>, $et-<event type>, $de or $mde");
-        }
-
-        return stream;
     }
 
     private static string RequireGroupName(string group)

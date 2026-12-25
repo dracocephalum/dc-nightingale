@@ -24,9 +24,6 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// <param name="options">The common settings: how far the host lets a stream be taken away.</param>
 internal sealed class StreamsService(ITenantStores stores, StreamRouters routers, TimeProvider timeProvider, NightingaleOptionsBase options) : Streams.StreamsBase
 {
-    /// <summary>The longest stream name the store column holds.</summary>
-    public const int MaxStreamNameLength = 250;
-
     /// <summary>
     /// How many events one store call asks for. Small enough that a slow consumer never makes the
     /// server hold a large page in memory, large enough that a full read is not one call per event.
@@ -57,17 +54,16 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         var store = stores.GetStreams(scope);
         var tail = stores.GetTail(scope);
 
-        var stream = RequireValidStreamName(request.Stream);
-        var all = stream == StreamNames.All;
-        var isVirtual = StreamNames.TryParseVirtual(stream, out var virtualStream);
+        var described = StreamRequests.DescribeStream(request.Stream);
+        var stream = described.Name;
+        var all = described.Shape == StreamShape.All;
+        var isVirtual = described.Shape == StreamShape.Virtual;
+        var virtualStream = described.Virtual;
         EventFilter? filter = null;
         var checkpointInterval = DefaultCheckpointInterval;
         if (request.Filter is not null)
         {
-            if (!all)
-            {
-                throw NightingaleErrors.FilterNotAllowed(stream);
-            }
+            described.RequireSupport(StreamOperation.Filter);
 
             try
             {
@@ -86,18 +82,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
 
         // The kind of position the request states is the stream's own or, for a virtual stream,
         // ordinals; one the stream is not read in is refused before anything is read.
-        var stated = request.StreamPositionKind.ToStreamPositionKind();
-        var ordinal = stated == StreamPositionKind.Ordinal;
-        if (!ordinal && stated != StreamPositionKind.Any && stated != StreamNames.GetPositionKind(stream))
-        {
-            throw NightingaleErrors.InvalidArgument($"The stream '{stream}' is not read in positions of the kind {stated}.");
-        }
-
-        if (ordinal && !(isVirtual && virtualStream.HasOrdinals))
-        {
-            throw NightingaleErrors.InvalidArgument("Ordinal numbering applies to $ce-, $et- and $mde streams only.");
-        }
-
+        var ordinal = described.ResolveKind(request.StreamPositionKind.ToStreamPositionKind()) == StreamPositionKind.Ordinal;
         if (ordinal && !store.OrdinalsEnabled)
         {
             throw NightingaleErrors.OrdinalsNotEnabled(stream);
@@ -194,7 +179,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         }
 
         var appendOptions = requestStream.Current.Options;
-        var stream = RequirePlainStreamName(appendOptions.Stream);
+        var stream = StreamRequests.DescribeStream(appendOptions.Stream, StreamOperation.Append).Name;
         var expected = ToStreamState(appendOptions.ExpectedRevision);
 
         var events = new List<EventData>();
@@ -279,7 +264,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             {
                 case AppendToStreamsRequest.ContentOneofCase.Stream:
                     Close();
-                    open = (RequirePlainStreamName(part.Stream.Stream), ToStreamState(part.Stream.ExpectedRevision), []);
+                    open = (StreamRequests.DescribeStream(part.Stream.Stream, StreamOperation.Append).Name, ToStreamState(part.Stream.ExpectedRevision), []);
                     break;
                 case AppendToStreamsRequest.ContentOneofCase.Event when open is { } stream:
                     if (eventCount == options.MaxEventsPerAppend)
@@ -294,7 +279,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                     throw NightingaleErrors.InvalidArgument("An event of an append to several streams follows the header of its stream.");
                 case AppendToStreamsRequest.ContentOneofCase.Metadata:
                     Close();
-                    appends.Add(new StreamAppend.OfMetadata(RequireMetadataStreamName(part.Metadata.Stream), ToStreamState(part.Metadata.ExpectedRevision), ToStreamMetadata(part.Metadata.Metadata)));
+                    appends.Add(new StreamAppend.OfMetadata(StreamRequests.DescribeStream(part.Metadata.Stream, StreamOperation.Metadata).Name, ToStreamState(part.Metadata.ExpectedRevision), ToStreamMetadata(part.Metadata.Metadata)));
                     break;
                 case AppendToStreamsRequest.ContentOneofCase.Check:
                     Close();
@@ -303,7 +288,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
                         throw NightingaleErrors.InvalidArgument($"An append to several streams carries at most {options.MaxEventsPerAppend} checks.");
                     }
 
-                    checks.Add(new StreamCheck(RequirePlainStreamName(part.Check.Stream), ToStreamState(part.Check.ExpectedRevision)));
+                    checks.Add(new StreamCheck(StreamRequests.DescribeStream(part.Check.Stream, StreamOperation.Append).Name, ToStreamState(part.Check.ExpectedRevision)));
                     break;
                 default:
                     throw NightingaleErrors.InvalidArgument("Every message of an append to several streams carries a stream's header, an event, a metadata set or a check.");
@@ -355,7 +340,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         // A write of metadata, authorized as a set of it is: it hides, removes nothing, and is
         // undone by setting the metadata, so no deletion level stands in its way.
         var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
-        var stream = RequirePlainStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Reset).Name;
         var result = await RunDeletionAsync(stream, () => store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken)).ConfigureAwait(false);
         return new ResetResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
@@ -367,7 +352,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         ArgumentNullException.ThrowIfNull(context);
         var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.Ops, TenantAccess.Write).ConfigureAwait(false));
 
-        var stream = RequirePlainStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Archive).Name;
         RequireDeletionLevel(stream, DeletionLevel.Archive);
         return await RunDeletionAsync(stream, async () =>
         {
@@ -383,7 +368,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         ArgumentNullException.ThrowIfNull(context);
         var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.Ops, TenantAccess.Write).ConfigureAwait(false));
 
-        var stream = RequirePlainStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Delete).Name;
         RequireDeletionLevel(stream, DeletionLevel.Delete);
         return await RunDeletionAsync(stream, async () =>
         {
@@ -399,7 +384,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         ArgumentNullException.ThrowIfNull(context);
         var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Read).ConfigureAwait(false));
 
-        var stream = RequireMetadataStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var result = await store.GetStreamMetadataAsync(stream, context.CancellationToken).ConfigureAwait(false);
         return new GetStreamMetadataResponse { Revision = result.Revision, Metadata = result.Metadata.ToWire(), Reset = result.Reset };
     }
@@ -411,7 +396,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         ArgumentNullException.ThrowIfNull(context);
         var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
 
-        var stream = RequireMetadataStreamName(request.Stream);
+        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var expected = ToStreamState(request.ExpectedRevision);
         StreamMetadata metadata;
         try
@@ -546,61 +531,6 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         {
             throw NightingaleErrors.InvalidArgument($"{MetadataKeys.BinaryContentType} is a media type, a non-empty string.");
         }
-    }
-
-    /// <summary>
-    /// Validates a name where a plain stream is required. Reserved names are valid in the contract but
-    /// not appended to.
-    /// </summary>
-    private static string RequirePlainStreamName(string stream)
-    {
-        var name = RequireValidStreamName(stream);
-        if (StreamNames.IsReserved(name))
-        {
-            throw NightingaleErrors.InvalidStreamName(name, "reserved; only plain streams are appended to");
-        }
-
-        return name;
-    }
-
-    /// <summary>
-    /// Validates a name for a read: a plain stream, <c>$all</c>, a virtual stream, or a plain
-    /// stream's metadata stream, which reads as the plain stream it is in the store. Any other
-    /// reserved name is invalid.
-    /// </summary>
-    private static string RequireValidStreamName(string stream)
-    {
-        if (string.IsNullOrEmpty(stream))
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, "empty");
-        }
-
-        if (stream.Length > MaxStreamNameLength)
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, $"longer than {MaxStreamNameLength} characters");
-        }
-
-        if (StreamNames.IsReserved(stream) && stream != StreamNames.All && !StreamNames.TryParseVirtual(stream, out _) && !StreamNames.TryParseMetadataStream(stream, out _))
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, "reserved and not $all, $ce-<category>, $et-<event type>, $de, $mde or $$<stream>");
-        }
-
-        return stream;
-    }
-
-    /// <summary>
-    /// Validates the name of a stream whose metadata is read or set: a plain stream's, short enough
-    /// that its metadata stream's name, two characters longer, still fits the store's column.
-    /// </summary>
-    private static string RequireMetadataStreamName(string stream)
-    {
-        var name = RequirePlainStreamName(stream);
-        if (name.Length + StreamNames.MetadataPrefix.Length > MaxStreamNameLength)
-        {
-            throw NightingaleErrors.InvalidStreamName(name, $"longer than {MaxStreamNameLength - StreamNames.MetadataPrefix.Length} characters, so its metadata stream's name would not fit");
-        }
-
-        return name;
     }
 
     // Where the stream ends is on the wire as stream_last, left unset for a stream with no events,

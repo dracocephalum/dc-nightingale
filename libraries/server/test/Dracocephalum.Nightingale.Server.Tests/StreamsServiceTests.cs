@@ -370,7 +370,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Append_WhenStreamIsReserved_ShouldRejectTheName()
+    public async Task Append_WhenStreamIsReserved_ShouldRejectAsNotSupported()
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
@@ -387,7 +387,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         });
 
         // Assert
-        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("INVALID_STREAM_NAME");
+        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
     }
 
     [Fact]
@@ -452,7 +452,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Read_WhenFilteredOnAPlainStream_ShouldRejectAsFilterNotAllowed()
+    public async Task Read_WhenFilteredOnAPlainStream_ShouldRejectAsNotSupported()
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
@@ -463,7 +463,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         exception.StatusCode.ShouldBe(StatusCode.InvalidArgument);
-        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("FILTER_NOT_ALLOWED");
+        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
     }
 
     [Fact]
@@ -1009,7 +1009,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     [Theory]
     [InlineData("orders-1")]
     [InlineData("$all")]
-    public async Task Read_WhenOrdinalNumberingIsAskedOutsideAVirtualStream_ShouldReject(string stream)
+    public async Task Read_WhenOrdinalNumberingIsAskedOutsideAVirtualStream_ShouldRejectAsNotSupported(string stream)
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
@@ -1020,7 +1020,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         exception.StatusCode.ShouldBe(StatusCode.InvalidArgument);
-        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("INVALID_ARGUMENT");
+        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
     }
 
     [Fact]
@@ -1207,7 +1207,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     [InlineData("$all")]
     [InlineData("$$orders-1")]
     [InlineData("$ce-orders")]
-    public async Task SetStreamMetadata_WhenTheStreamIsNotPlain_ShouldRejectTheName(string stream)
+    public async Task SetStreamMetadata_WhenTheStreamIsNotPlain_ShouldRejectAsNotSupported(string stream)
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
@@ -1216,7 +1216,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var exception = await Should.ThrowAsync<RpcException>(async () => await client.SetStreamMetadataAsync(new SetStreamMetadataRequest { Stream = stream, ExpectedRevision = -2 }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
-        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("INVALID_STREAM_NAME");
+        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
     }
 
     [Fact]
@@ -1224,7 +1224,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange: a name that fits the column, whose metadata stream's would not.
         var client = new Streams.StreamsClient(_channel);
-        var stream = new string('o', StreamsService.MaxStreamNameLength - 1);
+        var stream = new string('o', StreamDescriptor.MaxNameLength - 1);
 
         // Act
         var exception = await Should.ThrowAsync<RpcException>(async () => await client.SetStreamMetadataAsync(new SetStreamMetadataRequest { Stream = stream, ExpectedRevision = -2 }, cancellationToken: TestContext.Current.CancellationToken));
@@ -1329,7 +1329,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     [Theory]
     [InlineData("$all")]
     [InlineData("$$orders-1")]
-    public async Task Reset_WhenTheStreamIsNotPlain_ShouldRejectTheName(string stream)
+    public async Task Reset_WhenTheStreamIsNotPlain_ShouldRejectAsNotSupported(string stream)
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
@@ -1338,7 +1338,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var exception = await Should.ThrowAsync<RpcException>(async () => await client.ResetAsync(new ResetRequest { Stream = stream, ExpectedRevision = -2 }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert: the strict store would have thrown on any call.
-        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("INVALID_STREAM_NAME");
+        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
     }
 
     [Fact]
@@ -1410,7 +1410,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Read_WhenTheDataEventsAreAskedForByOrdinal_ShouldReject()
+    public async Task Read_WhenTheDataEventsAreAskedForByOrdinal_ShouldRejectAsNotSupported()
     {
         // Arrange
         var client = new Streams.StreamsClient(_channel);
@@ -1420,7 +1420,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         var exception = await Should.ThrowAsync<RpcException>(() => ReadAll(client, request));
 
         // Assert
-        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("INVALID_ARGUMENT");
+        exception.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason.ShouldBe("STREAM_OPERATION_NOT_SUPPORTED");
     }
 
     private sealed class TestOptions : NightingaleOptionsBase

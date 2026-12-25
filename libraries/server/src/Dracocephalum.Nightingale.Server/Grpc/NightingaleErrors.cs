@@ -76,11 +76,11 @@ internal static class NightingaleErrors
     public static RpcException InvalidStreamName(string stream, string why) =>
         Build(StatusCode.InvalidArgument, ErrorReason.InvalidStreamName, $"Invalid stream name: {why}.", ("stream", stream));
 
-    /// <summary>A filter was sent for a stream other than <c>$all</c>.</summary>
-    /// <param name="stream">The stream name.</param>
+    /// <summary>A stream was asked for an operation a stream of its shape does not take.</summary>
+    /// <param name="refusal">The refusal, which names the stream and the operation.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException FilterNotAllowed(string stream) =>
-        Build(StatusCode.InvalidArgument, ErrorReason.FilterNotAllowed, "A filter is only allowed on $all.", ("stream", stream));
+    public static RpcException StreamOperationNotSupported(StreamOperationNotSupportedException refusal) =>
+        Build(StatusCode.InvalidArgument, ErrorReason.StreamOperationNotSupported, refusal.Message, ("stream", refusal.Stream), ("operation", GetWireName(refusal.Operation)));
 
     /// <summary>Anything else wrong with a request.</summary>
     /// <param name="message">What is wrong.</param>
@@ -245,6 +245,8 @@ internal static class NightingaleErrors
     {
         status = exception switch
         {
+            InvalidStreamNameException invalid => InvalidStreamName(invalid.Stream, invalid.Why),
+            StreamOperationNotSupportedException refusal => StreamOperationNotSupported(refusal),
             ArgumentException argument => InvalidArgument(argument.Message),
             AccessDeniedException { Required: { } required } => AccessDenied(required),
             AccessDeniedException denied => AccessDenied(denied.Message),
@@ -264,6 +266,18 @@ internal static class NightingaleErrors
         };
         return status is not null;
     }
+
+    private static string GetWireName(StreamOperation operation) => operation switch
+    {
+        StreamOperation.Append => "append",
+        StreamOperation.Reset => "reset",
+        StreamOperation.Archive => "archive",
+        StreamOperation.Delete => "delete",
+        StreamOperation.Metadata => "metadata",
+        StreamOperation.Filter => "filter",
+        StreamOperation.ReadByOrdinal => "read_by_ordinal",
+        _ => "persistent_subscription",
+    };
 
     private static RpcException Build(StatusCode code, ErrorReason reason, string message, params (string Key, string Value)[] metadata) =>
         Build(code, reason, message, [], metadata);

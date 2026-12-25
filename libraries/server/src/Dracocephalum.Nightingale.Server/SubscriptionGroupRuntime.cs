@@ -25,7 +25,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     private readonly SubscriptionGroupDefinition _definition;
     private readonly bool _byPosition;
     private readonly bool _byOrdinal;
-    private readonly VirtualStreamName _virtual;
+    private readonly StreamDescriptor _stream;
     private readonly long? _from;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, InFlight> _inFlight = [];
@@ -71,8 +71,9 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         _written = definition.Checkpoint;
         _lastWrite = time.GetUtcNow();
         _startedAt = _lastWrite;
-        _byOrdinal = definition.Settings.Start.Kind == StreamPositionKind.Ordinal && StreamNames.TryParseVirtual(definition.Stream, out _virtual);
-        _byPosition = StreamNames.IsReserved(definition.Stream) && !_byOrdinal;
+        _stream = StreamDescriptor.Parse(definition.Stream);
+        _byOrdinal = definition.GetPositionKind() == StreamPositionKind.Ordinal;
+        _byPosition = definition.GetPositionKind() == StreamPositionKind.Sequence;
 
         // Where the feed starts is settled now, not on the reader's thread: from the end of $all or
         // a virtual stream by position means after the head as it is at this moment. A plain stream
@@ -583,7 +584,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
             var from = _from ?? await GetStreamLastAsync(cancellationToken).ConfigureAwait(false) + 1;
-            await foreach (var item in new CatchUpSubscription(_store, _tail, _router, _definition.Stream, from, _definition.Settings.BufferSize, _definition.Settings.Start.Kind, _definition.Settings.Filter).ReadAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var item in new CatchUpSubscription(_store, _tail, _router, _stream, from, _definition.Settings.BufferSize, _definition.GetPositionKind(), _definition.Settings.Filter).ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
             }
@@ -917,7 +918,7 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
     {
         if (_byOrdinal)
         {
-            var range = await _store.GetOrdinalRangeAsync(_virtual, cancellationToken).ConfigureAwait(false);
+            var range = await _store.GetOrdinalRangeAsync(_stream.Virtual, cancellationToken).ConfigureAwait(false);
             return range?.Last.Value ?? -1;
         }
 
@@ -934,19 +935,19 @@ internal sealed class SubscriptionGroupRuntime : IAsyncDisposable
                 return null;
             }
 
-            var page = await _store.ReadByOrdinalAsync(_virtual, Direction.Forwards, ordinal, 1, cancellationToken).ConfigureAwait(false);
+            var page = await _store.ReadByOrdinalAsync(_stream.Virtual, Direction.Forwards, ordinal, 1, cancellationToken).ConfigureAwait(false);
             return page.Count == 1 && page[0].Ordinal == ordinal ? page[0] : null;
         }
 
-        if (_definition.Stream == StreamNames.All)
+        if (_stream.Shape == StreamShape.All)
         {
             var page = await _store.ReadAllAsync(Direction.Forwards, message.Position, message.Position, 1, cancellationToken).ConfigureAwait(false);
             return page.Count == 1 ? page[0] : null;
         }
 
-        if (StreamNames.TryParseVirtual(_definition.Stream, out var virtualStream))
+        if (_stream.Shape == StreamShape.Virtual)
         {
-            var page = await _store.ReadVirtualAsync(virtualStream, Direction.Forwards, message.Position, message.Position, 1, cancellationToken).ConfigureAwait(false);
+            var page = await _store.ReadVirtualAsync(_stream.Virtual, Direction.Forwards, message.Position, message.Position, 1, cancellationToken).ConfigureAwait(false);
             return page.Count == 1 ? page[0] : null;
         }
 

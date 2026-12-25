@@ -72,7 +72,10 @@ internal static class NightingaleErrorMapping
             ErrorReason.CredentialNotFound => new CredentialNotFoundException(exception.Status.Detail),
             ErrorReason.TenantExists => new TenantExistsException(exception.Status.Detail),
             ErrorReason.TenantDisabled => new TenantDisabledException(Guid.TryParse(info.GetText("tenant"), out var disabled) ? disabled : Guid.Empty),
-            ErrorReason.InvalidStreamName or ErrorReason.FilterNotAllowed or ErrorReason.InvalidArgument =>
+
+            // What a stream of that name never takes, as a stream that cannot be written to says it.
+            ErrorReason.StreamOperationNotSupported => new NotSupportedException(exception.Status.Detail),
+            ErrorReason.InvalidStreamName or ErrorReason.InvalidArgument =>
                 new ArgumentException(exception.Status.Detail),
             _ => exception,
         };
