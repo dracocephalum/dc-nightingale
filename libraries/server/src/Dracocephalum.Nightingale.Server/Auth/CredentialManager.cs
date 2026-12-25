@@ -16,26 +16,24 @@ namespace Dracocephalum.Nightingale.Server.Auth;
 /// <param name="hasher">Makes and checks hashes.</param>
 /// <param name="options">The host's options, for the password rule.</param>
 /// <param name="time">The clock.</param>
-/// <param name="authorizer">Checks the caller's role and that its tenant is live.</param>
+/// <param name="call">The call the manager serves, which says who is calling and is asked whether they may.</param>
 /// <param name="basic">Where this instance remembers verified credentials; none in a host without authentication.</param>
-internal sealed class CredentialManager(ICredentialRepository credentials, PasswordHasher hasher, NightingaleOptionsBase options, TimeProvider time, Authorizer authorizer, BasicAuthenticator? basic = null)
+internal sealed class CredentialManager(ICredentialRepository credentials, PasswordHasher hasher, NightingaleOptionsBase options, TimeProvider time, CallContext call, BasicAuthenticator? basic = null)
 {
     private const string AdminPasswordIsConfiguration = "The built-in administrator's password is the server's configuration.";
 
     /// <summary>Creates a credential.</summary>
-    /// <param name="caller">The caller, an admin.</param>
     /// <param name="request">The credential to make.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The row.</returns>
     /// <exception cref="CredentialExistsException">The name is taken.</exception>
-    public async Task<Credential> CreateAsync(NightingalePrincipal caller, NewCredential request, CancellationToken cancellationToken)
+    public async Task<Credential> CreateAsync(NewCredential request, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(request);
-        await authorizer.RequireRoleAsync(caller, CredentialRole.Admin, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageCredentials, cancellationToken).ConfigureAwait(false);
         var name = RequireName(request.Name);
         RequirePassword(request.Password);
-        RequireWithin(caller, request.Role, request.TenantId);
+        RequireWithin(call.Principal, request.Role, request.TenantId);
 
         var now = time.GetUtcNow();
         var row = new Credential
@@ -55,19 +53,17 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
     }
 
     /// <summary>Changes a credential's role, tenant or disabled flag.</summary>
-    /// <param name="caller">The caller, an admin.</param>
     /// <param name="name">The credential's name.</param>
     /// <param name="changes">What to change.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The row as it now is.</returns>
     /// <exception cref="CredentialNotFoundException">No such credential among those the caller may manage.</exception>
-    public async Task<Credential> UpdateAsync(NightingalePrincipal caller, string name, CredentialChanges changes, CancellationToken cancellationToken)
+    public async Task<Credential> UpdateAsync(string name, CredentialChanges changes, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(caller);
         ArgumentNullException.ThrowIfNull(changes);
-        await authorizer.RequireRoleAsync(caller, CredentialRole.Admin, cancellationToken).ConfigureAwait(false);
-        var row = await FindManagedAsync(caller, name, cancellationToken).ConfigureAwait(false);
-        RequireWithin(caller, changes.Role ?? row.Role, changes.Tenant is { } binding ? binding.TenantId : row.TenantId);
+        await call.AuthorizeAsync(Permission.ManageCredentials, cancellationToken).ConfigureAwait(false);
+        var row = await FindManagedAsync(call.Principal, name, cancellationToken).ConfigureAwait(false);
+        RequireWithin(call.Principal, changes.Role ?? row.Role, changes.Tenant is { } binding ? binding.TenantId : row.TenantId);
 
         // The store reads an empty id as "make it global" and null as "keep".
         Guid? tenant = changes.Tenant is { } change ? change.TenantId ?? Guid.Empty : null;
@@ -78,17 +74,15 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
     }
 
     /// <summary>Sets a credential's password, which also clears its lockout.</summary>
-    /// <param name="caller">The caller, an admin.</param>
     /// <param name="name">The credential's name.</param>
     /// <param name="password">The new password as typed.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The row as it now is.</returns>
     /// <exception cref="CredentialNotFoundException">No such credential among those the caller may manage.</exception>
-    public async Task<Credential> SetPasswordAsync(NightingalePrincipal caller, string name, string password, CancellationToken cancellationToken)
+    public async Task<Credential> SetPasswordAsync(string name, string password, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-        await authorizer.RequireRoleAsync(caller, CredentialRole.Admin, cancellationToken).ConfigureAwait(false);
-        var row = await FindManagedAsync(caller, name, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageCredentials, cancellationToken).ConfigureAwait(false);
+        var row = await FindManagedAsync(call.Principal, name, cancellationToken).ConfigureAwait(false);
         RequirePassword(password);
         var updated = await credentials.UpdateAsync(row.Id, null, null, null, hasher.Hash(password), cancellationToken).ConfigureAwait(false)
             ?? throw new CredentialNotFoundException($"No credential named '{name}'.");
@@ -97,16 +91,14 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
     }
 
     /// <summary>Deletes a credential.</summary>
-    /// <param name="caller">The caller, an admin.</param>
     /// <param name="name">The credential's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the row is gone.</returns>
     /// <exception cref="CredentialNotFoundException">No such credential among those the caller may manage.</exception>
-    public async Task DeleteAsync(NightingalePrincipal caller, string name, CancellationToken cancellationToken)
+    public async Task DeleteAsync(string name, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-        await authorizer.RequireRoleAsync(caller, CredentialRole.Admin, cancellationToken).ConfigureAwait(false);
-        var row = await FindManagedAsync(caller, name, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageCredentials, cancellationToken).ConfigureAwait(false);
+        var row = await FindManagedAsync(call.Principal, name, cancellationToken).ConfigureAwait(false);
         if (!await credentials.DeleteAsync(row.Id, cancellationToken).ConfigureAwait(false))
         {
             throw new CredentialNotFoundException($"No credential named '{name}'.");
@@ -116,33 +108,29 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
     }
 
     /// <summary>Lists the credentials the caller may manage: every one for a global admin, its own tenant's for a bound one.</summary>
-    /// <param name="caller">The caller, an admin.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows, by name.</returns>
-    public async Task<IReadOnlyList<Credential>> ListAsync(NightingalePrincipal caller, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Credential>> ListAsync(CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-        await authorizer.RequireRoleAsync(caller, CredentialRole.Admin, cancellationToken).ConfigureAwait(false);
-        return await credentials.ListAsync(caller.TenantId, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageCredentials, cancellationToken).ConfigureAwait(false);
+        return await credentials.ListAsync(call.Principal.TenantId, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Changes the caller's own password, given the current one; any role may.</summary>
-    /// <param name="caller">The caller.</param>
     /// <param name="currentPassword">The password as it is.</param>
     /// <param name="newPassword">The password to set.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the row is written.</returns>
     /// <exception cref="AccessDeniedException">The caller is the built-in administrator, whose password is configuration.</exception>
     /// <exception cref="AuthenticationFailedException">The current password is not right.</exception>
-    public async Task ChangeOwnPasswordAsync(NightingalePrincipal caller, string currentPassword, string newPassword, CancellationToken cancellationToken)
+    public async Task ChangeOwnPasswordAsync(string currentPassword, string newPassword, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(caller);
-        if (string.Equals(caller.Name, UserCredentials.AdminUserName, StringComparison.OrdinalIgnoreCase) && caller.Scheme != BasicAuthenticator.Scheme)
+        if (string.Equals(call.Principal.Name, UserCredentials.AdminUserName, StringComparison.OrdinalIgnoreCase) && call.Principal.Scheme != BasicAuthenticator.Scheme)
         {
             throw new AccessDeniedException(AdminPasswordIsConfiguration);
         }
 
-        var row = await credentials.FindAsync(caller.Name, cancellationToken).ConfigureAwait(false)
+        var row = await credentials.FindAsync(call.Principal.Name, cancellationToken).ConfigureAwait(false)
             ?? throw new AccessDeniedException(AdminPasswordIsConfiguration);
         if (!hasher.Verify(currentPassword, row.PasswordHash).Matches)
         {

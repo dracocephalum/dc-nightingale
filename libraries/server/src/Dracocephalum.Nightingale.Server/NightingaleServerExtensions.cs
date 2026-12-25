@@ -30,8 +30,9 @@ public static class NightingaleServerExtensions
         services.TryAddSingleton(provider => new Authorizer(provider.GetService<TenantDirectory>()));
         services.TryAddSingleton<ITenantStores>(provider => new TenantStores(provider.GetRequiredService<IStreamStore>(), provider.GetService<IPersistentSubscriptionRepository>(), provider.GetService<IStoreTail>()));
         services.TryAddSingleton(provider => new StreamRouters(provider.GetRequiredService<ITenantStores>()));
-        services.TryAddSingleton<CredentialManager>();
-        services.TryAddSingleton<TenantManager>();
+        services.TryAddScoped<CallContext>();
+        services.TryAddScoped<CredentialManager>();
+        services.TryAddScoped<TenantManager>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PersistentSubscriptionRegistry>();
         services.TryAddSingleton<InstanceAddress>();

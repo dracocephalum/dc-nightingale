@@ -204,6 +204,20 @@ public sealed class AuthorizationTests : IAsyncLifetime
         A.CallTo(() => _stores.GetStreams(A<TenantScope>._)).MustNotHaveHappened();
     }
 
+    [Fact]
+    public async Task TenantHeader_WhenItIsNeitherAnIdNorTheWildcard_ShouldBeRefusedOnACallThatNamesNoTenantToo()
+    {
+        // Arrange: the header is read as the call is taken in, whatever the call goes on to ask.
+        var client = new ServerFeatures.ServerFeaturesClient(_channel);
+
+        // Act
+        var refusal = await Refusal(async () => await client.PingAsync(new PingRequest(), new Metadata { { Authorization.TenantHeader, "billing" } }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.StatusCode.ShouldBe(StatusCode.NotFound);
+        refusal.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull().Metadata["tenant"].ShouldBe("billing");
+    }
+
     private static Metadata Headers(string name, string password, object? tenant = null)
     {
         var headers = new Metadata { { "authorization", "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(name + ":" + password)) } };

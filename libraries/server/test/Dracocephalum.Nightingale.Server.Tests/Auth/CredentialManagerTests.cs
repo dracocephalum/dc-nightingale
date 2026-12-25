@@ -20,14 +20,20 @@ public sealed class CredentialManagerTests
 
     private readonly ICredentialRepository _credentials = A.Fake<ICredentialRepository>();
     private readonly PasswordHasher _hasher = new(new NightingaleOptionsBase.AuthSettings { Iterations = 10_000 });
-    private readonly CredentialManager _sut;
 
     public CredentialManagerTests()
     {
-        _sut = new CredentialManager(_credentials, _hasher, new TestOptions(), new FakeTimeProvider(Now), new Authorizer());
         A.CallTo(() => _credentials.FindAsync(A<string>._, A<CancellationToken>._)).Returns((Credential?)null);
         A.CallTo(() => _credentials.UpdateAsync(A<Guid>._, A<CredentialRole?>._, A<Guid?>._, A<bool?>._, A<string?>._, A<CancellationToken>._))
             .ReturnsLazily((Guid id, CredentialRole? _, Guid? _, bool? _, string? _, CancellationToken _) => new Credential { Id = id, Name = "updated", PasswordHash = string.Empty });
+    }
+
+    /// <summary>The manager as one call has it: made for the call, whose caller it is asked about.</summary>
+    private CredentialManager As(NightingalePrincipal caller)
+    {
+        var call = new CallContext(new Authorizer());
+        call.Open(caller, TenantSelection.None);
+        return new CredentialManager(_credentials, _hasher, new TestOptions(), new FakeTimeProvider(Now), call);
     }
 
     [Fact]
@@ -38,7 +44,7 @@ public sealed class CredentialManagerTests
         A.CallTo(() => _credentials.CreateAsync(A<Credential>._, A<CancellationToken>._)).Invokes((Credential row, CancellationToken _) => written = row);
 
         // Act
-        var made = await _sut.CreateAsync(GlobalAdmin, new NewCredential("operator", "operator-password-12", CredentialRole.Ops, Billing), TestContext.Current.CancellationToken);
+        var made = await As(GlobalAdmin).CreateAsync(new NewCredential("operator", "operator-password-12", CredentialRole.Ops, Billing), TestContext.Current.CancellationToken);
 
         // Assert
         written.ShouldBeSameAs(made);
@@ -54,10 +60,10 @@ public sealed class CredentialManagerTests
     public async Task CreateAsync_ShouldKeepTheRoleAndTenantWithinTheCallers()
     {
         // Act
-        var notAdmin = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.CreateAsync(new NightingalePrincipal("ops", CredentialRole.Ops, null, "Basic"), new NewCredential("x", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
-        var otherTenant = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.CreateAsync(BillingAdmin, new NewCredential("x", "x-password-12345", CredentialRole.User, Shipping), TestContext.Current.CancellationToken));
-        var global = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.CreateAsync(BillingAdmin, new NewCredential("x", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
-        var ownTenantAdmin = await _sut.CreateAsync(BillingAdmin, new NewCredential("billing-admin-2", "x-password-12345", CredentialRole.Admin, Billing), TestContext.Current.CancellationToken);
+        var notAdmin = await Should.ThrowAsync<AccessDeniedException>(async () => await As(new NightingalePrincipal("ops", CredentialRole.Ops, null, "Basic")).CreateAsync(new NewCredential("x", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
+        var otherTenant = await Should.ThrowAsync<AccessDeniedException>(async () => await As(BillingAdmin).CreateAsync(new NewCredential("x", "x-password-12345", CredentialRole.User, Shipping), TestContext.Current.CancellationToken));
+        var global = await Should.ThrowAsync<AccessDeniedException>(async () => await As(BillingAdmin).CreateAsync(new NewCredential("x", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
+        var ownTenantAdmin = await As(BillingAdmin).CreateAsync(new NewCredential("billing-admin-2", "x-password-12345", CredentialRole.Admin, Billing), TestContext.Current.CancellationToken);
 
         // Assert
         notAdmin.Required.ShouldBe(CredentialRole.Admin);
@@ -71,9 +77,9 @@ public sealed class CredentialManagerTests
     public async Task CreateAsync_WithABadNameOrPassword_ShouldSayWhatIsWrong()
     {
         // Act
-        var admin = await Should.ThrowAsync<ArgumentException>(async () => await _sut.CreateAsync(GlobalAdmin, new NewCredential("Admin", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
-        var colon = await Should.ThrowAsync<ArgumentException>(async () => await _sut.CreateAsync(GlobalAdmin, new NewCredential("a:b", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
-        var shortPassword = await Should.ThrowAsync<ArgumentException>(async () => await _sut.CreateAsync(GlobalAdmin, new NewCredential("reader", "short", CredentialRole.User, null), TestContext.Current.CancellationToken));
+        var admin = await Should.ThrowAsync<ArgumentException>(async () => await As(GlobalAdmin).CreateAsync(new NewCredential("Admin", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
+        var colon = await Should.ThrowAsync<ArgumentException>(async () => await As(GlobalAdmin).CreateAsync(new NewCredential("a:b", "x-password-12345", CredentialRole.User, null), TestContext.Current.CancellationToken));
+        var shortPassword = await Should.ThrowAsync<ArgumentException>(async () => await As(GlobalAdmin).CreateAsync(new NewCredential("reader", "short", CredentialRole.User, null), TestContext.Current.CancellationToken));
 
         // Assert
         admin.Message.ShouldContain("built-in administrator");
@@ -90,9 +96,9 @@ public sealed class CredentialManagerTests
         A.CallTo(() => _credentials.FindAsync("billing-reader", A<CancellationToken>._)).Returns(own);
 
         // Act
-        var hidden = await Should.ThrowAsync<CredentialNotFoundException>(async () => await _sut.UpdateAsync(BillingAdmin, "shipping-reader", new CredentialChanges(Disabled: true), TestContext.Current.CancellationToken));
-        var unbinding = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.UpdateAsync(BillingAdmin, "billing-reader", new CredentialChanges(Tenant: TenantBinding.Global), TestContext.Current.CancellationToken));
-        await _sut.UpdateAsync(GlobalAdmin, "billing-reader", new CredentialChanges(CredentialRole.Ops, TenantBinding.Global, Disabled: false), TestContext.Current.CancellationToken);
+        var hidden = await Should.ThrowAsync<CredentialNotFoundException>(async () => await As(BillingAdmin).UpdateAsync("shipping-reader", new CredentialChanges(Disabled: true), TestContext.Current.CancellationToken));
+        var unbinding = await Should.ThrowAsync<AccessDeniedException>(async () => await As(BillingAdmin).UpdateAsync("billing-reader", new CredentialChanges(Tenant: TenantBinding.Global), TestContext.Current.CancellationToken));
+        await As(GlobalAdmin).UpdateAsync("billing-reader", new CredentialChanges(CredentialRole.Ops, TenantBinding.Global, Disabled: false), TestContext.Current.CancellationToken);
 
         // Assert
         hidden.Message.ShouldContain("shipping-reader");
@@ -111,9 +117,9 @@ public sealed class CredentialManagerTests
             .Invokes((Guid _, CredentialRole? _, Guid? _, bool? _, string? hash, CancellationToken _) => stored = hash);
 
         // Act
-        var administrator = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.ChangeOwnPasswordAsync(NightingalePrincipal.Anonymous, "x", "y-password-123456", TestContext.Current.CancellationToken));
-        var wrong = await Should.ThrowAsync<AuthenticationFailedException>(async () => await _sut.ChangeOwnPasswordAsync(new NightingalePrincipal("reader", CredentialRole.User, Billing, "Basic"), "reader-password-13", "reader-password-14", TestContext.Current.CancellationToken));
-        await _sut.ChangeOwnPasswordAsync(new NightingalePrincipal("reader", CredentialRole.User, Billing, "Basic"), "reader-password-12", "reader-password-14", TestContext.Current.CancellationToken);
+        var administrator = await Should.ThrowAsync<AccessDeniedException>(async () => await As(NightingalePrincipal.Anonymous).ChangeOwnPasswordAsync("x", "y-password-123456", TestContext.Current.CancellationToken));
+        var wrong = await Should.ThrowAsync<AuthenticationFailedException>(async () => await As(new NightingalePrincipal("reader", CredentialRole.User, Billing, "Basic")).ChangeOwnPasswordAsync("reader-password-13", "reader-password-14", TestContext.Current.CancellationToken));
+        await As(new NightingalePrincipal("reader", CredentialRole.User, Billing, "Basic")).ChangeOwnPasswordAsync("reader-password-12", "reader-password-14", TestContext.Current.CancellationToken);
 
         // Assert
         administrator.Message.ShouldContain("configuration");
@@ -134,7 +140,7 @@ public sealed class CredentialManagerTests
             .Returns(reader);
 
         // Act
-        var updated = await _sut.SetPasswordAsync(BillingAdmin, "reader", "reader-password-14", TestContext.Current.CancellationToken);
+        var updated = await As(BillingAdmin).SetPasswordAsync("reader", "reader-password-14", TestContext.Current.CancellationToken);
 
         // Assert
         updated.ShouldBeSameAs(reader);
@@ -150,9 +156,9 @@ public sealed class CredentialManagerTests
         var user = new NightingalePrincipal("billing-reader", CredentialRole.User, Billing, "Basic");
 
         // Act
-        var notAnAdmin = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.SetPasswordAsync(user, "billing-reader", "reader-password-14", TestContext.Current.CancellationToken));
-        var hidden = await Should.ThrowAsync<CredentialNotFoundException>(async () => await _sut.SetPasswordAsync(BillingAdmin, "shipping-reader", "reader-password-14", TestContext.Current.CancellationToken));
-        var tooShort = await Should.ThrowAsync<ArgumentException>(async () => await _sut.SetPasswordAsync(BillingAdmin, "billing-reader", "short", TestContext.Current.CancellationToken));
+        var notAnAdmin = await Should.ThrowAsync<AccessDeniedException>(async () => await As(user).SetPasswordAsync("billing-reader", "reader-password-14", TestContext.Current.CancellationToken));
+        var hidden = await Should.ThrowAsync<CredentialNotFoundException>(async () => await As(BillingAdmin).SetPasswordAsync("shipping-reader", "reader-password-14", TestContext.Current.CancellationToken));
+        var tooShort = await Should.ThrowAsync<ArgumentException>(async () => await As(BillingAdmin).SetPasswordAsync("billing-reader", "short", TestContext.Current.CancellationToken));
 
         // Assert
         notAnAdmin.ShouldNotBeNull();
@@ -170,7 +176,7 @@ public sealed class CredentialManagerTests
         A.CallTo(() => _credentials.UpdateAsync(reader.Id, null, null, null, A<string?>._, A<CancellationToken>._)).Returns((Credential?)null);
 
         // Act
-        var gone = await Should.ThrowAsync<CredentialNotFoundException>(async () => await _sut.SetPasswordAsync(GlobalAdmin, "reader", "reader-password-14", TestContext.Current.CancellationToken));
+        var gone = await Should.ThrowAsync<CredentialNotFoundException>(async () => await As(GlobalAdmin).SetPasswordAsync("reader", "reader-password-14", TestContext.Current.CancellationToken));
 
         // Assert
         gone.Message.ShouldContain("reader");
@@ -190,9 +196,9 @@ public sealed class CredentialManagerTests
         A.CallTo(() => _credentials.DeleteAsync(vanished.Id, A<CancellationToken>._)).Returns(false);
 
         // Act
-        await _sut.DeleteAsync(BillingAdmin, "reader", TestContext.Current.CancellationToken);
-        var gone = await Should.ThrowAsync<CredentialNotFoundException>(async () => await _sut.DeleteAsync(BillingAdmin, "vanished", TestContext.Current.CancellationToken));
-        var hidden = await Should.ThrowAsync<CredentialNotFoundException>(async () => await _sut.DeleteAsync(BillingAdmin, "shipping-reader", TestContext.Current.CancellationToken));
+        await As(BillingAdmin).DeleteAsync("reader", TestContext.Current.CancellationToken);
+        var gone = await Should.ThrowAsync<CredentialNotFoundException>(async () => await As(BillingAdmin).DeleteAsync("vanished", TestContext.Current.CancellationToken));
+        var hidden = await Should.ThrowAsync<CredentialNotFoundException>(async () => await As(BillingAdmin).DeleteAsync("shipping-reader", TestContext.Current.CancellationToken));
 
         // Assert
         A.CallTo(() => _credentials.DeleteAsync(reader.Id, A<CancellationToken>._)).MustHaveHappenedOnceExactly();

@@ -20,7 +20,7 @@ internal sealed class TenantsService(TenantManager manager) : Protocols.Grpc.V1.
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(request.Name, async () => new TenantResponse
         {
-            Tenant = ToInfo(await manager.CreateAsync(context.GetPrincipal(), request.Name, context.CancellationToken).ConfigureAwait(false)),
+            Tenant = ToInfo(await manager.CreateAsync(request.Name, context.CancellationToken).ConfigureAwait(false)),
         });
     }
 
@@ -37,7 +37,7 @@ internal sealed class TenantsService(TenantManager manager) : Protocols.Grpc.V1.
         var name = request.Name.Length == 0 ? null : request.Name;
         return ServeAsync(name ?? string.Empty, async () => new TenantResponse
         {
-            Tenant = ToInfo(await manager.UpdateAsync(context.GetPrincipal(), id, name, request.HasDisabled ? request.Disabled : null, context.CancellationToken).ConfigureAwait(false)),
+            Tenant = ToInfo(await manager.UpdateAsync(id, name, request.HasDisabled ? request.Disabled : null, context.CancellationToken).ConfigureAwait(false)),
         });
     }
 
@@ -49,7 +49,7 @@ internal sealed class TenantsService(TenantManager manager) : Protocols.Grpc.V1.
         return ServeAsync(string.Empty, async () =>
         {
             var response = new ListTenantsResponse();
-            response.Tenants.AddRange((await manager.ListAsync(context.GetPrincipal(), context.CancellationToken).ConfigureAwait(false)).Select(ToInfo));
+            response.Tenants.AddRange((await manager.ListAsync(context.CancellationToken).ConfigureAwait(false)).Select(ToInfo));
             return response;
         });
     }

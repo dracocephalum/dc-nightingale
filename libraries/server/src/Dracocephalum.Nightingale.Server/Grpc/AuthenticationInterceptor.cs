@@ -3,6 +3,7 @@ using Dracocephalum.Nightingale.Server.Auth;
 using Grpc.AspNetCore.Server;
 using Grpc.Core;
 using Grpc.Core.Interceptors;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
@@ -10,16 +11,14 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// Authenticates every call before its service sees it, from the <c>authorization</c> header,
 /// by scheme: Basic goes to <see cref="BasicAuthenticator"/>; any other scheme, and no header,
 /// is refused. The features call is the exception, so a client can learn that it needs
-/// credentials. The principal is left on the call for <see cref="Authorization"/> to read. With
-/// authentication off, or a host that registered no options, every call is the administrator's.
+/// credentials. The call's <see cref="CallContext"/> is opened with the principal, the tenant the
+/// call names and its peer, for what serves the call to read. With authentication off, or a host
+/// that registered no options, every call is the administrator's.
 /// </summary>
 /// <param name="options">The host's options, or <see langword="null"/> for a host that registered none.</param>
 /// <param name="basic">The authenticator of the Basic scheme, or <see langword="null"/> with authentication off.</param>
 internal sealed class AuthenticationInterceptor(NightingaleOptionsBase? options = null, BasicAuthenticator? basic = null) : Interceptor
 {
-    /// <summary>The key the principal is kept under on the call.</summary>
-    public const string PrincipalKey = "nightingale.principal";
-
     private const string Header = "authorization";
     private static readonly string Features = "/" + ServerFeatures.Descriptor.FullName + "/";
 
@@ -53,17 +52,21 @@ internal sealed class AuthenticationInterceptor(NightingaleOptionsBase? options 
 
     private async Task AuthenticateAsync(ServerCallContext context)
     {
+        var principal = await IdentifyAsync(context).ConfigureAwait(false);
+        context.GetHttpContext().RequestServices.GetRequiredService<CallContext>().Open(principal, context.ReadTenant(), context.Peer);
+    }
+
+    private async Task<NightingalePrincipal> IdentifyAsync(ServerCallContext context)
+    {
         var settings = options?.Auth;
         if (settings is null || !settings.Enabled || basic is null)
         {
-            context.UserState[PrincipalKey] = NightingalePrincipal.Anonymous;
-            return;
+            return NightingalePrincipal.Anonymous;
         }
 
         if (context.Method.StartsWith(Features, StringComparison.Ordinal))
         {
-            context.UserState[PrincipalKey] = NightingalePrincipal.Anonymous with { Role = CredentialRole.User, Scheme = "anonymous" };
-            return;
+            return NightingalePrincipal.Anonymous with { Role = CredentialRole.User, Scheme = "anonymous" };
         }
 
         var header = context.RequestHeaders.GetValue(Header);
@@ -85,6 +88,6 @@ internal sealed class AuthenticationInterceptor(NightingaleOptionsBase? options 
         var principal = string.Equals(scheme, BasicAuthenticator.Scheme, StringComparison.OrdinalIgnoreCase)
             ? await basic.AuthenticateAsync(parameter, context.Peer, context.CancellationToken).ConfigureAwait(false)
             : null;
-        context.UserState[PrincipalKey] = principal ?? throw NightingaleErrors.AuthenticationFailed("The call's credentials were not accepted.");
+        return principal ?? throw NightingaleErrors.AuthenticationFailed("The call's credentials were not accepted.");
     }
 }

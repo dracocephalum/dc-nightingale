@@ -233,13 +233,17 @@ internal static class TestDatabases
     /// <param name="host">The host.</param>
     /// <param name="name">The tenant's name.</param>
     /// <returns>The tenant's row.</returns>
-    public static Task<Tenant> CreateTenantAsync(this IHost host, string name) =>
-        new TenantManager(
+    public static Task<Tenant> CreateTenantAsync(this IHost host, string name)
+    {
+        var call = new CallContext(new Authorizer());
+        call.Open(NightingalePrincipal.Anonymous, TenantSelection.None);
+        return new TenantManager(
                 host.Services.GetRequiredService<ITenantRepository>(),
                 host.Services.GetRequiredService<ITenantProvisioner>(),
                 host.Services.GetRequiredService<TenantDirectory>(),
-                new Authorizer())
-            .CreateAsync(NightingalePrincipal.Anonymous, name, TestContext.Current.CancellationToken);
+                call)
+            .CreateAsync(name, TestContext.Current.CancellationToken);
+    }
 
     /// <summary>The tail a host registered: the one of the process while the sequence is shared.</summary>
     /// <returns>The tail.</returns>

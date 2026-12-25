@@ -1,14 +1,12 @@
 using Dracocephalum.Nightingale.Server.Auth;
-using Grpc.AspNetCore.Server;
 using Grpc.Core;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>
-/// The gRPC side of <see cref="Authorizer"/>: the principal the interceptor left on the call,
-/// the tenant the <c>nightingale-tenant</c> header names, and the shared exceptions turned into
-/// the statuses the contract promises.
+/// The gRPC side of a call's context: the tenant the <c>nightingale-tenant</c> header names, read
+/// when the interceptor opens the context, and the shared exceptions an authorization refuses
+/// with turned into the statuses the contract promises.
 /// </summary>
 internal static class Authorization
 {
@@ -18,60 +16,44 @@ internal static class Authorization
     /// <summary>The value of the header that spans all tenants, on a read.</summary>
     public const string Wildcard = "*";
 
-    /// <summary>The principal the interceptor left on the call.</summary>
+    /// <summary>Reads the tenant a call names in its header.</summary>
     /// <param name="context">The call.</param>
-    /// <returns>The principal; the administrator when no interceptor ran.</returns>
-    public static NightingalePrincipal GetPrincipal(this ServerCallContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        return context.UserState.TryGetValue(AuthenticationInterceptor.PrincipalKey, out var principal) && principal is NightingalePrincipal known
-            ? known
-            : NightingalePrincipal.Anonymous;
-    }
-
-    /// <summary>Checks the call's role and resolves its tenant, from the header.</summary>
-    /// <param name="context">The call.</param>
-    /// <param name="required">The role the call needs.</param>
-    /// <param name="access">Whether the call reads, which admits the wildcard, or writes.</param>
-    /// <returns>The tenant the call works in.</returns>
-    /// <exception cref="RpcException">The role is too low, or the tenant is missing, unknown or disabled.</exception>
-    public static async Task<TenantScope> AuthorizeAsync(this ServerCallContext context, CredentialRole required, TenantAccess access)
+    /// <returns>The tenant named: none, all of them, or one.</returns>
+    /// <exception cref="RpcException">The header is neither the wildcard nor a tenant's id.</exception>
+    public static TenantSelection ReadTenant(this ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         var header = context.RequestHeaders.GetValue(TenantHeader)?.Trim() ?? string.Empty;
-        TenantSelection selection;
         if (header.Length == 0)
         {
-            selection = TenantSelection.None;
-        }
-        else if (header == Wildcard)
-        {
-            selection = TenantSelection.Wildcard;
-        }
-        else if (Guid.TryParseExact(header, "D", out var named))
-        {
-            selection = new TenantSelection(named, false);
-        }
-        else
-        {
-            throw NightingaleErrors.TenantNotFound(header);
+            return TenantSelection.None;
         }
 
+        if (header == Wildcard)
+        {
+            return TenantSelection.Wildcard;
+        }
+
+        // Named as the header did, so the client sees what it sent.
+        return Guid.TryParseExact(header, "D", out var named) ? new TenantSelection(named, false) : throw NightingaleErrors.TenantNotFound(header);
+    }
+
+    /// <summary>Authorizes a call for what it asks, refusing as the contract does.</summary>
+    /// <param name="call">The call's context.</param>
+    /// <param name="permission">What the call asks to be allowed.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The tenant the call works in.</returns>
+    /// <exception cref="RpcException">The call is not allowed, or its tenant is unknown or disabled.</exception>
+    public static async Task<TenantScope> AuthorizeOrRefuseAsync(this CallContext call, Permission permission, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(call);
         try
         {
-            return await GetAuthorizer(context).AuthorizeAsync(context.GetPrincipal(), required, access, selection, context.CancellationToken).ConfigureAwait(false);
-        }
-        catch (TenantNotFoundException notFound)
-        {
-            // Named as the header did, so the client sees what it sent.
-            throw NightingaleErrors.TenantNotFound(notFound.TenantId?.ToString("D") ?? header);
+            return await call.AuthorizeAsync(permission, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
         {
             throw status;
         }
     }
-
-    private static Authorizer GetAuthorizer(ServerCallContext context) =>
-        context.GetHttpContext().RequestServices.GetRequiredService<Authorizer>();
 }

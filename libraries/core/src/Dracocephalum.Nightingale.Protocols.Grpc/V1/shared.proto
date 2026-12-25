@@ -80,6 +80,8 @@
 //                       has a role, user, ops or admin, and is bound to one
 //                       tenant or is global.
 //   nightingale-tenant  a tenant id, a UUID in its canonical form, or "*".
+//                       Any other value is refused on every call, with
+//                       TENANT_NOT_FOUND.
 //                       For a tenant-bound credential: optional, and refused
 //                       unless equal to the credential's tenant. For a
 //                       global credential: required on every data operation,

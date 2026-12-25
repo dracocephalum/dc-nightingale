@@ -57,6 +57,10 @@ How the tenancy modes fill the levels:
 | **Gateway** | The server's role: the protocol, the subscriptions, and what it adds to a store provider. | |
 | **Backend** | The gateway's implementation of its ports over one store provider, `Dracocephalum.Nightingale.Server.Polecat`. | |
 | **Repository** | A port over one aggregate of the gateway's own tables, a root row and its children: `ITenantRepository`, `IPersistentSubscriptionRepository`. Each call is one read or one write, with no retry and nothing done beyond its tables; what an operation takes besides, a store readied or a directory told, is the service's above it. | never the store, whose events are the store provider's |
+| **Service** (gRPC) | The gRPC face of one proto service, named for it: `TenantsService`. It reads the request off the wire, calls what holds the rules, and writes the answer or the refusal. It decides nothing. | not where a rule lives |
+| **Manager** | What holds the rules of one thing and knows no transport: `TenantManager`, `CredentialManager`. Made for each call, with the call's context; whatever a second transport would have to repeat belongs here. | never the gRPC service above it |
+| **Call context** | `CallContext`: one call as what serves it sees it, who it is from, the tenant it named, its peer, and whether it is allowed what it asks. The transport opens it; a member is added by name when something of a call is needed. | not gRPC's `ServerCallContext`, which only the gRPC services see |
+| **Permission** | One of the five things a call asks to be allowed: read a tenant's events, write them, manage its streams, manage credentials, manage tenants. | not a role, which is what a credential has |
 
 ## Numbers
 
