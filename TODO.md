@@ -185,13 +185,12 @@ were taken first; these wait. With no users yet, a rename keeps no alias.
 
 - **Agreed, not yet done.** Close by: one pull request per component, Core
   and its protocol first, since their renames reach everything.
-  - Public Core's `Group…` types take the reference client's
-    `PersistentSubscription…`: `GroupSettings` becomes
-    `PersistentSubscriptionSettings`, `GroupNotFoundException`
-    `PersistentSubscriptionNotFoundException`, and the other three
-    `Group…Exception`s likewise. The server's internal `SubscriptionGroup…`
-    stays. `GLOSSARY.md` gains both terms: the persistent subscription is the
-    thing, the group its name and the consumers that share it.
+  - "Group" goes everywhere, for "persistent subscription": one word for the
+    thing, and its name is its name (`PLANNED.md`, *A client for each
+    stream*, decided since). Done in Core, the wire, the error reasons, the
+    client and the examples. Left: the server's `SubscriptionGroup…` types,
+    its table, its locals and comments, and the prose of `DESIGN.md`,
+    `PLANNED.md`, `VARIANCES.md` and this file.
   - Optional: the static `OrdinalSequencing` becomes
     `OrdinalSequencerRegistration`. The rest of the sequencer's names hold:
     `OrdinalSequencer…` is the actor, `OrdinalSequencing…` its activity.

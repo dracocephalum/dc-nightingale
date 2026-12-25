@@ -6,9 +6,9 @@ using Dracocephalum.Nightingale.Examples.Polecat.Common;
 namespace Dracocephalum.Nightingale.Examples.Polecat.ClusterRedirect;
 
 /// <summary>
-/// Two server instances over one store, step by step: a persistent-subscription group runs in
+/// Two server instances over one store, step by step: a persistent subscription runs in
 /// the instance its consumer connected to, and a client that asks the other instance for that
-/// group is sent to the right one and goes there on its own, the way the reference client
+/// persistent subscription is sent to the right one and goes there on its own, the way the reference client
 /// follows a not-leader answer. A second consumer asked of the wrong instance ends up refused
 /// by the right one, and a replay asked of the wrong instance reaches the consumer at once. The
 /// program prints the steps; the test project asserts the report. Both run the same code, so the
@@ -17,7 +17,7 @@ namespace Dracocephalum.Nightingale.Examples.Polecat.ClusterRedirect;
 public static class Scenario
 {
     private const string Stream = "orders-1";
-    private const string Group = "billing";
+    private const string SubscriptionName = "billing";
 
     /// <summary>What the run observed, in the order the steps happened.</summary>
     /// <param name="Delivered">The types the consumer received before the replay.</param>
@@ -43,7 +43,7 @@ public static class Scenario
         ArgumentNullException.ThrowIfNull(output);
 
         var tenant = await run.CreateTenantAsync("cluster-redirect", cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"1. Created the tenant {tenant.Name} for this scenario; its stream and its group live there and nowhere else.").ConfigureAwait(false);
+        await output.WriteLineAsync($"1. Created the tenant {tenant.Name} for this scenario; its stream and its persistent subscription live there and nowhere else.").ConfigureAwait(false);
 
         var first = run.Server;
         await using var second = await run.StartServerAsync(cancellationToken).ConfigureAwait(false);
@@ -53,11 +53,11 @@ public static class Scenario
         await using var toSecond = second.Connect(tenant);
 
         await toSecond.Client.AppendToStreamAsync(Stream, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
-        await toSecond.Client.CreatePersistentSubscriptionAsync(Stream, Group, GroupSettings.Default with { Start = StreamPosition.Start, MaxSubscriberCount = 1 }, cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync("3. Through the second instance: appended two events and created the group with room for one consumer, which any instance serves.").ConfigureAwait(false);
+        await toSecond.Client.CreatePersistentSubscriptionAsync(Stream, SubscriptionName, PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, MaxSubscriberCount = 1 }, cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync("3. Through the second instance: appended two events and created the persistent subscription with room for one consumer, which any instance serves.").ConfigureAwait(false);
 
         var delivered = new List<string>();
-        await using var consumer = await toFirst.Client.SubscribeToPersistentSubscriptionAsync(Stream, Group, bufferSize: 5, cancellationToken).ConfigureAwait(false);
+        await using var consumer = await toFirst.Client.SubscribeToPersistentSubscriptionAsync(Stream, SubscriptionName, bufferSize: 5, cancellationToken).ConfigureAwait(false);
         var messages = consumer.GetAsyncEnumerator(cancellationToken);
         await messages.MoveNextAsync().ConfigureAwait(false);
         var placed = messages.Current.Record;
@@ -67,12 +67,12 @@ public static class Scenario
         delivered.Add(paid.Type);
         await consumer.NackAsync(NackAction.Park, "payment gateway down", placed.Id).ConfigureAwait(false);
         await consumer.AckAsync(paid.Id).ConfigureAwait(false);
-        await output.WriteLineAsync($"4. A consumer connected to the first instance, which now runs the group; it received {string.Join(", ", delivered)}, parked the first and acknowledged the second.").ConfigureAwait(false);
+        await output.WriteLineAsync($"4. A consumer connected to the first instance, which now runs the persistent subscription; it received {string.Join(", ", delivered)}, parked the first and acknowledged the second.").ConfigureAwait(false);
 
         string refusal;
         try
         {
-            await using var intruder = await toSecond.Client.SubscribeToPersistentSubscriptionAsync(Stream, Group, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await using var intruder = await toSecond.Client.SubscribeToPersistentSubscriptionAsync(Stream, SubscriptionName, cancellationToken: cancellationToken).ConfigureAwait(false);
             refusal = "nothing";
         }
         catch (ConsumerLimitReachedException)
@@ -80,7 +80,7 @@ public static class Scenario
             refusal = nameof(ConsumerLimitReachedException);
         }
 
-        await output.WriteLineAsync($"5. A second consumer asked the second instance, was sent to the first, and was refused there, where the group's limit is kept: {refusal}.").ConfigureAwait(false);
+        await output.WriteLineAsync($"5. A second consumer asked the second instance, was sent to the first, and was refused there, where the persistent subscription's limit is kept: {refusal}.").ConfigureAwait(false);
 
         var replayed = await ReplayWhenParkedAsync(toSecond.Client, placed.Revision, cancellationToken).ConfigureAwait(false);
         await messages.MoveNextAsync().ConfigureAwait(false);
@@ -113,8 +113,8 @@ public static class Scenario
         new(Guid.NewGuid(), type, Encoding.UTF8.GetBytes("{\"orderId\":1}"));
 
     /// <summary>
-    /// Replays the parked message by its number in the group's numbering, the revision for a
-    /// group over a plain stream. A refusal is one-way, so the park may not have landed when the
+    /// Replays the parked message by its number in the persistent subscription's numbering, the revision for a
+    /// persistent subscription over a plain stream. A refusal is one-way, so the park may not have landed when the
     /// replay is asked for; it is asked again shortly, as an operator's tool would.
     /// </summary>
     private static async Task<int> ReplayWhenParkedAsync(NightingaleClient client, long revision, CancellationToken cancellationToken)
@@ -123,7 +123,7 @@ public static class Scenario
         {
             try
             {
-                return await client.ReplayParkedMessagesAsync(Stream, Group, revision, cancellationToken).ConfigureAwait(false);
+                return await client.ReplayParkedMessagesAsync(Stream, SubscriptionName, revision, cancellationToken).ConfigureAwait(false);
             }
             catch (ParkedMessageNotFoundException) when (attempt < 50)
             {

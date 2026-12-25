@@ -809,7 +809,7 @@ which kind it is.
   default is the start.
 - Ordinal numbering is asked for by the kind, `StreamPosition.Ordinal.End`,
   and the public `Numbering` enum and every `numbering` parameter go.
-  `GroupSettings.Numbering` goes likewise: the kind of `Start` says it.
+  `PersistentSubscriptionSettings.Numbering` goes likewise: the kind of `Start` says it.
 
 **Comparing.**
 
@@ -1075,6 +1075,15 @@ the reference's protocol is not touched by any of it.
   `STREAM_OPERATION_NOT_SUPPORTED`**, with the stream and the operation,
   which the client gives as a `NotSupportedException`. Built: the server
   refuses so from the one place it judges a name, `StreamDescriptor`.
+- **"Group" is not said**, in a name, on the wire or in prose. The thing is a
+  persistent subscription everywhere: `PersistentSubscriptionSettings`, the
+  four `PersistentSubscription…Exception`s, the wire's messages and its
+  `PERSISTENT_SUBSCRIPTION_…` reasons. What the reference calls the group
+  name is its name: `Name` on the thing itself, a `name` parameter and wire
+  field, and `PersistentSubscription` beside `Stream` where an exception or
+  an error's metadata names both. Built in Core, the wire and the client;
+  the server's own types follow, and the text below still says "group" until
+  they do.
 
 **Not decided.**
 

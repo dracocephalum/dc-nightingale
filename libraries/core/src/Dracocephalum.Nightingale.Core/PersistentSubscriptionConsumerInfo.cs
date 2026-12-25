@@ -1,6 +1,6 @@
 namespace Dracocephalum.Nightingale;
 
-/// <summary>One consumer of a running group, as the instance that runs the group sees it.</summary>
+/// <summary>One consumer of a running subscription, as the instance that runs the subscription sees it.</summary>
 /// <param name="ConnectedAt">When the consumer connected.</param>
 /// <param name="Address">Where it connected from, as the server saw it; <see langword="null"/> when it is not known.</param>
 /// <param name="BufferSize">How many delivered, unacknowledged events it asked to hold at once.</param>

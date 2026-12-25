@@ -1,7 +1,7 @@
 namespace Dracocephalum.Nightingale;
 
 /// <summary>
-/// How a persistent-subscription group shares its events among the consumers connected to it at
+/// How a persistent subscription shares its events among the consumers connected to it at
 /// once. Whatever the strategy, an event is delivered to one consumer at a time, and one that is
 /// refused or times out is delivered again, to whichever consumer the strategy then picks.
 /// </summary>
@@ -24,7 +24,7 @@ public enum ConsumerStrategy
 
     /// <summary>
     /// Every event to the consumer that connected first; the others wait, and the next of them
-    /// takes over when it leaves. The whole group's order is kept by one consumer at a time.
+    /// takes over when it leaves. The whole persistent subscription's order is kept by one consumer at a time.
     /// </summary>
     DispatchToSingle = 2,
 

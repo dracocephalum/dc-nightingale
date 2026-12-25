@@ -5,7 +5,7 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Client.Tests;
 
-/// <summary>Creating and deleting a persistent-subscription group over scripted unary calls: what the client sends, and what a refusal becomes.</summary>
+/// <summary>Creating and deleting a persistent subscription over scripted unary calls: what the client sends, and what a refusal becomes.</summary>
 public sealed class PersistentSubscriptionCallsTests
 {
     [Fact]
@@ -19,7 +19,7 @@ public sealed class PersistentSubscriptionCallsTests
         await sut.CreatePersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        asked.ShouldHaveSingleItem().ShouldBe(new CreateRequest { Stream = "orders-1", Group = "billing", Settings = GroupSettings.Default.ToWire() });
+        asked.ShouldHaveSingleItem().ShouldBe(new CreateRequest { Stream = "orders-1", Name = "billing", Settings = PersistentSubscriptionSettings.Default.ToWire() });
     }
 
     [Fact]
@@ -28,7 +28,7 @@ public sealed class PersistentSubscriptionCallsTests
         // Arrange
         var asked = new List<CreateRequest>();
         await using var sut = new NightingaleClient(FakeUnaryCall.Answering(asked, new CreateResponse()));
-        var settings = GroupSettings.Default with { MaxRetryCount = 0, MaxSubscriberCount = 3 };
+        var settings = PersistentSubscriptionSettings.Default with { MaxRetryCount = 0, MaxSubscriberCount = 3 };
 
         // Act
         await sut.CreatePersistentSubscriptionAsync("$ce-orders", "billing", settings, TestContext.Current.CancellationToken);
@@ -40,42 +40,42 @@ public sealed class PersistentSubscriptionCallsTests
     }
 
     [Fact]
-    public async Task CreatePersistentSubscriptionAsync_WhenTheGroupExists_ShouldThrowNamingIt()
+    public async Task CreatePersistentSubscriptionAsync_WhenThePersistentSubscriptionExists_ShouldThrowNamingIt()
     {
         // Arrange
-        await using var sut = new NightingaleClient(FakeUnaryCall.Failing<CreateRequest, CreateResponse>(FakeUnaryCall.Failure(StatusCode.AlreadyExists, "GROUP_EXISTS", ("stream", "orders-1"), ("group", "billing"))));
+        await using var sut = new NightingaleClient(FakeUnaryCall.Failing<CreateRequest, CreateResponse>(FakeUnaryCall.Failure(StatusCode.AlreadyExists, "PERSISTENT_SUBSCRIPTION_EXISTS", ("stream", "orders-1"), ("persistent_subscription", "billing"))));
 
         // Act
-        var exists = await Should.ThrowAsync<GroupExistsException>(() => sut.CreatePersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken));
+        var exists = await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreatePersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
-        (exists.Stream, exists.Group).ShouldBe(("orders-1", "billing"));
+        (exists.Stream, exists.PersistentSubscription).ShouldBe(("orders-1", "billing"));
     }
 
     [Fact]
-    public async Task DeletePersistentSubscriptionAsync_ShouldNameTheStreamAndTheGroup()
+    public async Task DeletePersistentSubscriptionAsync_ShouldNameTheStreamAndThePersistentSubscription()
     {
         // Arrange
-        var asked = new List<DeleteGroupRequest>();
-        await using var sut = new NightingaleClient(FakeUnaryCall.Answering(asked, new DeleteGroupResponse()));
+        var asked = new List<DeletePersistentSubscriptionRequest>();
+        await using var sut = new NightingaleClient(FakeUnaryCall.Answering(asked, new DeletePersistentSubscriptionResponse()));
 
         // Act
         await sut.DeletePersistentSubscriptionAsync("orders-1", "billing", TestContext.Current.CancellationToken);
 
         // Assert
-        asked.ShouldHaveSingleItem().ShouldBe(new DeleteGroupRequest { Stream = "orders-1", Group = "billing" });
+        asked.ShouldHaveSingleItem().ShouldBe(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "billing" });
     }
 
     [Fact]
-    public async Task DeletePersistentSubscriptionAsync_WhenThereIsNoSuchGroup_ShouldThrowNamingIt()
+    public async Task DeletePersistentSubscriptionAsync_WhenThereIsNoSuchPersistentSubscription_ShouldThrowNamingIt()
     {
         // Arrange
-        await using var sut = new NightingaleClient(FakeUnaryCall.Failing<DeleteGroupRequest, DeleteGroupResponse>(FakeUnaryCall.Failure(StatusCode.NotFound, "GROUP_NOT_FOUND", ("stream", "orders-1"), ("group", "billing"))));
+        await using var sut = new NightingaleClient(FakeUnaryCall.Failing<DeletePersistentSubscriptionRequest, DeletePersistentSubscriptionResponse>(FakeUnaryCall.Failure(StatusCode.NotFound, "PERSISTENT_SUBSCRIPTION_NOT_FOUND", ("stream", "orders-1"), ("persistent_subscription", "billing"))));
 
         // Act
-        var missing = await Should.ThrowAsync<GroupNotFoundException>(() => sut.DeletePersistentSubscriptionAsync("orders-1", "billing", TestContext.Current.CancellationToken));
+        var missing = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(() => sut.DeletePersistentSubscriptionAsync("orders-1", "billing", TestContext.Current.CancellationToken));
 
         // Assert
-        (missing.Stream, missing.Group).ShouldBe(("orders-1", "billing"));
+        (missing.Stream, missing.PersistentSubscription).ShouldBe(("orders-1", "billing"));
     }
 }

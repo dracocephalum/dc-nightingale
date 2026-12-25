@@ -30,11 +30,11 @@ public sealed class CatchUpSubscriptionTests(SharedRun.Fixture fixture)
         report.AllLive.ShouldBe([report.Stream + ":order_shipped", "shipments-" + report.Stream["orders-".Length..] + ":shipment_dispatched"]);
 
         // The filter keeps the three orders and not the shipment; a checkpoint carries the
-        // shipment's position, the last examined, past the last order; the group's checkpoint
+        // shipment's position, the last examined, past the last order; the persistent subscription's checkpoint
         // stands there too once the orders are acknowledged.
         report.FilteredCaughtUp.ShouldBe(["order_placed", "order_paid", "order_shipped"]);
         report.FilteredCheckpoint.ShouldBe(StreamPosition.Sequence.From(report.AppendedPosition + 2));
-        report.GroupDelivered.ShouldBe(["order_placed", "order_paid", "order_shipped"]);
-        report.GroupCheckpoint.ShouldBe(report.FilteredCheckpoint);
+        report.PersistentDelivered.ShouldBe(["order_placed", "order_paid", "order_shipped"]);
+        report.PersistentCheckpoint.ShouldBe(report.FilteredCheckpoint);
     }
 }

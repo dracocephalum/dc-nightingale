@@ -24,8 +24,8 @@ public static class Scenario
     /// <param name="AllLive">Stream and type of every event the <c>$all</c> subscription delivered live, in position order.</param>
     /// <param name="FilteredCaughtUp">Event types the filtered <c>$all</c> subscription delivered before it reported it had caught up.</param>
     /// <param name="FilteredCheckpoint">The position the filtered subscription's checkpoint carried: the last examined, which the filter did not keep.</param>
-    /// <param name="GroupDelivered">Event types the filtered group delivered and the run acknowledged.</param>
-    /// <param name="GroupCheckpoint">The group's checkpoint as the store has it once the orders were acknowledged.</param>
+    /// <param name="PersistentDelivered">Event types the filtered persistent subscription delivered and the run acknowledged.</param>
+    /// <param name="PersistentCheckpoint">The persistent subscription's checkpoint as the store has it once the orders were acknowledged.</param>
     public sealed record Report(
         string Stream,
         long AppendedPosition,
@@ -37,8 +37,8 @@ public static class Scenario
         IReadOnlyList<string> AllLive,
         IReadOnlyList<string> FilteredCaughtUp,
         StreamPosition? FilteredCheckpoint,
-        IReadOnlyList<string> GroupDelivered,
-        StreamPosition? GroupCheckpoint);
+        IReadOnlyList<string> PersistentDelivered,
+        StreamPosition? PersistentCheckpoint);
 
     /// <summary>Runs the scenario.</summary>
     /// <param name="run">The run the scenario is part of: its database, its server, and a tenant for the scenario.</param>
@@ -118,40 +118,40 @@ public static class Scenario
         await filteredMessages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync($"9. Subscribed to $all from the start with the filter EventTypeFilter.Prefix(\"order_\"): caught up after {string.Join(", ", filteredCaughtUp)}, the shipment left out, and a checkpoint at {checkpointed} let the position move past it.").ConfigureAwait(false);
 
-        // A persistent group takes the same filter, fixed when it is created; its checkpoint
+        // A persistent persistent subscription takes the same filter, fixed when it is created; its checkpoint
         // advances over what the filter did not keep, so a consumer coming back reads nothing twice.
-        const string group = "orders-only";
-        await client.CreatePersistentSubscriptionAsync(StreamNames.All, group, GroupSettings.Default with { Start = StreamPosition.Start, Filter = StreamFilter.Prefix("orders-"), CheckpointUpperBound = 1, CheckpointLowerBound = 1 }, cancellationToken).ConfigureAwait(false);
-        var groupDelivered = new List<string>();
-        await using (var groupSubscription = await client.SubscribeToPersistentSubscriptionAsync(StreamNames.All, group, bufferSize: 5, cancellationToken).ConfigureAwait(false))
+        const string name = "orders-only";
+        await client.CreatePersistentSubscriptionAsync(StreamNames.All, name, PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, Filter = StreamFilter.Prefix("orders-"), CheckpointUpperBound = 1, CheckpointLowerBound = 1 }, cancellationToken).ConfigureAwait(false);
+        var persistentDelivered = new List<string>();
+        await using (var persistentSubscription = await client.SubscribeToPersistentSubscriptionAsync(StreamNames.All, name, bufferSize: 5, cancellationToken).ConfigureAwait(false))
         {
-            var groupMessages = groupSubscription.GetAsyncEnumerator(cancellationToken);
-            while (groupDelivered.Count < 3 && await groupMessages.MoveNextAsync().ConfigureAwait(false))
+            var persistentMessages = persistentSubscription.GetAsyncEnumerator(cancellationToken);
+            while (persistentDelivered.Count < 3 && await persistentMessages.MoveNextAsync().ConfigureAwait(false))
             {
-                groupDelivered.Add(groupMessages.Current.Record.Type);
-                await groupSubscription.AckAsync(groupMessages.Current.Record.Id).ConfigureAwait(false);
+                persistentDelivered.Add(persistentMessages.Current.Record.Type);
+                await persistentSubscription.AckAsync(persistentMessages.Current.Record.Id).ConfigureAwait(false);
             }
 
-            await groupMessages.DisposeAsync().ConfigureAwait(false);
+            await persistentMessages.DisposeAsync().ConfigureAwait(false);
         }
 
-        var groupCheckpoint = await WaitForCheckpointAsync(client, group, checkpointed ?? StreamPosition.Sequence.Start, cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"10. Created the group {group} over $all with the filter StreamFilter.Prefix(\"orders-\"), consumed and acknowledged {string.Join(", ", groupDelivered)}; its checkpoint stands at {groupCheckpoint}, the shipment's position, which the filter examined and did not keep.").ConfigureAwait(false);
+        var persistentCheckpoint = await WaitForCheckpointAsync(client, name, checkpointed ?? StreamPosition.Sequence.Start, cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"10. Created the persistent subscription {name} over $all with the filter StreamFilter.Prefix(\"orders-\"), consumed and acknowledged {string.Join(", ", persistentDelivered)}; its checkpoint stands at {persistentCheckpoint}, the shipment's position, which the filter examined and did not keep.").ConfigureAwait(false);
 
         await streamMessages.DisposeAsync().ConfigureAwait(false);
         await allMessages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync("11. Disposed the subscriptions.").ConfigureAwait(false);
 
-        return new Report(orders, appended.Sequence, confirmed.StreamLast, caughtUp, caughtUpNote.StreamLast, allConfirmed.StreamLast, live, allLive, filteredCaughtUp, checkpointed, groupDelivered, groupCheckpoint);
+        return new Report(orders, appended.Sequence, confirmed.StreamLast, caughtUp, caughtUpNote.StreamLast, allConfirmed.StreamLast, live, allLive, filteredCaughtUp, checkpointed, persistentDelivered, persistentCheckpoint);
     }
 
-    /// <summary>Asks about the group until its checkpoint, written after the acknowledgements, has reached a position.</summary>
-    private static async Task<StreamPosition?> WaitForCheckpointAsync(NightingaleClient client, string group, StreamPosition expected, CancellationToken cancellationToken)
+    /// <summary>Asks about the persistent subscription until its checkpoint, written after the acknowledgements, has reached a position.</summary>
+    private static async Task<StreamPosition?> WaitForCheckpointAsync(NightingaleClient client, string name, StreamPosition expected, CancellationToken cancellationToken)
     {
         var deadline = TimeProvider.System.GetUtcNow() + TimeSpan.FromSeconds(10);
         while (true)
         {
-            var info = await client.GetPersistentSubscriptionInfoAsync(StreamNames.All, group, cancellationToken).ConfigureAwait(false);
+            var info = await client.GetPersistentSubscriptionInfoAsync(StreamNames.All, name, cancellationToken).ConfigureAwait(false);
             if (info.Checkpoint >= expected || TimeProvider.System.GetUtcNow() > deadline)
             {
                 return info.Checkpoint;

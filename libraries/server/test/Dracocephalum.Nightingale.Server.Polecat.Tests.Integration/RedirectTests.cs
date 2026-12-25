@@ -49,7 +49,7 @@ public sealed class RedirectTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Read_AgainstTheInstanceThatDoesNotRunTheGroup_ShouldRefuseWithTheOwnersAddressWhereTheCallSucceeds()
+    public async Task Read_AgainstTheInstanceThatDoesNotRunThePersistentSubscription_ShouldRefuseWithTheOwnersAddressWhereTheCallSucceeds()
     {
         // Arrange: the first instance initializes the store; the second finds it. A consumer
         // connects to the first, so the first runs the group and its address is on the lease.
@@ -59,9 +59,9 @@ public sealed class RedirectTests : IAsyncLifetime
         var onFirst = new PersistentSubscriptions.PersistentSubscriptionsClient(ChannelTo(firstAddress));
         var onSecond = new PersistentSubscriptions.PersistentSubscriptionsClient(ChannelTo(second));
         await AppendAsync(streams, "orders-1", "order_placed", "order_paid");
-        await onFirst.CreateAsync(new CreateRequest { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new() } }, cancellationToken: TestContext.Current.CancellationToken);
+        await onFirst.CreateAsync(new CreateRequest { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { FromStart = new() } }, cancellationToken: TestContext.Current.CancellationToken);
         using var consumer = onFirst.Read(cancellationToken: TestContext.Current.CancellationToken);
-        await consumer.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Group = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
+        await consumer.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
         (await NextAsync(consumer)).ContentCase.ShouldBe(PersistentReadResponse.ContentOneofCase.Confirmed);
         var placed = (await NextAsync(consumer)).Event.Event;
         var paid = (await NextAsync(consumer)).Event.Event;
@@ -74,11 +74,11 @@ public sealed class RedirectTests : IAsyncLifetime
         var refusedRead = await Should.ThrowAsync<RpcException>(async () =>
         {
             using var call = onSecond.Read(cancellationToken: TestContext.Current.CancellationToken);
-            await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Group = "billing" } }, TestContext.Current.CancellationToken);
+            await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing" } }, TestContext.Current.CancellationToken);
             await call.ResponseStream.MoveNext(TestContext.Current.CancellationToken);
         });
         var refusedReplay = await Should.ThrowAsync<RpcException>(async () =>
-            await onSecond.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken));
+            await onSecond.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Name = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken));
         var address = new Uri(Detail(refusedReplay).Metadata["address"]);
         var replayed = await ReplayWhenParkedAsync(new PersistentSubscriptions.PersistentSubscriptionsClient(ChannelTo(address)));
         var again = (await NextAsync(consumer)).Event;
@@ -86,10 +86,10 @@ public sealed class RedirectTests : IAsyncLifetime
         // The group's info follows the same rule, and the listing does not: any instance lists
         // the group and says where it runs.
         var refusedInfo = await Should.ThrowAsync<RpcException>(async () =>
-            await onSecond.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Group = "billing" }, cancellationToken: TestContext.Current.CancellationToken));
-        var info = (await onFirst.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Group = "billing" }, cancellationToken: TestContext.Current.CancellationToken)).Info;
-        var listed = (await onSecond.ListAsync(new ListRequest { Stream = "orders-1" }, cancellationToken: TestContext.Current.CancellationToken)).Groups;
-        var listedByOwner = (await onFirst.ListAsync(new ListRequest { Stream = "orders-1" }, cancellationToken: TestContext.Current.CancellationToken)).Groups;
+            await onSecond.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken));
+        var info = (await onFirst.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken)).Info;
+        var listed = (await onSecond.ListAsync(new ListRequest { Stream = "orders-1" }, cancellationToken: TestContext.Current.CancellationToken)).PersistentSubscriptions;
+        var listedByOwner = (await onFirst.ListAsync(new ListRequest { Stream = "orders-1" }, cancellationToken: TestContext.Current.CancellationToken)).PersistentSubscriptions;
 
         var leaseAddress = await TestDatabases.ScalarAsync<string>(_name, "SELECT OwnerAddress FROM nightingale.Lease WHERE [Name] LIKE 'group:%'");
 
@@ -97,8 +97,8 @@ public sealed class RedirectTests : IAsyncLifetime
         // refused with the owner's address; made at the owner it ends the consumer's call, and
         // the group is then nobody's, with its new setting, for any instance to describe.
         var refusedUpdate = await Should.ThrowAsync<RpcException>(async () =>
-            await onSecond.UpdateAsync(new UpdateRequest { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { MaxRetryCount = 7 } }, cancellationToken: TestContext.Current.CancellationToken));
-        var updated = await onFirst.UpdateAsync(new UpdateRequest { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { MaxRetryCount = 7 } }, cancellationToken: TestContext.Current.CancellationToken);
+            await onSecond.UpdateAsync(new UpdateRequest { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxRetryCount = 7 } }, cancellationToken: TestContext.Current.CancellationToken));
+        var updated = await onFirst.UpdateAsync(new UpdateRequest { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxRetryCount = 7 } }, cancellationToken: TestContext.Current.CancellationToken);
         var ended = await Should.ThrowAsync<RpcException>(async () =>
         {
             while (await consumer.ResponseStream.MoveNext(TestContext.Current.CancellationToken))
@@ -109,12 +109,12 @@ public sealed class RedirectTests : IAsyncLifetime
         var afterUpdate = await InfoOnceReleasedAsync(onSecond);
 
         // Assert
-        Detail(refusedRead).Reason.ShouldBe("GROUP_OWNED_ELSEWHERE");
+        Detail(refusedRead).Reason.ShouldBe("PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE");
         Detail(refusedRead).Metadata["address"].ShouldBe(firstAddress.ToString());
         address.ShouldBe(firstAddress);
         replayed.ShouldBe(1);
         again.Event.Id.ShouldBe(placed.Id);
-        Detail(refusedInfo).Reason.ShouldBe("GROUP_OWNED_ELSEWHERE");
+        Detail(refusedInfo).Reason.ShouldBe("PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE");
         Detail(refusedInfo).Metadata["address"].ShouldBe(firstAddress.ToString());
         info.Running.ShouldBeTrue();
         info.OwnerAddress.ShouldBe(firstAddress.ToString());
@@ -135,10 +135,10 @@ public sealed class RedirectTests : IAsyncLifetime
         info.Live.FromOwner.ShouldBeTrue();
         listedByOwner.ShouldHaveSingleItem().Live.ShouldNotBeNull().FromOwner.ShouldBeTrue();
         leaseAddress.ShouldBe(firstAddress.ToString());
-        Detail(refusedUpdate).Reason.ShouldBe("GROUP_OWNED_ELSEWHERE");
+        Detail(refusedUpdate).Reason.ShouldBe("PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE");
         Detail(refusedUpdate).Metadata["address"].ShouldBe(firstAddress.ToString());
         updated.Settings.MaxRetryCount.ShouldBe(7);
-        Detail(ended).Reason.ShouldBe("GROUP_UPDATED");
+        Detail(ended).Reason.ShouldBe("PERSISTENT_SUBSCRIPTION_UPDATED");
         afterUpdate.Running.ShouldBeFalse();
         afterUpdate.Settings.MaxRetryCount.ShouldBe(7);
         afterUpdate.Live.ShouldBeNull();
@@ -170,13 +170,13 @@ public sealed class RedirectTests : IAsyncLifetime
     }
 
     /// <summary>Describes the group once its consumer's instance has let go of it, which it does a moment after the call ends.</summary>
-    private static async Task<GroupInfo> InfoOnceReleasedAsync(PersistentSubscriptions.PersistentSubscriptionsClient anyInstance)
+    private static async Task<Protocols.Grpc.V1.PersistentSubscriptionInfo> InfoOnceReleasedAsync(PersistentSubscriptions.PersistentSubscriptionsClient anyInstance)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                var info = (await anyInstance.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Group = "billing" }, cancellationToken: TestContext.Current.CancellationToken)).Info;
+                var info = (await anyInstance.GetInfoAsync(new GetInfoRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken)).Info;
                 if (!info.Running || attempt >= 100)
                 {
                     return info;
@@ -196,7 +196,7 @@ public sealed class RedirectTests : IAsyncLifetime
     {
         for (var attempt = 1; ; attempt++)
         {
-            var response = await owner.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Group = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
+            var response = await owner.ReplayParkedAsync(new ParkedMessagesRequest { Stream = "orders-1", Name = "billing", All = new() }, cancellationToken: TestContext.Current.CancellationToken);
             if (response.Replayed > 0 || attempt >= 100)
             {
                 return response.Replayed;

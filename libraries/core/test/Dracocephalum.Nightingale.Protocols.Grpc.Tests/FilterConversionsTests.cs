@@ -73,15 +73,15 @@ public sealed class FilterConversionsTests
     }
 
     [Fact]
-    public void GroupSettings_ToWireThenBack_ShouldCarryTheFilterAndNoneWhenThereIsNone()
+    public void PersistentSubscriptionSettings_ToWireThenBack_ShouldCarryTheFilterAndNoneWhenThereIsNone()
     {
         // Arrange
-        var filtered = GroupSettings.Default with { Filter = EventTypeFilter.Prefix("Order") };
+        var filtered = PersistentSubscriptionSettings.Default with { Filter = EventTypeFilter.Prefix("Order") };
 
         // Act
         var wire = filtered.ToWire();
-        var back = wire.ToGroupSettings();
-        var none = GroupSettings.Default.ToWire().ToGroupSettings();
+        var back = wire.ToPersistentSubscriptionSettings();
+        var none = PersistentSubscriptionSettings.Default.ToWire().ToPersistentSubscriptionSettings();
 
         // Assert
         wire.Filter.EventType.Prefix.ShouldBe(["Order"]);

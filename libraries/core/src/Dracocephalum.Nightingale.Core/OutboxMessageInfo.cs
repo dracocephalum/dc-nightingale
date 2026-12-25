@@ -1,10 +1,10 @@
 namespace Dracocephalum.Nightingale;
 
 /// <summary>
-/// A message on a persistent-subscription group's outbox, as the server lists it: a parked
+/// A message on a persistent subscription's outbox, as the server lists it: a parked
 /// message a replay put back, waiting to be delivered ahead of the stream.
 /// </summary>
-/// <param name="Position">The message's position in what the group reads, of the group's kind.</param>
+/// <param name="Position">The message's position in what the persistent subscription reads, of the subscription's kind.</param>
 /// <param name="EventId">The event's id.</param>
 /// <param name="Reason">Why it was parked before it was put back.</param>
 /// <param name="RetryCount">The retry count it is delivered with: how many times it had been delivered again before it was parked.</param>

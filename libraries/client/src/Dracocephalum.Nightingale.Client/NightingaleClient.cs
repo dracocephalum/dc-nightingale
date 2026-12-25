@@ -14,8 +14,8 @@ namespace Dracocephalum.Nightingale.Client;
 /// subscribe to any of them, set and read a stream's metadata, and delete or tombstone a stream
 /// where the server allows it. A failed call surfaces as a
 /// domain exception when the server gave a reason, an argument exception when the request was at
-/// fault, and the raw call exception otherwise. A persistent-subscription group runs in one server
-/// instance at a time; when another instance answers that the group runs elsewhere and says
+/// fault, and the raw call exception otherwise. A persistent subscription runs in one server
+/// instance at a time; when another instance answers that the persistent subscription runs elsewhere and says
 /// where, the client goes there itself, once, the way the reference client follows a not-leader
 /// answer, and keeps the connection for the next time. Thread-safe; one instance per server address.
 /// </summary>
@@ -56,7 +56,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// invoker the caller owns and disposes, such as an in-process test server's.
     /// </summary>
     /// <param name="invoker">The call invoker.</param>
-    /// <param name="redirects">Opens a connection to another instance when a group runs there; a channel of this client's own by default.</param>
+    /// <param name="redirects">Opens a connection to another instance when a persistent subscription runs there; a channel of this client's own by default.</param>
     internal NightingaleClient(CallInvoker invoker, Func<Uri, CallInvoker>? redirects = null)
     {
         ArgumentNullException.ThrowIfNull(invoker);
@@ -374,219 +374,219 @@ public sealed class NightingaleClient : IAsyncDisposable
         }).ConfigureAwait(false);
     }
 
-    /// <summary>Creates a persistent-subscription group over a stream, <c>$all</c> or a virtual stream.</summary>
+    /// <summary>Creates a persistent subscription over a stream, <c>$all</c> or a virtual stream.</summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name, unique per stream.</param>
+    /// <param name="name">The persistent subscription's name, unique per stream.</param>
     /// <param name="settings">The settings; the defaults when null.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the group exists.</returns>
-    /// <exception cref="GroupExistsException">A group with that name exists on the stream.</exception>
+    /// <returns>A task that completes when the persistent subscription exists.</returns>
+    /// <exception cref="PersistentSubscriptionExistsException">A persistent subscription with that name exists on the stream.</exception>
     /// <exception cref="ArgumentException">The stream is not read in the kind of position the settings' start states.</exception>
-    /// <exception cref="NotSupportedException">The stream takes no group, no filter, or no ordinals, and the settings ask for one.</exception>
-    public Task CreatePersistentSubscriptionAsync(string stream, string group, GroupSettings? settings = null, CancellationToken cancellationToken = default)
+    /// <exception cref="NotSupportedException">The stream takes no persistent subscription, no filter, or no ordinals, and the settings ask for one.</exception>
+    public Task CreatePersistentSubscriptionAsync(string stream, string name, PersistentSubscriptionSettings? settings = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        var resolved = settings ?? GroupSettings.Default;
-        return NightingaleErrorMapping.CallAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Group = group, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var resolved = settings ?? PersistentSubscriptionSettings.Default;
+        return NightingaleErrorMapping.CallAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Name = name, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Deletes a persistent-subscription group, its checkpoint and its parked messages.</summary>
+    /// <summary>Deletes a persistent subscription, its checkpoint and its parked messages.</summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the group is gone.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public Task DeletePersistentSubscriptionAsync(string stream, string group, CancellationToken cancellationToken = default)
+    /// <returns>A task that completes when the persistent subscription is gone.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public Task DeletePersistentSubscriptionAsync(string stream, string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        return NightingaleErrorMapping.CallAsync(async () => await _persistent.DeleteAsync(new DeleteGroupRequest { Stream = stream, Group = group }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return NightingaleErrorMapping.CallAsync(async () => await _persistent.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = stream, Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false));
     }
 
-    /// <summary>Puts parked messages back in front of a group: all of them, or the one at a position.</summary>
+    /// <summary>Puts parked messages back in front of a persistent subscription: all of them, or the one at a position.</summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="position">The parked message's position, or null for all.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were put back.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
-    public async Task<int> ReplayParkedMessagesAsync(string stream, string group, StreamPosition? position = null, CancellationToken cancellationToken = default)
+    public async Task<int> ReplayParkedMessagesAsync(string stream, string name, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
-        var request = BuildParkedRequest(stream, group, position, null);
+        var request = BuildParkedRequest(stream, name, position, null);
         return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Changes a persistent-subscription group's settings in place: its timeouts, its retry
+    /// Changes a persistent subscription's settings in place: its timeouts, its retry
     /// limit, its checkpoint bounds, its buffer size and its consumer limit, all taken from the
-    /// settings given. Where the group starts, and the kind of position that is, are fixed when
+    /// settings given. Where the persistent subscription starts, and the kind of position that is, are fixed when
     /// it is created, so its start is not sent and stays as it is. A consumer connected to
-    /// the group is disconnected with <see cref="GroupUpdatedException"/> and connects again
-    /// under the new settings. When the group runs in another instance that says where, the
+    /// the persistent subscription is disconnected with <see cref="PersistentSubscriptionUpdatedException"/> and connects again
+    /// under the new settings. When the persistent subscription runs in another instance that says where, the
     /// client makes the change there instead, once.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="settings">The settings to change to; its start is ignored.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The group's settings after the change, with the start it has, of its kind.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<GroupSettings> UpdatePersistentSubscriptionAsync(string stream, string group, GroupSettings settings, CancellationToken cancellationToken = default)
+    /// <returns>The persistent subscription's settings after the change, with the start it has, of its kind.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public async Task<PersistentSubscriptionSettings> UpdatePersistentSubscriptionAsync(string stream, string name, PersistentSubscriptionSettings settings, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
+        ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentNullException.ThrowIfNull(settings);
         var wire = settings.ToWire();
         wire.ClearStart();
         wire.StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Any;
-        var request = new UpdateRequest { Stream = stream, Group = group, Settings = wire };
+        var request = new UpdateRequest { Stream = stream, Name = name, Settings = wire };
         return await CallWithOwnerRedirectAsync(client => UpdateAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Moves every parked message below a position to the group's outbox, to be delivered again
+    /// Moves every parked message below a position to the persistent subscription's outbox, to be delivered again
     /// ahead of the stream, as <see cref="ReplayParkedMessagesAsync"/> moves all or one.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
-    /// <param name="before">The position the replayed messages are below; of the group's kind where it states none, and refused where it states another.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="before">The position the replayed messages are below; of the persistent subscription's kind where it states none, and refused where it states another.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were put back.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<int> ReplayParkedMessagesBeforeAsync(string stream, string group, StreamPosition before, CancellationToken cancellationToken = default)
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public async Task<int> ReplayParkedMessagesBeforeAsync(string stream, string name, StreamPosition before, CancellationToken cancellationToken = default)
     {
-        var request = BuildParkedRequest(stream, group, null, before);
+        var request = BuildParkedRequest(stream, name, null, before);
         return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Removes parked messages for good, so the group never delivers them: all of them, or the
+    /// Removes parked messages for good, so the persistent subscription never delivers them: all of them, or the
     /// one at a position. The events stay in their streams.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
-    /// <param name="position">The position of the one message to remove, as its listing gives it; of the group's kind where it states none; all of them when null.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="position">The position of the one message to remove, as its listing gives it; of the persistent subscription's kind where it states none; all of them when null.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were removed.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
-    public Task<int> SkipParkedMessagesAsync(string stream, string group, StreamPosition? position = null, CancellationToken cancellationToken = default)
+    public Task<int> SkipParkedMessagesAsync(string stream, string name, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
-        var request = BuildParkedRequest(stream, group, position, null);
+        var request = BuildParkedRequest(stream, name, position, null);
         return SkipAsync(request, cancellationToken);
     }
 
     /// <summary>Removes every parked message below a position for good.</summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
-    /// <param name="before">The position the removed messages are below; of the group's kind where it states none, and refused where it states another.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="before">The position the removed messages are below; of the persistent subscription's kind where it states none, and refused where it states another.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were removed.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public Task<int> SkipParkedMessagesBeforeAsync(string stream, string group, StreamPosition before, CancellationToken cancellationToken = default)
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public Task<int> SkipParkedMessagesBeforeAsync(string stream, string name, StreamPosition before, CancellationToken cancellationToken = default)
     {
-        return SkipAsync(BuildParkedRequest(stream, group, null, before), cancellationToken);
+        return SkipAsync(BuildParkedRequest(stream, name, null, before), cancellationToken);
     }
 
     /// <summary>
-    /// Lists a group's parked messages in the order of their numbers, a page at a time: which
+    /// Lists a persistent subscription's parked messages in the order of their numbers, a page at a time: which
     /// event each is, why it was parked and at which retry count.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="after">Only messages above this number, the last of the page before; from the first when null.</param>
     /// <param name="limit">The most messages to return, 1000 at most.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page; fewer than the limit means there are no more.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<IReadOnlyList<ParkedMessageInfo>> ListParkedMessagesAsync(string stream, string group, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public async Task<IReadOnlyList<ParkedMessageInfo>> ListParkedMessagesAsync(string stream, string name, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
         return await NightingaleErrorMapping.CallAsync(async () =>
         {
-            var response = await _persistent.ListParkedAsync(BuildPageRequest(stream, group, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
+            var response = await _persistent.ListParkedAsync(BuildPageRequest(stream, name, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Messages.Select(message => message.ToParkedMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
         }).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Lists the messages on a group's outbox the same way: parked messages a replay put back,
+    /// Lists the messages on a persistent subscription's outbox the same way: parked messages a replay put back,
     /// not delivered yet.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="after">Only messages above this number, the last of the page before; from the first when null.</param>
     /// <param name="limit">The most messages to return, 1000 at most.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page; fewer than the limit means there are no more.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<IReadOnlyList<OutboxMessageInfo>> ListOutboxMessagesAsync(string stream, string group, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public async Task<IReadOnlyList<OutboxMessageInfo>> ListOutboxMessagesAsync(string stream, string name, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
         return await NightingaleErrorMapping.CallAsync(async () =>
         {
-            var response = await _persistent.ListOutboxAsync(BuildPageRequest(stream, group, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
+            var response = await _persistent.ListOutboxAsync(BuildPageRequest(stream, name, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
             return response.Messages.Select(message => message.ToOutboxMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
         }).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Describes a persistent-subscription group: its settings, its checkpoint, what is parked
+    /// Describes a persistent subscription: its settings, its checkpoint, what is parked
     /// and on its outbox, the last number of its stream, and where it runs. While a consumer is
-    /// connected, the instance that runs the group answers and adds what only it knows; when
+    /// connected, the instance that runs the persistent subscription answers and adds what only it knows; when
     /// that is another instance that says where, the client asks there instead, once.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The group's description.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    public async Task<PersistentSubscriptionInfo> GetPersistentSubscriptionInfoAsync(string stream, string group, CancellationToken cancellationToken = default)
+    /// <returns>The persistent subscription's description.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    public async Task<PersistentSubscriptionInfo> GetPersistentSubscriptionInfoAsync(string stream, string name, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        var request = new GetInfoRequest { Stream = stream, Group = group };
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var request = new GetInfoRequest { Stream = stream, Name = name };
         return await CallWithOwnerRedirectAsync(client => InfoAsync(client, request, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Lists the persistent-subscription groups, every one or those of one stream, each with
-    /// what the store holds about it. A running group's numbers are in the listing as the group
+    /// Lists the persistent subscriptions, every one or those of one stream, each with
+    /// what the store holds about it. A running persistent subscription's numbers are in the listing as the subscription
     /// last wrote them, a few seconds old; <see cref="GetPersistentSubscriptionInfoAsync"/> gives
-    /// them as they are now, for one group.
+    /// them as they are now, for one persistent subscription.
     /// </summary>
-    /// <param name="stream">The stream whose groups are listed, or <see langword="null"/> for every group.</param>
+    /// <param name="stream">The stream whose persistent subscriptions are listed, or <see langword="null"/> for every subscription.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The groups, ordered by stream and then by group.</returns>
+    /// <returns>The persistent subscriptions, ordered by stream and then by name.</returns>
     public async Task<IReadOnlyList<PersistentSubscriptionInfo>> ListPersistentSubscriptionsAsync(string? stream = null, CancellationToken cancellationToken = default)
     {
         return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _persistent.ListAsync(new ListRequest { Stream = stream ?? string.Empty }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Groups.Select(info => info.ToPersistentSubscriptionInfo()).ToList();
+            return response.PersistentSubscriptions.Select(info => info.ToPersistentSubscriptionInfo()).ToList();
         }).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Connects to a persistent-subscription group as its consumer and waits for the server's
+    /// Connects to a persistent subscription as its consumer and waits for the server's
     /// confirmation; the subscription then streams the events, each to be acknowledged or refused.
-    /// When the group runs in another instance that says where, the client connects there
+    /// When the persistent subscription runs in another instance that says where, the client connects there
     /// instead, once.
     /// </summary>
     /// <param name="stream">The stream name.</param>
-    /// <param name="group">The group name.</param>
+    /// <param name="name">The persistent subscription's name.</param>
     /// <param name="bufferSize">How many delivered, unacknowledged events to hold at once.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The confirmed subscription.</returns>
-    /// <exception cref="GroupNotFoundException">No such group.</exception>
-    /// <exception cref="ConsumerLimitReachedException">The group already has its consumer.</exception>
-    /// <exception cref="GroupOwnedElsewhereException">The group runs in another instance that advertises no address, or the instance it named refused too.</exception>
-    public async Task<PersistentSubscription> SubscribeToPersistentSubscriptionAsync(string stream, string group, int bufferSize = 10, CancellationToken cancellationToken = default)
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
+    /// <exception cref="ConsumerLimitReachedException">The persistent subscription already has its consumer.</exception>
+    /// <exception cref="PersistentSubscriptionOwnedElsewhereException">The persistent subscription runs in another instance that advertises no address, or the instance it named refused too.</exception>
+    public async Task<PersistentSubscription> SubscribeToPersistentSubscriptionAsync(string stream, string name, int bufferSize = 10, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
+        ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
-        return await CallWithOwnerRedirectAsync(client => OpenAsync(client, stream, group, bufferSize, cancellationToken)).ConfigureAwait(false);
+        return await CallWithOwnerRedirectAsync(client => OpenAsync(client, stream, name, bufferSize, cancellationToken)).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -600,11 +600,11 @@ public sealed class NightingaleClient : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private static async Task<PersistentSubscription> OpenAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, string stream, string group, int bufferSize, CancellationToken cancellationToken)
+    private static async Task<PersistentSubscription> OpenAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, string stream, string name, int bufferSize, CancellationToken cancellationToken)
     {
         var call = client.Read(cancellationToken: cancellationToken);
-        var subscription = new PersistentSubscription(stream, group, call, cancellationToken);
-        _ = subscription.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = stream, Group = group, BufferSize = bufferSize } });
+        var subscription = new PersistentSubscription(stream, name, call, cancellationToken);
+        _ = subscription.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = stream, Name = name, BufferSize = bufferSize } });
         try
         {
             await subscription.Confirmed.ConfigureAwait(false);
@@ -617,21 +617,21 @@ public sealed class NightingaleClient : IAsyncDisposable
         }
     }
 
-    private static async Task<GroupSettings> UpdateAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, UpdateRequest request, CancellationToken cancellationToken)
+    private static async Task<PersistentSubscriptionSettings> UpdateAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, UpdateRequest request, CancellationToken cancellationToken)
     {
         return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await client.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Settings.ToGroupSettings();
+            return response.Settings.ToPersistentSubscriptionSettings();
         }).ConfigureAwait(false);
     }
 
     // The parked messages a replay or a skip names: the one at a position, those below one, or all.
-    private static ParkedMessagesRequest BuildParkedRequest(string stream, string group, StreamPosition? position, StreamPosition? before)
+    private static ParkedMessagesRequest BuildParkedRequest(string stream, string name, StreamPosition? position, StreamPosition? before)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
-        var request = new ParkedMessagesRequest { Stream = stream, Group = group };
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var request = new ParkedMessagesRequest { Stream = stream, Name = name };
         if (position is { } one)
         {
             request.Position = one.Value;
@@ -650,12 +650,12 @@ public sealed class NightingaleClient : IAsyncDisposable
         return request;
     }
 
-    private static ListMessagesRequest BuildPageRequest(string stream, string group, StreamPosition? after, int limit)
+    private static ListMessagesRequest BuildPageRequest(string stream, string name, StreamPosition? after, int limit)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(group);
+        ArgumentException.ThrowIfNullOrEmpty(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        var request = new ListMessagesRequest { Stream = stream, Group = group, Limit = limit };
+        var request = new ListMessagesRequest { Stream = stream, Name = name, Limit = limit };
         if (after is { } position)
         {
             request.After = position.Value;
@@ -695,8 +695,8 @@ public sealed class NightingaleClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Makes a call about a group on this client's server and, when that server answers that
-    /// another instance runs the group and says where, once more on that instance.
+    /// Makes a call about a persistent subscription on this client's server and, when that server answers that
+    /// another instance runs the persistent subscription and says where, once more on that instance.
     /// </summary>
     private async Task<T> CallWithOwnerRedirectAsync<T>(Func<PersistentSubscriptions.PersistentSubscriptionsClient, Task<T>> call)
     {
@@ -704,7 +704,7 @@ public sealed class NightingaleClient : IAsyncDisposable
         {
             return await call(_persistent).ConfigureAwait(false);
         }
-        catch (GroupOwnedElsewhereException elsewhere) when (elsewhere.Address is { } address)
+        catch (PersistentSubscriptionOwnedElsewhereException elsewhere) when (elsewhere.Address is { } address)
         {
             return await call(GetOwnerClient(address)).ConfigureAwait(false);
         }

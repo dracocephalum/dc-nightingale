@@ -7,7 +7,7 @@ using Shouldly;
 namespace Dracocephalum.Nightingale.Client.Tests;
 
 /// <summary>
-/// Describing and listing persistent-subscription groups over scripted unary calls: what the
+/// Describing and listing persistent subscriptions over scripted unary calls: what the
 /// client asks, what it makes of the answer, and that it follows the owner's address once.
 /// </summary>
 public sealed class PersistentSubscriptionInfoTests
@@ -16,15 +16,15 @@ public sealed class PersistentSubscriptionInfoTests
     private static readonly DateTimeOffset Connected = new(2026, 9, 21, 9, 30, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task GetInfo_ShouldAskForTheGroupAndReturnEverythingTheServerSaid()
+    public async Task GetInfo_ShouldAskForThePersistentSubscriptionAndReturnEverythingTheServerSaid()
     {
         // Arrange
         var asked = new List<GetInfoRequest>();
-        var invoker = Describing(asked, new GroupInfo
+        var invoker = Describing(asked, new Protocols.Grpc.V1.PersistentSubscriptionInfo
         {
             Stream = "$ce-orders",
-            Group = "billing",
-            Settings = new Protocols.Grpc.V1.GroupSettings { FromStart = new(), MaxRetryCount = 3, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal },
+            Name = "billing",
+            Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { FromStart = new(), MaxRetryCount = 3, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal },
             CreatedAt = Timestamp.FromDateTimeOffset(Created),
             Checkpoint = 41,
             ParkedCount = 2,
@@ -32,7 +32,7 @@ public sealed class PersistentSubscriptionInfoTests
             Running = true,
             OwnerAddress = "http://node-1:5000/",
             LastKnownPosition = 57,
-            Live = new GroupLiveInfo
+            Live = new Protocols.Grpc.V1.PersistentSubscriptionLiveInfo
             {
                 ConnectedAt = Timestamp.FromDateTimeOffset(Connected),
                 InFlightCount = 4,
@@ -57,9 +57,9 @@ public sealed class PersistentSubscriptionInfoTests
         var info = await sut.GetPersistentSubscriptionInfoAsync("$ce-orders", "billing", TestContext.Current.CancellationToken);
 
         // Assert
-        asked.ShouldHaveSingleItem().ShouldBe(new GetInfoRequest { Stream = "$ce-orders", Group = "billing" });
+        asked.ShouldHaveSingleItem().ShouldBe(new GetInfoRequest { Stream = "$ce-orders", Name = "billing" });
         info.Stream.ShouldBe("$ce-orders");
-        info.Group.ShouldBe("billing");
+        info.Name.ShouldBe("billing");
         info.Settings.Start.ShouldBe(StreamPosition.Ordinal.Start);
         info.Settings.MaxRetryCount.ShouldBe(3);
         info.Settings.Start.Kind.ShouldBe(StreamPositionKind.Ordinal);
@@ -87,8 +87,8 @@ public sealed class PersistentSubscriptionInfoTests
     [Fact]
     public async Task GetInfo_WhenTheServerLeavesNumbersOut_ShouldLeaveThemNull()
     {
-        // Arrange: a group created and never read, over a stream that holds nothing.
-        var invoker = Describing([], new GroupInfo { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings(), CreatedAt = Timestamp.FromDateTimeOffset(Created) });
+        // Arrange: a subscription created and never read, over a stream that holds nothing.
+        var invoker = Describing([], new Protocols.Grpc.V1.PersistentSubscriptionInfo { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings(), CreatedAt = Timestamp.FromDateTimeOffset(Created) });
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -100,16 +100,16 @@ public sealed class PersistentSubscriptionInfoTests
         info.Running.ShouldBeFalse();
         info.OwnerAddress.ShouldBeNull();
         info.Live.ShouldBeNull();
-        info.Settings.ShouldBe(GroupSettings.Default);
+        info.Settings.ShouldBe(PersistentSubscriptionSettings.Default);
     }
 
     [Fact]
-    public async Task GetInfo_WhenTheGroupRunsElsewhereWithAnAddress_ShouldAskThereOnce()
+    public async Task GetInfo_WhenThePersistentSubscriptionRunsElsewhereWithAnAddress_ShouldAskThereOnce()
     {
         // Arrange: the first instance refuses and names the owner's address; the owner answers.
-        var front = Failing<GetInfoRequest, GetInfoResponse>(Failure(StatusCode.Unavailable, "GROUP_OWNED_ELSEWHERE", ("stream", "orders-1"), ("group", "billing"), ("owner", "node-2"), ("address", "http://node-2:5000/")));
+        var front = Failing<GetInfoRequest, GetInfoResponse>(Failure(StatusCode.Unavailable, "PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("owner", "node-2"), ("address", "http://node-2:5000/")));
         var askedOfOwner = new List<GetInfoRequest>();
-        var owner = Describing(askedOfOwner, new GroupInfo { Stream = "orders-1", Group = "billing", Running = true, OwnerAddress = "http://node-2:5000/", Live = new GroupLiveInfo { InFlightCount = 2 } });
+        var owner = Describing(askedOfOwner, new Protocols.Grpc.V1.PersistentSubscriptionInfo { Stream = "orders-1", Name = "billing", Running = true, OwnerAddress = "http://node-2:5000/", Live = new Protocols.Grpc.V1.PersistentSubscriptionLiveInfo { InFlightCount = 2 } });
         var redirectedTo = new List<Uri>();
         await using var sut = new NightingaleClient(front, address =>
         {
@@ -122,7 +122,7 @@ public sealed class PersistentSubscriptionInfoTests
 
         // Assert
         redirectedTo.ShouldBe([new Uri("http://node-2:5000/")]);
-        askedOfOwner.ShouldHaveSingleItem().Group.ShouldBe("billing");
+        askedOfOwner.ShouldHaveSingleItem().Name.ShouldBe("billing");
         info.Live.ShouldNotBeNull().InFlightCount.ShouldBe(2);
         info.Live.Checkpoint.ShouldBeNull();
         info.Live.OldestInFlightAt.ShouldBeNull();
@@ -131,23 +131,23 @@ public sealed class PersistentSubscriptionInfoTests
     }
 
     [Fact]
-    public async Task GetInfo_WhenTheGroupIsMissing_ShouldFailAsNotFound()
+    public async Task GetInfo_WhenThePersistentSubscriptionIsMissing_ShouldFailAsNotFound()
     {
         // Arrange
-        var invoker = Failing<GetInfoRequest, GetInfoResponse>(Failure(StatusCode.NotFound, "GROUP_NOT_FOUND", ("stream", "orders-1"), ("group", "nobody")));
+        var invoker = Failing<GetInfoRequest, GetInfoResponse>(Failure(StatusCode.NotFound, "PERSISTENT_SUBSCRIPTION_NOT_FOUND", ("stream", "orders-1"), ("persistent_subscription", "nobody")));
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var exception = await Should.ThrowAsync<GroupNotFoundException>(() => sut.GetPersistentSubscriptionInfoAsync("orders-1", "nobody", TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(() => sut.GetPersistentSubscriptionInfoAsync("orders-1", "nobody", TestContext.Current.CancellationToken));
 
         // Assert
-        exception.Group.ShouldBe("nobody");
+        exception.PersistentSubscription.ShouldBe("nobody");
     }
 
     [Theory]
     [InlineData(null, "")]
     [InlineData("orders-1", "orders-1")]
-    public async Task List_ShouldAskForEveryGroupOrOneStreamsAndReturnThemInTheServersOrder(string? stream, string asked)
+    public async Task List_ShouldAskForEveryPersistentSubscriptionOrOneStreamsAndReturnThemInTheServersOrder(string? stream, string asked)
     {
         // Arrange
         var requests = new List<ListRequest>();
@@ -158,30 +158,30 @@ public sealed class PersistentSubscriptionInfoTests
                 requests.Add(call.GetArgument<ListRequest>(3)!);
                 return Unary(Task.FromResult(new ListResponse
                 {
-                    Groups =
+                    PersistentSubscriptions =
                     {
-                        new GroupInfo { Stream = "orders-1", Group = "billing", Settings = new Protocols.Grpc.V1.GroupSettings { StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision }, Checkpoint = 9, ParkedCount = 3, Running = true, OwnerAddress = "http://node-2:5000/" },
-                        new GroupInfo { Stream = "orders-1", Group = "shipping" },
+                        new Protocols.Grpc.V1.PersistentSubscriptionInfo { Stream = "orders-1", Name = "billing", Settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings { StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision }, Checkpoint = 9, ParkedCount = 3, Running = true, OwnerAddress = "http://node-2:5000/" },
+                        new Protocols.Grpc.V1.PersistentSubscriptionInfo { Stream = "orders-1", Name = "shipping" },
                     },
                 }));
             });
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var groups = await sut.ListPersistentSubscriptionsAsync(stream, TestContext.Current.CancellationToken);
+        var subscriptions = await sut.ListPersistentSubscriptionsAsync(stream, TestContext.Current.CancellationToken);
 
         // Assert
         requests.ShouldHaveSingleItem().Stream.ShouldBe(asked);
-        groups.Select(group => group.Group).ShouldBe(["billing", "shipping"]);
-        groups[0].Checkpoint.ShouldBe(StreamPosition.Revision.From(9));
-        groups[0].ParkedCount.ShouldBe(3);
-        groups[0].OwnerAddress.ShouldBe(new Uri("http://node-2:5000/"));
-        groups[0].Live.ShouldBeNull();
-        groups[1].Checkpoint.ShouldBeNull();
-        groups[1].Running.ShouldBeFalse();
+        subscriptions.Select(info => info.Name).ShouldBe(["billing", "shipping"]);
+        subscriptions[0].Checkpoint.ShouldBe(StreamPosition.Revision.From(9));
+        subscriptions[0].ParkedCount.ShouldBe(3);
+        subscriptions[0].OwnerAddress.ShouldBe(new Uri("http://node-2:5000/"));
+        subscriptions[0].Live.ShouldBeNull();
+        subscriptions[1].Checkpoint.ShouldBeNull();
+        subscriptions[1].Running.ShouldBeFalse();
     }
 
-    private static CallInvoker Describing(List<GetInfoRequest> asked, GroupInfo info)
+    private static CallInvoker Describing(List<GetInfoRequest> asked, Protocols.Grpc.V1.PersistentSubscriptionInfo info)
     {
         var invoker = A.Fake<CallInvoker>();
         A.CallTo(() => invoker.AsyncUnaryCall(A<Method<GetInfoRequest, GetInfoResponse>>._, A<string?>._, A<CallOptions>._, A<GetInfoRequest>._))

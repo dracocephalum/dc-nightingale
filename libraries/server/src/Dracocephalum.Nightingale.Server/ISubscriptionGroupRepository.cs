@@ -17,7 +17,7 @@ internal interface ISubscriptionGroupRepository
     /// <param name="group">The definition.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that completes when the group exists.</returns>
-    /// <exception cref="GroupExistsException">A group with that name exists on the stream.</exception>
+    /// <exception cref="PersistentSubscriptionExistsException">A group with that name exists on the stream.</exception>
     Task CreateAsync(SubscriptionGroupDefinition group, CancellationToken cancellationToken);
 
     /// <summary>Reads a group.</summary>
@@ -39,7 +39,7 @@ internal interface ISubscriptionGroupRepository
     /// <param name="settings">The settings, all of them.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when the group was there to update.</returns>
-    Task<bool> UpdateSettingsAsync(Guid groupId, GroupSettings settings, CancellationToken cancellationToken);
+    Task<bool> UpdateSettingsAsync(Guid groupId, PersistentSubscriptionSettings settings, CancellationToken cancellationToken);
 
     /// <summary>
     /// Writes how a running group stands to its row, or clears it. What is written is to be

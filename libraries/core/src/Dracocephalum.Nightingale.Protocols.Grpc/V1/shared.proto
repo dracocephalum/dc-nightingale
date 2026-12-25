@@ -89,8 +89,8 @@
 //                       keeps one shared sequence across tenants; a server
 //                       whose store does not advertises that through
 //                       ServerFeatures and refuses the wildcard. Management
-//                       operations on groups and streams take the tenant
-//                       the same way.
+//                       operations on persistent subscriptions and streams
+//                       take the tenant the same way.
 //   Every stream name, $all included, is read within the resolved tenant.
 //   Under "*", $all and the virtual streams are read by position across
 //   all tenants; a stream name is a name within one tenant, and a read of
@@ -139,7 +139,7 @@ message RecordedEvent {
   bytes binary_data = 10;
 }
 
-// How a persistent-subscription group shares its events among the consumers
+// How a persistent subscription shares its events among the consumers
 // connected to it at once. An event is with one consumer at a time whatever
 // the strategy; one refused or timed out is delivered again to whichever
 // consumer the strategy then picks.
@@ -164,7 +164,8 @@ enum ConsumerStrategy {
 }
 
 // The kind of position the numbers of a conversation are; see "Kinds of
-// position" above. A kind the stream is not read in is refused with INVALID_ARGUMENT.
+// position" above. A kind the stream is not read in is refused with
+// INVALID_ARGUMENT.
 enum StreamPositionKind {
   // Not stated: the stream's own. Revisions for a stream; sequence positions
   // for $all and for a virtual stream.

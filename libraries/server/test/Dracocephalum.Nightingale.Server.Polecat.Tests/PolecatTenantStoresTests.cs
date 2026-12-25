@@ -41,7 +41,7 @@ public sealed class PolecatTenantStoresTests
     }
 
     [Fact]
-    public void GetGroups_ShouldMakeOneGroupStoreATenantAndKeepIt()
+    public void GetPersistentSubscriptions_ShouldMakeOnePersistentSubscriptionStoreATenantAndKeepIt()
     {
         // Arrange
         var sut = Stores(supportsAllTenants: true);
@@ -57,7 +57,7 @@ public sealed class PolecatTenantStoresTests
     }
 
     [Fact]
-    public void GetGroups_UnderTheWildcard_ShouldRefuse()
+    public void GetPersistentSubscriptions_UnderTheWildcard_ShouldRefuse()
     {
         // Arrange
         var sut = Stores(supportsAllTenants: true);

@@ -13,7 +13,7 @@ namespace Dracocephalum.Nightingale.Examples.Polecat.Tests;
 public sealed class ClusterRedirectTests(SharedRun.Fixture fixture)
 {
     [Fact]
-    public async Task RunAsync_ShouldSendTheClientToTheInstanceThatRunsTheGroup()
+    public async Task RunAsync_ShouldSendTheClientToTheInstanceThatRunsThePersistentSubscription()
     {
         // Arrange
         var run = fixture.Run;

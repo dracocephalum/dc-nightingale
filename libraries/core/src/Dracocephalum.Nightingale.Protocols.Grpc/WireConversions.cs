@@ -283,17 +283,17 @@ public static class WireConversions
         _ => ConsumerStrategy.RoundRobin,
     };
 
-    /// <summary>Maps group settings from their wire form; unset fields take the defaults.</summary>
+    /// <summary>Maps persistent subscription settings from their wire form; unset fields take the defaults.</summary>
     /// <param name="settings">The wire message.</param>
     /// <returns>The settings.</returns>
-    public static GroupSettings ToGroupSettings(this Protocols.Grpc.V1.GroupSettings settings)
+    public static PersistentSubscriptionSettings ToPersistentSubscriptionSettings(this Protocols.Grpc.V1.PersistentSubscriptionSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var defaults = GroupSettings.Default;
+        var defaults = PersistentSubscriptionSettings.Default;
         StreamPosition start = settings.StartCase switch
         {
-            Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromStart => StreamPosition.Start,
-            Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromPosition => StreamPosition.From(settings.FromPosition),
+            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart => StreamPosition.Start,
+            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition => StreamPosition.From(settings.FromPosition),
             _ => StreamPosition.End,
         };
         if (settings.StreamPositionKind.ToStreamPositionKind() is var kind and not StreamPositionKind.Any)
@@ -301,7 +301,7 @@ public static class WireConversions
             start = start.ToKind(kind);
         }
 
-        return new GroupSettings(
+        return new PersistentSubscriptionSettings(
             start,
             settings.MessageTimeout?.ToTimeSpan() ?? defaults.MessageTimeout,
             settings.HasMaxRetryCount ? settings.MaxRetryCount : defaults.MaxRetryCount,
@@ -314,13 +314,13 @@ public static class WireConversions
             settings.Filter?.ToEventFilter());
     }
 
-    /// <summary>Maps group settings to their wire form.</summary>
+    /// <summary>Maps persistent subscription settings to their wire form.</summary>
     /// <param name="settings">The settings.</param>
     /// <returns>The wire message.</returns>
-    public static Protocols.Grpc.V1.GroupSettings ToWire(this GroupSettings settings)
+    public static Protocols.Grpc.V1.PersistentSubscriptionSettings ToWire(this PersistentSubscriptionSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var wire = new Protocols.Grpc.V1.GroupSettings
+        var wire = new Protocols.Grpc.V1.PersistentSubscriptionSettings
         {
             MessageTimeout = Duration.FromTimeSpan(settings.MessageTimeout),
             MaxRetryCount = settings.MaxRetryCount,
@@ -349,19 +349,19 @@ public static class WireConversions
         return wire;
     }
 
-    /// <summary>Maps a group's description from its wire form.</summary>
+    /// <summary>Maps a persistent subscription's description from its wire form.</summary>
     /// <param name="info">The wire message.</param>
     /// <returns>The description.</returns>
-    public static PersistentSubscriptionInfo ToPersistentSubscriptionInfo(this GroupInfo info)
+    public static PersistentSubscriptionInfo ToPersistentSubscriptionInfo(this Protocols.Grpc.V1.PersistentSubscriptionInfo info)
     {
         ArgumentNullException.ThrowIfNull(info);
-        var settings = (info.Settings ?? new Protocols.Grpc.V1.GroupSettings()).ToGroupSettings();
+        var settings = (info.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings()).ToPersistentSubscriptionSettings();
 
-        // A group's numbers are of its kind, which its settings' start states.
+        // A persistent subscription's numbers are of its kind, which its settings' start states.
         var kind = settings.Start.Kind;
         return new PersistentSubscriptionInfo(
             info.Stream,
-            info.Group,
+            info.Name,
             settings,
             info.CreatedAt?.ToDateTimeOffset() ?? default,
             info.HasCheckpoint ? StreamPosition.From(info.Checkpoint, kind) : null,
@@ -388,7 +388,7 @@ public static class WireConversions
 
     /// <summary>Maps a parked message from its wire form.</summary>
     /// <param name="message">The wire message.</param>
-    /// <param name="kind">The kind the message's position is, as its listing says: the group's.</param>
+    /// <param name="kind">The kind the message's position is, as its listing says: the persistent subscription's.</param>
     /// <returns>The parked message.</returns>
     public static ParkedMessageInfo ToParkedMessageInfo(this ParkedMessage message, StreamPositionKind kind)
     {
@@ -398,7 +398,7 @@ public static class WireConversions
 
     /// <summary>Maps an outbox message from its wire form.</summary>
     /// <param name="message">The wire message.</param>
-    /// <param name="kind">The kind the message's position is, as its listing says: the group's.</param>
+    /// <param name="kind">The kind the message's position is, as its listing says: the persistent subscription's.</param>
     /// <returns>The outbox message.</returns>
     public static OutboxMessageInfo ToOutboxMessageInfo(this OutboxMessage message, StreamPositionKind kind)
     {

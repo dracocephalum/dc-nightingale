@@ -5,7 +5,7 @@ namespace Dracocephalum.Nightingale.Examples.Polecat.Common;
 /// <summary>
 /// One run of the program or of the test project: one database on the local server, created and
 /// initialized by the run's own server, and a tenant for each scenario, so that the scenarios
-/// keep their stream names, their group names and their ordinals without seeing one another.
+/// keep their stream names, their persistent subscription names and their ordinals without seeing one another.
 /// A scenario that needs a server setting the run's server does not have starts another server
 /// over the same database. Disposing the run stops the server and drops the database, leaving
 /// the SQL Server as it was found.

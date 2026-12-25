@@ -96,7 +96,7 @@ public sealed class ManagementTests : IAsyncLifetime
         Reason(duplicate).ShouldBe("CREDENTIAL_EXISTS");
         tooShort.StatusCode.ShouldBe(StatusCode.InvalidArgument);
         Reason(readerManages).ShouldBe("ACCESS_DENIED");
-        operatorLists.Groups.ShouldBeEmpty();
+        operatorLists.PersistentSubscriptions.ShouldBeEmpty();
         Reason(oldPassword).ShouldBe("AUTHENTICATION_FAILED");
         disabled.Credential.Disabled.ShouldBeTrue();
         Reason(operatorRefused).ShouldBe("AUTHENTICATION_FAILED");

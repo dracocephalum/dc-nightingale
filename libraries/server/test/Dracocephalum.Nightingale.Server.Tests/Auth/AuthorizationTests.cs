@@ -130,8 +130,8 @@ public sealed class AuthorizationTests : IAsyncLifetime
         // Assert
         asReader.StatusCode.ShouldBe(StatusCode.PermissionDenied);
         asReader.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull().Metadata["required"].ShouldBe("ops");
-        asOperator.Groups.ShouldBeEmpty();
-        asAdmin.Groups.ShouldBeEmpty();
+        asOperator.PersistentSubscriptions.ShouldBeEmpty();
+        asAdmin.PersistentSubscriptions.ShouldBeEmpty();
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
         var unknown = await Refusal(async () => await ReadAll(streams, read, Headers("auditor", "auditor-password-12", Guid.NewGuid())));
         var disabled = await Refusal(async () => await ReadAll(streams, read, Headers("auditor", "auditor-password-12", Shipping)));
         var otherTenant = await ReadAll(streams, read, Headers("admin", AdminPassword, Billing));
-        var wildcardWrite = await Refusal(async () => await groups.DeleteAsync(new DeleteGroupRequest { Stream = "orders-1", Group = "g" }, Headers("admin", AdminPassword, "*"), cancellationToken: TestContext.Current.CancellationToken));
+        var wildcardWrite = await Refusal(async () => await groups.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "g" }, Headers("admin", AdminPassword, "*"), cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert: each call resolves its store for the tenant it was authorized for.
         none.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull().Reason.ShouldBe("TENANT_NOT_FOUND");

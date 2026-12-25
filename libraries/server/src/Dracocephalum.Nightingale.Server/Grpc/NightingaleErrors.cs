@@ -106,29 +106,29 @@ internal static class NightingaleErrors
     /// <param name="stream">The stream.</param>
     /// <param name="group">The group.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException GroupExists(string stream, string group) =>
-        Build(StatusCode.AlreadyExists, ErrorReason.GroupExists, $"Group '{group}' already exists on stream '{stream}'.", ("stream", stream), ("group", group));
+    public static RpcException PersistentSubscriptionExists(string stream, string group) =>
+        Build(StatusCode.AlreadyExists, ErrorReason.PersistentSubscriptionExists, $"Persistent subscription '{group}' already exists on stream '{stream}'.", ("stream", stream), ("persistent_subscription", group));
 
     /// <summary>No such group.</summary>
     /// <param name="stream">The stream.</param>
     /// <param name="group">The group.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException GroupNotFound(string stream, string group) =>
-        Build(StatusCode.NotFound, ErrorReason.GroupNotFound, $"Group '{group}' was not found on stream '{stream}'.", ("stream", stream), ("group", group));
+    public static RpcException PersistentSubscriptionNotFound(string stream, string group) =>
+        Build(StatusCode.NotFound, ErrorReason.PersistentSubscriptionNotFound, $"Persistent subscription '{group}' was not found on stream '{stream}'.", ("stream", stream), ("persistent_subscription", group));
 
     /// <summary>Another instance owns the group, or this instance no longer does; the answer names the owner and, when it advertised one, its address, so the client can go there, or neither while nobody holds the lease yet.</summary>
     /// <param name="stream">The stream.</param>
     /// <param name="group">The group.</param>
     /// <param name="holder">The owning instance and where it is reached, or <see langword="null"/> when the lease lapsed and no instance has taken it.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException GroupOwnedElsewhere(string stream, string group, LeaseHolder? holder)
+    public static RpcException PersistentSubscriptionOwnedElsewhere(string stream, string group, LeaseHolder? holder)
     {
         var message = holder is null
-            ? $"Group '{group}' on stream '{stream}' is no longer owned by this instance: its lease lapsed, and no instance holds it yet."
+            ? $"Persistent subscription '{group}' on stream '{stream}' is no longer owned by this instance: its lease lapsed, and no instance holds it yet."
             : holder.Address is null
-                ? $"Group '{group}' on stream '{stream}' is owned by instance {holder.Owner}, which advertises no address."
-                : $"Group '{group}' on stream '{stream}' is owned by instance {holder.Owner} at {holder.Address}.";
-        return Build(StatusCode.Unavailable, ErrorReason.GroupOwnedElsewhere, message, ("stream", stream), ("group", group), ("owner", holder?.Owner ?? string.Empty), ("address", holder?.Address?.ToString() ?? string.Empty));
+                ? $"Persistent subscription '{group}' on stream '{stream}' is owned by instance {holder.Owner}, which advertises no address."
+                : $"Persistent subscription '{group}' on stream '{stream}' is owned by instance {holder.Owner} at {holder.Address}.";
+        return Build(StatusCode.Unavailable, ErrorReason.PersistentSubscriptionOwnedElsewhere, message, ("stream", stream), ("persistent_subscription", group), ("owner", holder?.Owner ?? string.Empty), ("address", holder?.Address?.ToString() ?? string.Empty));
     }
 
     /// <summary>The group has as many consumers as it allows.</summary>
@@ -137,7 +137,7 @@ internal static class NightingaleErrors
     /// <param name="limit">The limit.</param>
     /// <returns>The exception to throw.</returns>
     public static RpcException ConsumerLimitReached(string stream, string group, int limit) =>
-        Build(StatusCode.ResourceExhausted, ErrorReason.ConsumerLimitReached, $"Group '{group}' on stream '{stream}' already has {limit} consumer(s).", ("stream", stream), ("group", group), ("limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Build(StatusCode.ResourceExhausted, ErrorReason.ConsumerLimitReached, $"Persistent subscription '{group}' on stream '{stream}' already has {limit} consumer(s).", ("stream", stream), ("persistent_subscription", group), ("limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     /// <summary>The append carries more events than one append may.</summary>
     /// <param name="stream">The stream.</param>
@@ -150,8 +150,8 @@ internal static class NightingaleErrors
     /// <param name="stream">The stream.</param>
     /// <param name="group">The group.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException GroupUpdated(string stream, string group) =>
-        Build(StatusCode.Aborted, ErrorReason.GroupUpdated, $"Group '{group}' on stream '{stream}' was updated; connect again to consume under its new settings.", ("stream", stream), ("group", group));
+    public static RpcException PersistentSubscriptionUpdated(string stream, string group) =>
+        Build(StatusCode.Aborted, ErrorReason.PersistentSubscriptionUpdated, $"Persistent subscription '{group}' on stream '{stream}' was updated; connect again to consume under its new settings.", ("stream", stream), ("persistent_subscription", group));
 
     /// <summary>No parked message at that position.</summary>
     /// <param name="stream">The stream.</param>
@@ -159,7 +159,7 @@ internal static class NightingaleErrors
     /// <param name="position">The position.</param>
     /// <returns>The exception to throw.</returns>
     public static RpcException ParkedMessageNotFound(string stream, string group, long position) =>
-        Build(StatusCode.NotFound, ErrorReason.ParkedMessageNotFound, $"Group '{group}' on stream '{stream}' has no parked message at position {position}.", ("stream", stream), ("group", group), ("position", position.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Build(StatusCode.NotFound, ErrorReason.ParkedMessageNotFound, $"Persistent subscription '{group}' on stream '{stream}' has no parked message at position {position}.", ("stream", stream), ("persistent_subscription", group), ("position", position.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     /// <summary>Ordinal numbering was asked for on a store initialized without ordinals.</summary>
     /// <param name="stream">The virtual stream.</param>
@@ -258,9 +258,9 @@ internal static class NightingaleErrors
             OrdinalSequencerFaultedException faulted => SequencerFaulted(faulted.Cause),
 
             // What a running group ends its consumers with when it finds the lease gone.
-            GroupOwnedElsewhereException elsewhere => GroupOwnedElsewhere(
+            PersistentSubscriptionOwnedElsewhereException elsewhere => PersistentSubscriptionOwnedElsewhere(
                 elsewhere.Stream,
-                elsewhere.Group,
+                elsewhere.PersistentSubscription,
                 elsewhere.Owner.Length == 0 ? null : new LeaseHolder(elsewhere.Owner, elsewhere.Address)),
             _ => null,
         };

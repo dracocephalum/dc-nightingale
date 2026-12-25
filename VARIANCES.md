@@ -209,8 +209,8 @@ Changing the start resets the group.
 
 **Nightingale:** an update changes the timeouts, the retry limit, the
 checkpoint bounds, the buffer size, the consumer limit and the consumer
-strategy, and ends every connected consumer's call with `GROUP_UPDATED`,
-which the client raises as `GroupUpdatedException`; the consumers connect
+strategy, and ends every connected consumer's call with `PERSISTENT_SUBSCRIPTION_UPDATED`,
+which the client raises as `PersistentSubscriptionUpdatedException`; the consumers connect
 again and what they had not acknowledged is delivered again. Three things
 differ.
 

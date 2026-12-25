@@ -28,12 +28,12 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        var settings = GroupSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7) };
+        var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7) };
 
         // Act
         await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
-        await Should.ThrowAsync<GroupExistsException>(() => sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1) { Id = id }, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1) { Id = id }, TestContext.Current.CancellationToken));
         await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -53,15 +53,15 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     }
 
     [Fact]
-    public async Task DescribeAndList_ShouldCountParkedAndOutboxRowsPerGroupAndSayWhoHoldsEachLease()
+    public async Task DescribeAndList_ShouldCountParkedAndOutboxRowsPerPersistentSubscriptionAndSayWhoHoldsEachLease()
     {
         // Arrange: two groups on one stream; the first has two parked, one of them on the outbox, and a lease.
         var sut = Store();
         var (stream, group) = Names();
         var first = Guid.CreateVersion7();
         var second = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1) { Id = first }, TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group + "-2", GroupSettings.Default, -1) { Id = second }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = first }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group + "-2", PersistentSubscriptionSettings.Default, -1) { Id = second }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, first);
         await sut.SaveCheckpointAsync(first, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -105,14 +105,14 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     }
 
     [Fact]
-    public async Task ListSkipAndReplayBefore_ShouldGoByTheNumberTheGroupSpeaksAPageAtATime()
+    public async Task ListSkipAndReplayBefore_ShouldGoByTheNumberThePersistentSubscriptionSpeaksAPageAtATime()
     {
         // Arrange: four parked messages whose revisions run the other way from their positions,
         // so the order shows which number was used.
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 100, 4, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 200, 3, null, Guid.NewGuid(), "b", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -158,13 +158,13 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     }
 
     [Fact]
-    public async Task UpdateSettings_ShouldReplaceTheGroupsSettingsAndLeaveItsCheckpointAndSayWhenThereIsNoGroup()
+    public async Task UpdateSettings_ShouldReplaceThePersistentSubscriptionsSettingsAndLeaveItsCheckpointAndSayWhenThereIsNoGroup()
     {
         // Arrange
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        var created = GroupSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
+        var created = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
         var changed = created with { MessageTimeout = TimeSpan.FromSeconds(7), MaxRetryCount = 4, CheckpointUpperBound = 50, CheckpointAfter = TimeSpan.FromSeconds(1), CheckpointLowerBound = 5, BufferSize = 20, MaxSubscriberCount = 1 };
         await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, created, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
@@ -190,7 +190,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 10, 10, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 12, 12, null, Guid.NewGuid(), "b", 1, Now.AddSeconds(1)), Owner, TestContext.Current.CancellationToken);
@@ -254,7 +254,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 10, 10, null, Guid.NewGuid(), "poison", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.DeleteAsync(stream, group, TestContext.Current.CancellationToken);
@@ -279,8 +279,8 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         const string ledger = "账单";
 
         // Act
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, billing, GroupSettings.Default, -1), TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, ledger, GroupSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, billing, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, ledger, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
         var first = await sut.GetAsync(stream, billing, TestContext.Current.CancellationToken);
         var second = await sut.GetAsync(stream, ledger, TestContext.Current.CancellationToken);
 
@@ -291,13 +291,13 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
     }
 
     [Fact]
-    public async Task Get_UnderAnotherSpelling_ShouldReturnTheGroupUnderTheNamesItWasCreatedWith()
+    public async Task Get_UnderAnotherSpelling_ShouldReturnThePersistentSubscriptionUnderTheNamesItWasCreatedWith()
     {
         // Arrange: whether another spelling is the same group is the database's to say.
         var sut = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         var collation = await TestDatabases.ScalarAsync<string>(database.Name, "SELECT CONVERT(varchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation'))");
 
@@ -326,7 +326,7 @@ public sealed class SubscriptionGroupRepositoryTests(SqlServerTestDatabase datab
         var rival = Store();
         var (stream, group) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         var held = await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));

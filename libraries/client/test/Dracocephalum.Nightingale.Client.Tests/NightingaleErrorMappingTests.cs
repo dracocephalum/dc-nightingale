@@ -183,14 +183,14 @@ public sealed class NightingaleErrorMappingTests
     }
 
     [Theory]
-    [InlineData("GROUP_EXISTS", typeof(GroupExistsException))]
-    [InlineData("GROUP_NOT_FOUND", typeof(GroupNotFoundException))]
+    [InlineData("PERSISTENT_SUBSCRIPTION_EXISTS", typeof(PersistentSubscriptionExistsException))]
+    [InlineData("PERSISTENT_SUBSCRIPTION_NOT_FOUND", typeof(PersistentSubscriptionNotFoundException))]
     [InlineData("CONSUMER_LIMIT_REACHED", typeof(ConsumerLimitReachedException))]
     [InlineData("PARKED_MESSAGE_NOT_FOUND", typeof(ParkedMessageNotFoundException))]
-    public void ToException_WhenAGroupCallIsRefused_ShouldMapToItsExceptionNamingTheStreamAndTheGroup(string reason, System.Type expected)
+    public void ToException_WhenAPersistentSubscriptionCallIsRefused_ShouldMapToItsExceptionNamingTheStreamAndThePersistentSubscription(string reason, System.Type expected)
     {
         // Arrange
-        var failure = Failure(StatusCode.FailedPrecondition, reason, ("stream", "orders-1"), ("group", "billing"));
+        var failure = Failure(StatusCode.FailedPrecondition, reason, ("stream", "orders-1"), ("persistent_subscription", "billing"));
 
         // Act
         var mapped = NightingaleErrorMapping.ToException(failure);

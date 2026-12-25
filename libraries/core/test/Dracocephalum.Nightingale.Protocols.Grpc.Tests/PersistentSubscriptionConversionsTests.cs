@@ -5,97 +5,97 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Tests;
 
-public sealed class GroupConversionsTests
+public sealed class PersistentSubscriptionConversionsTests
 {
     private const string EventId = "7d2b6c1e-0000-4000-8000-000000000002";
 
     private static readonly DateTimeOffset Created = new(2026, 9, 18, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void GroupSettings_WhenTheGroupStartsAtTheEnd_ShouldSaySoOnTheWireAndBack()
+    public void PersistentSubscriptionSettings_WhenThePersistentSubscriptionStartsAtTheEnd_ShouldSaySoOnTheWireAndBack()
     {
         // Arrange
-        var settings = GroupSettings.Default with { Start = StreamPosition.End };
+        var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.End };
 
         // Act
         var wire = settings.ToWire();
 
         // Assert
-        wire.StartCase.ShouldBe(Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromEnd);
-        wire.ToGroupSettings().Start.ShouldBe(StreamPosition.End);
+        wire.StartCase.ShouldBe(Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromEnd);
+        wire.ToPersistentSubscriptionSettings().Start.ShouldBe(StreamPosition.End);
     }
 
     [Fact]
-    public void GroupSettings_WhenTheGroupStartsAtTheStart_ShouldSaySoOnTheWireAndBack()
+    public void PersistentSubscriptionSettings_WhenThePersistentSubscriptionStartsAtTheStart_ShouldSaySoOnTheWireAndBack()
     {
         // Arrange
-        var settings = GroupSettings.Default with { Start = StreamPosition.Start };
+        var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start };
 
         // Act
         var wire = settings.ToWire();
 
         // Assert
-        wire.StartCase.ShouldBe(Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromStart);
-        wire.ToGroupSettings().Start.ShouldBe(StreamPosition.Start);
+        wire.StartCase.ShouldBe(Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart);
+        wire.ToPersistentSubscriptionSettings().Start.ShouldBe(StreamPosition.Start);
     }
 
     [Fact]
-    public void GroupSettings_WhenTheGroupStartsAtAPosition_ShouldCarryThePositionOnTheWireAndBack()
+    public void PersistentSubscriptionSettings_WhenThePersistentSubscriptionStartsAtAPosition_ShouldCarryThePositionOnTheWireAndBack()
     {
         // Arrange
-        var settings = GroupSettings.Default with { Start = StreamPosition.From(41) };
+        var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.From(41) };
 
         // Act
         var wire = settings.ToWire();
 
         // Assert
-        wire.StartCase.ShouldBe(Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromPosition);
+        wire.StartCase.ShouldBe(Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition);
         wire.FromPosition.ShouldBe(41);
-        wire.ToGroupSettings().Start.ShouldBe(StreamPosition.From(41));
+        wire.ToPersistentSubscriptionSettings().Start.ShouldBe(StreamPosition.From(41));
     }
 
     [Fact]
-    public void ToGroupSettings_WhenNothingIsSet_ShouldBeTheDefault()
+    public void ToPersistentSubscriptionSettings_WhenNothingIsSet_ShouldBeTheDefault()
     {
         // Act
-        var settings = new Protocols.Grpc.V1.GroupSettings().ToGroupSettings();
+        var settings = new Protocols.Grpc.V1.PersistentSubscriptionSettings().ToPersistentSubscriptionSettings();
 
         // Assert
-        settings.ShouldBe(GroupSettings.Default);
+        settings.ShouldBe(PersistentSubscriptionSettings.Default);
     }
 
     [Fact]
-    public void GroupSettings_WhenNothingIsRetried_ShouldCarryTheZeroOnTheWireAndBack()
+    public void PersistentSubscriptionSettings_WhenNothingIsRetried_ShouldCarryTheZeroOnTheWireAndBack()
     {
         // Arrange: a zero is a setting, not an absence that the default would fill.
-        var settings = GroupSettings.Default with { MaxRetryCount = 0 };
+        var settings = PersistentSubscriptionSettings.Default with { MaxRetryCount = 0 };
 
         // Act
         var wire = settings.ToWire();
 
         // Assert
         wire.HasMaxRetryCount.ShouldBeTrue();
-        wire.ToGroupSettings().MaxRetryCount.ShouldBe(0);
+        wire.ToPersistentSubscriptionSettings().MaxRetryCount.ShouldBe(0);
     }
 
     [Fact]
-    public void ToGroupSettings_WhenTheConsumerLimitIsSet_ShouldCarryIt()
+    public void ToPersistentSubscriptionSettings_WhenTheConsumerLimitIsSet_ShouldCarryIt()
     {
         // Arrange
-        var wire = new Protocols.Grpc.V1.GroupSettings { MaxSubscriberCount = 4 };
+        var wire = new Protocols.Grpc.V1.PersistentSubscriptionSettings { MaxSubscriberCount = 4 };
 
         // Act
-        var settings = wire.ToGroupSettings();
+        var settings = wire.ToPersistentSubscriptionSettings();
 
         // Assert
         settings.MaxSubscriberCount.ShouldBe(4);
     }
 
     [Fact]
-    public void GroupSettings_ShouldCarryEverySettingOnTheWireAndBack()
+    public void PersistentSubscriptionSettings_ShouldCarryEverySettingOnTheWireAndBack()
     {
         // Arrange
-        var settings = new GroupSettings(
+        var settings = new PersistentSubscriptionSettings(
             StreamPosition.Ordinal.From(7),
             TimeSpan.FromSeconds(45),
             3,
@@ -107,7 +107,7 @@ public sealed class GroupConversionsTests
             ConsumerStrategy.Pinned);
 
         // Act
-        var back = settings.ToWire().ToGroupSettings();
+        var back = settings.ToWire().ToPersistentSubscriptionSettings();
 
         // Assert
         back.ShouldBe(settings);
@@ -117,29 +117,29 @@ public sealed class GroupConversionsTests
     public void ToPersistentSubscriptionInfo_WhenOnlyTheStoredFieldsAreSet_ShouldLeaveTheRestAbsent()
     {
         // Arrange
-        var wire = new GroupInfo { Stream = "orders-1", Group = "billing", CreatedAt = Timestamp.FromDateTimeOffset(Created), ParkedCount = 2, OutboxCount = 3 };
+        var wire = new Protocols.Grpc.V1.PersistentSubscriptionInfo { Stream = "orders-1", Name = "billing", CreatedAt = Timestamp.FromDateTimeOffset(Created), ParkedCount = 2, OutboxCount = 3 };
 
         // Act
         var info = wire.ToPersistentSubscriptionInfo();
 
         // Assert
-        info.ShouldBe(new PersistentSubscriptionInfo("orders-1", "billing", GroupSettings.Default, Created, null, 2, 3, false, null));
+        info.ShouldBe(new PersistentSubscriptionInfo("orders-1", "billing", PersistentSubscriptionSettings.Default, Created, null, 2, 3, false, null));
     }
 
     [Fact]
-    public void ToPersistentSubscriptionInfo_WhenTheGroupRuns_ShouldCarryWhereAndHowItStands()
+    public void ToPersistentSubscriptionInfo_WhenThePersistentSubscriptionRuns_ShouldCarryWhereAndHowItStands()
     {
         // Arrange
-        var wire = new GroupInfo
+        var wire = new Protocols.Grpc.V1.PersistentSubscriptionInfo
         {
             Stream = "orders-1",
-            Group = "billing",
-            Settings = (GroupSettings.Default with { BufferSize = 50, Start = StreamPosition.Revision.End }).ToWire(),
+            Name = "billing",
+            Settings = (PersistentSubscriptionSettings.Default with { BufferSize = 50, Start = StreamPosition.Revision.End }).ToWire(),
             Checkpoint = 12,
             Running = true,
             OwnerAddress = "http://node-2.example:2113",
             LastKnownPosition = 40,
-            Live = new GroupLiveInfo
+            Live = new Protocols.Grpc.V1.PersistentSubscriptionLiveInfo
             {
                 ConnectedAt = Timestamp.FromDateTimeOffset(Created),
                 InFlightCount = 5,
@@ -190,7 +190,7 @@ public sealed class GroupConversionsTests
     public void ToPersistentSubscriptionInfo_WhenTheLiveNumbersHoldOnlyCounts_ShouldLeaveWhatIsAbsentNull()
     {
         // Arrange
-        var wire = new GroupInfo { Stream = "orders-1", Group = "billing", Running = true, Live = new GroupLiveInfo { InFlightCount = 5 } };
+        var wire = new Protocols.Grpc.V1.PersistentSubscriptionInfo { Stream = "orders-1", Name = "billing", Running = true, Live = new Protocols.Grpc.V1.PersistentSubscriptionLiveInfo { InFlightCount = 5 } };
 
         // Act
         var live = wire.ToPersistentSubscriptionInfo().Live.ShouldNotBeNull();

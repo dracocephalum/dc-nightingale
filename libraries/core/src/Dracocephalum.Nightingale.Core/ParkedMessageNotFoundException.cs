@@ -1,6 +1,6 @@
 namespace Dracocephalum.Nightingale;
 
-/// <summary>No parked message at that position in the group.</summary>
+/// <summary>No parked message at that position in the persistent subscription.</summary>
 public sealed class ParkedMessageNotFoundException : InvalidOperationException
 {
     /// <summary>Initializes a new instance of the <see cref="ParkedMessageNotFoundException"/> class.</summary>
@@ -15,7 +15,7 @@ public sealed class ParkedMessageNotFoundException : InvalidOperationException
         : base(message)
     {
         Stream = string.Empty;
-        Group = string.Empty;
+        PersistentSubscription = string.Empty;
     }
 
     /// <summary>Initializes a new instance of the <see cref="ParkedMessageNotFoundException"/> class.</summary>
@@ -25,22 +25,22 @@ public sealed class ParkedMessageNotFoundException : InvalidOperationException
         : base(message, innerException)
     {
         Stream = string.Empty;
-        Group = string.Empty;
+        PersistentSubscription = string.Empty;
     }
 
     /// <summary>Initializes a new instance of the <see cref="ParkedMessageNotFoundException"/> class.</summary>
     /// <param name="stream">The stream.</param>
-    /// <param name="group">The group.</param>
-    public ParkedMessageNotFoundException(string stream, string group)
-        : base($"No parked message at that position in the group. Stream '{stream}', group '{group}'.")
+    /// <param name="name">The persistent subscription's name.</param>
+    public ParkedMessageNotFoundException(string stream, string name)
+        : base($"No parked message at that position in the persistent subscription. Stream '{stream}', persistent subscription '{name}'.")
     {
         Stream = stream;
-        Group = group;
+        PersistentSubscription = name;
     }
 
     /// <summary>Gets the stream.</summary>
     public string Stream { get; }
 
-    /// <summary>Gets the group.</summary>
-    public string Group { get; }
+    /// <summary>Gets the persistent subscription's name.</summary>
+    public string PersistentSubscription { get; }
 }

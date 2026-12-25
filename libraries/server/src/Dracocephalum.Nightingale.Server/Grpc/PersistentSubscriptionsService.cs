@@ -36,15 +36,15 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var described = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription);
         var stream = described.Name;
-        var group = RequireGroupName(request.Group);
-        GroupSettings settings;
+        var group = RequirePersistentSubscriptionName(request.Name);
+        PersistentSubscriptionSettings settings;
         try
         {
-            settings = request.Settings is null ? GroupSettings.Default : request.Settings.ToGroupSettings();
+            settings = request.Settings is null ? PersistentSubscriptionSettings.Default : request.Settings.ToPersistentSubscriptionSettings();
             settings.Validate();
         }
         catch (ArgumentOutOfRangeException exception)
@@ -76,9 +76,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         {
             await groups.CreateAsync(new SubscriptionGroupDefinition(stream, group, settings, -1), context.CancellationToken).ConfigureAwait(false);
         }
-        catch (GroupExistsException)
+        catch (PersistentSubscriptionExistsException)
         {
-            throw NightingaleErrors.GroupExists(stream, group);
+            throw NightingaleErrors.PersistentSubscriptionExists(stream, group);
         }
         catch (ValueTooLongException tooLong)
         {
@@ -93,9 +93,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
 
         // A running group has its settings in memory and a consumer delivered to under them, so
         // the change is made where it runs: refused with the owner's address, and the client
@@ -103,18 +103,18 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var holder = await groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
         if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
         {
-            throw NightingaleErrors.GroupOwnedElsewhere(definition.Stream, definition.Group, holder);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, holder);
         }
 
         // Where a group starts and how it counts say what its checkpoint means; they are not
         // changed under one. A field the caller left unset keeps its value.
         var current = definition.Settings;
-        var asked = request.Settings ?? new Protocols.Grpc.V1.GroupSettings();
+        var asked = request.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings();
         var start = asked.StartCase switch
         {
-            Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromStart => StreamPosition.Start,
-            Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromEnd => StreamPosition.End,
-            Protocols.Grpc.V1.GroupSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
+            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart => StreamPosition.Start,
+            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromEnd => StreamPosition.End,
+            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
             _ => current.Start,
         };
         if (!start.Matches(current.Start))
@@ -154,30 +154,30 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
 
         if (!await groups.UpdateSettingsAsync(definition.Id, settings, context.CancellationToken).ConfigureAwait(false))
         {
-            throw NightingaleErrors.GroupNotFound(definition.Stream, definition.Group);
+            throw NightingaleErrors.PersistentSubscriptionNotFound(definition.Stream, definition.Group);
         }
 
         // The consumers connected here were delivered to under the old settings; their calls
         // end and they connect again under the new ones.
-        registry.Stop(definition.Id, NightingaleErrors.GroupUpdated(definition.Stream, definition.Group));
+        registry.Stop(definition.Id, NightingaleErrors.PersistentSubscriptionUpdated(definition.Stream, definition.Group));
         return new UpdateResponse { Settings = settings.ToWire() };
     }
 
     /// <inheritdoc/>
-    public override async Task<DeleteGroupResponse> Delete(DeleteGroupRequest request, ServerCallContext context)
+    public override async Task<DeletePersistentSubscriptionResponse> Delete(DeletePersistentSubscriptionRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var group = RequireGroupName(request.Group);
+        var group = RequirePersistentSubscriptionName(request.Name);
         if (!await groups.DeleteAsync(stream, group, context.CancellationToken).ConfigureAwait(false))
         {
-            throw NightingaleErrors.GroupNotFound(stream, group);
+            throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
         }
 
-        return new DeleteGroupResponse();
+        return new DeletePersistentSubscriptionResponse();
     }
 
     /// <inheritdoc/>
@@ -185,12 +185,12 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var group = RequireGroupName(request.Group);
+        var group = RequirePersistentSubscriptionName(request.Name);
         var summary = await groups.DescribeAsync(stream, group, context.CancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.GroupNotFound(stream, group);
+            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
         var definition = summary.Definition;
 
         // What a running group has outstanding is known only where it runs, so the question goes
@@ -200,7 +200,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var here = summary.Holder is { } holder && string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal);
         if (!here && summary.Holder is { Address: not null } elsewhere)
         {
-            throw NightingaleErrors.GroupOwnedElsewhere(definition.Stream, definition.Group, elsewhere);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, elsewhere);
         }
 
         var info = summary.ToInfo();
@@ -224,7 +224,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         var stream = request.Stream.Length == 0 ? null : StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var response = new ListResponse();
@@ -240,7 +240,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
                 info.Live = live.ToLiveInfo(fromOwner: true);
             }
 
-            response.Groups.Add(info);
+            response.PersistentSubscriptions.Add(info);
         }
 
         return response;
@@ -251,9 +251,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var stream = definition.Stream;
         var group = definition.Group;
 
@@ -263,7 +263,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var holder = await groups.LeaseHolderAsync(SubscriptionGroupRegistry.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
         if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
         {
-            throw NightingaleErrors.GroupOwnedElsewhere(stream, group, holder);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(stream, group, holder);
         }
 
         var by = RequireKind(definition, request.StreamPositionKind);
@@ -287,9 +287,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var by = RequireKind(definition, request.StreamPositionKind);
         var response = new ListParkedResponse { StreamPositionKind = by.ToWire() };
         foreach (var message in await groups.ListParkedAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
@@ -314,9 +314,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
-        var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var by = RequireKind(definition, request.StreamPositionKind);
         var response = new ListOutboxResponse { StreamPositionKind = by.ToWire() };
         foreach (var message in await groups.ListOutboxAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
@@ -341,11 +341,11 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
 
         // Parked messages are rows and no running group holds them in memory, so any instance
         // removes them; there is no consumer to wake and nowhere to send the caller.
-        var definition = await GroupAsync(groups, request.Stream, request.Group, context.CancellationToken).ConfigureAwait(false);
+        var definition = await GroupAsync(groups, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
         long? before = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? request.Before : null;
         var skipped = await groups.SkipAsync(definition.Id, position, before, RequireKind(definition, request.StreamPositionKind), context.CancellationToken).ConfigureAwait(false);
@@ -363,7 +363,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        var groups = await AuthorizeGroupsAsync(context, CredentialRole.User).ConfigureAwait(false);
+        var groups = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.User).ConfigureAwait(false);
 
         var cancellationToken = context.CancellationToken;
         if (!await requestStream.MoveNext(cancellationToken).ConfigureAwait(false)
@@ -374,10 +374,10 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
 
         var options = requestStream.Current.Options;
         var stream = StreamRequests.DescribeStream(options.Stream, StreamOperation.PersistentSubscription).Name;
-        var group = RequireGroupName(options.Group);
+        var group = RequirePersistentSubscriptionName(options.Name);
         var buffer = options.BufferSize > 0 ? options.BufferSize : 10;
         var definition = await groups.GetAsync(stream, group, cancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.GroupNotFound(stream, group);
+            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
 
         // Which names are the same group is the store's to say, under whatever collation it has:
         // a case-insensitive database answers "Billing" with the group created as "billing". From
@@ -450,7 +450,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         var owner = await GetGroups(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
         if (owner is not null)
         {
-            throw NightingaleErrors.GroupOwnedElsewhere(definition.Stream, definition.Group, owner);
+            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, owner);
         }
 
         var runtime = new SubscriptionGroupRuntime(GetStreams(definition), GetTail(definition), routers.For(TenantScope.OfStoreTenant(definition.TenantId)), GetGroups(definition), registry.InstanceId, timeProvider, definition);
@@ -490,9 +490,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
     private static async Task<SubscriptionGroupDefinition> GroupAsync(ISubscriptionGroupRepository groups, string streamName, string groupName, CancellationToken cancellationToken)
     {
         var stream = StreamRequests.DescribeStream(streamName, StreamOperation.PersistentSubscription).Name;
-        var group = RequireGroupName(groupName);
+        var group = RequirePersistentSubscriptionName(groupName);
         return await groups.GetAsync(stream, group, cancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.GroupNotFound(stream, group);
+            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, group);
     }
 
     /// <summary>
@@ -528,7 +528,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
         }
     }
 
-    private static string RequireGroupName(string group)
+    private static string RequirePersistentSubscriptionName(string group)
     {
         if (string.IsNullOrWhiteSpace(group) || group.Length > 250)
         {
@@ -655,7 +655,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             var owner = await GetGroups(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
             if (owner is not null)
             {
-                throw NightingaleErrors.GroupOwnedElsewhere(definition.Stream, definition.Group, owner);
+                throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, owner);
             }
 
             await live.ExpireAsync().ConfigureAwait(false);
@@ -663,13 +663,13 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Subsc
             {
                 // Refused between two renewals: the lease changed hands under the write.
                 var holder = await GetGroups(definition).LeaseHolderAsync(lease, cancellationToken).ConfigureAwait(false);
-                throw NightingaleErrors.GroupOwnedElsewhere(definition.Stream, definition.Group, holder);
+                throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Group, holder);
             }
         }
     }
 
     /// <summary>Authorizes the caller to write in its tenant under the role the call requires, ops to manage a group and user to consume one, and returns that tenant's group repository.</summary>
-    private async Task<ISubscriptionGroupRepository> AuthorizeGroupsAsync(ServerCallContext context, CredentialRole role) =>
+    private async Task<ISubscriptionGroupRepository> AuthorizePersistentSubscriptionsAsync(ServerCallContext context, CredentialRole role) =>
         stores.GetGroups(await context.AuthorizeAsync(role, TenantAccess.Write).ConfigureAwait(false));
 
     /// <summary>The stream store of a group's own tenant, for its runtime; the call that started it may be another tenant's admin.</summary>

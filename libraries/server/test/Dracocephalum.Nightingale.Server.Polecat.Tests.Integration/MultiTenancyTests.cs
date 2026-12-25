@@ -78,8 +78,8 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
         var group = "billing-" + Guid.NewGuid().ToString("N");
 
         // Act
-        await stores.GetGroups(acme).CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1), TestContext.Current.CancellationToken);
-        await stores.GetGroups(globex).CreateAsync(new SubscriptionGroupDefinition(stream, group, GroupSettings.Default, -1), TestContext.Current.CancellationToken);
+        await stores.GetGroups(acme).CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await stores.GetGroups(globex).CreateAsync(new SubscriptionGroupDefinition(stream, group, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
         var acmeGroup = await stores.GetGroups(acme).GetAsync(stream, group, TestContext.Current.CancellationToken);
         var globexGroup = await stores.GetGroups(globex).GetAsync(stream, group, TestContext.Current.CancellationToken);
         var defaultGroup = await stores.GetGroups(TenantScope.Default).GetAsync(stream, group, TestContext.Current.CancellationToken);

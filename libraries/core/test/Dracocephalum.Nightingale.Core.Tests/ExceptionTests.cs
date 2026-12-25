@@ -6,7 +6,7 @@ public sealed class ExceptionTests
 {
     private const string Stream = "orders-1";
 
-    private const string Group = "billing";
+    private const string Name = "billing";
 
     private static readonly Guid Tenant = Guid.Parse("7d2b6c1e-0000-4000-8000-000000000001");
 
@@ -20,22 +20,22 @@ public sealed class ExceptionTests
         typeof(CredentialExistsException),
         typeof(CredentialNotFoundException),
         typeof(DeletionDisabledException),
-        typeof(GroupExistsException),
-        typeof(GroupNotFoundException),
-        typeof(GroupUpdatedException),
+        typeof(PersistentSubscriptionExistsException),
+        typeof(PersistentSubscriptionNotFoundException),
+        typeof(PersistentSubscriptionUpdatedException),
         typeof(ParkedMessageNotFoundException),
         typeof(TenantDisabledException),
         typeof(TenantExistsException),
         typeof(TenantNotFoundException),
     };
 
-    /// <summary>Gets the exceptions about one persistent-subscription group, which name its stream and the group.</summary>
-    public static TheoryData<Type> OfAGroup => new()
+    /// <summary>Gets the exceptions about one persistent subscription, which name its stream and the subscription.</summary>
+    public static TheoryData<Type> OfAPersistentSubscription => new()
     {
         typeof(ConsumerLimitReachedException),
-        typeof(GroupExistsException),
-        typeof(GroupNotFoundException),
-        typeof(GroupUpdatedException),
+        typeof(PersistentSubscriptionExistsException),
+        typeof(PersistentSubscriptionNotFoundException),
+        typeof(PersistentSubscriptionUpdatedException),
         typeof(ParkedMessageNotFoundException),
     };
 
@@ -90,28 +90,28 @@ public sealed class ExceptionTests
     }
 
     [Theory]
-    [MemberData(nameof(OfAGroup))]
-    public void Constructor_WhenGivenAStreamAndAGroup_ShouldNameBoth(Type type)
+    [MemberData(nameof(OfAPersistentSubscription))]
+    public void Constructor_WhenGivenAStreamAndAPersistentSubscription_ShouldNameBoth(Type type)
     {
         // Act
-        var sut = Create(type, Stream, Group);
+        var sut = Create(type, Stream, Name);
 
         // Assert
         ReadText(sut, "Stream").ShouldBe(Stream);
-        ReadText(sut, "Group").ShouldBe(Group);
-        sut.Message.ShouldContain("Stream 'orders-1', group 'billing'.");
+        ReadText(sut, "PersistentSubscription").ShouldBe(Name);
+        sut.Message.ShouldContain("Stream 'orders-1', persistent subscription 'billing'.");
     }
 
     [Theory]
-    [MemberData(nameof(OfAGroup))]
-    public void Constructor_WhenGivenOnlyAMessage_ShouldLeaveTheStreamAndTheGroupEmpty(Type type)
+    [MemberData(nameof(OfAPersistentSubscription))]
+    public void Constructor_WhenGivenOnlyAMessage_ShouldLeaveTheStreamAndThePersistentSubscriptionEmpty(Type type)
     {
         // Act
         var sut = Create(type, "The call was refused.");
 
         // Assert
         ReadText(sut, "Stream").ShouldBe(string.Empty);
-        ReadText(sut, "Group").ShouldBe(string.Empty);
+        ReadText(sut, "PersistentSubscription").ShouldBe(string.Empty);
     }
 
     [Theory]
@@ -197,46 +197,46 @@ public sealed class ExceptionTests
     }
 
     [Fact]
-    public void GroupOwnedElsewhere_WhenTheOwnerAdvertisesAnAddress_ShouldNameTheOwnerAndTheAddress()
+    public void PersistentSubscriptionOwnedElsewhere_WhenTheOwnerAdvertisesAnAddress_ShouldNameTheOwnerAndTheAddress()
     {
         // Arrange
         var address = new Uri("http://node-2.example:2113");
 
         // Act
-        var sut = new GroupOwnedElsewhereException(Stream, Group, "node-2", address);
+        var sut = new PersistentSubscriptionOwnedElsewhereException(Stream, Name, "node-2", address);
 
         // Assert
         sut.Stream.ShouldBe(Stream);
-        sut.Group.ShouldBe(Group);
+        sut.PersistentSubscription.ShouldBe(Name);
         sut.Owner.ShouldBe("node-2");
         sut.Address.ShouldBe(address);
-        sut.Message.ShouldBe("Group 'billing' on stream 'orders-1' is owned by instance node-2 at http://node-2.example:2113/.");
+        sut.Message.ShouldBe("Persistent subscription 'billing' on stream 'orders-1' is owned by instance node-2 at http://node-2.example:2113/.");
     }
 
     [Fact]
-    public void GroupOwnedElsewhere_WhenTheOwnerAdvertisesNoAddress_ShouldSaySo()
+    public void PersistentSubscriptionOwnedElsewhere_WhenTheOwnerAdvertisesNoAddress_ShouldSaySo()
     {
         // Act
-        var sut = new GroupOwnedElsewhereException(Stream, Group, "node-2");
+        var sut = new PersistentSubscriptionOwnedElsewhereException(Stream, Name, "node-2");
 
         // Assert
         sut.Owner.ShouldBe("node-2");
         sut.Address.ShouldBeNull();
-        sut.Message.ShouldBe("Group 'billing' on stream 'orders-1' is owned by instance node-2, which advertises no address.");
+        sut.Message.ShouldBe("Persistent subscription 'billing' on stream 'orders-1' is owned by instance node-2, which advertises no address.");
     }
 
     [Fact]
-    public void GroupOwnedElsewhere_WhenNoInstanceHoldsTheGroup_ShouldNameNoOwner()
+    public void PersistentSubscriptionOwnedElsewhere_WhenNoInstanceHoldsThePersistentSubscription_ShouldNameNoOwner()
     {
         // Act
-        var sut = new GroupOwnedElsewhereException(Stream, Group);
+        var sut = new PersistentSubscriptionOwnedElsewhereException(Stream, Name);
 
         // Assert
         sut.Stream.ShouldBe(Stream);
-        sut.Group.ShouldBe(Group);
+        sut.PersistentSubscription.ShouldBe(Name);
         sut.Owner.ShouldBe(string.Empty);
         sut.Address.ShouldBeNull();
-        sut.Message.ShouldContain("Group 'billing' on stream 'orders-1' is no longer owned by this instance");
+        sut.Message.ShouldContain("Persistent subscription 'billing' on stream 'orders-1' is no longer owned by this instance");
     }
 
     [Fact]

@@ -26,8 +26,8 @@ public static class Scenario
     /// <param name="LiveOrdinal">The ordinal the subscription delivered live.</param>
     /// <param name="AfterDelete">The ordinals the category read returned after a stream was deleted.</param>
     /// <param name="AfterDeleteRange">The range after the delete, holes included.</param>
-    /// <param name="GroupOrdinals">The ordinals a persistent-subscription group created under ordinal numbering delivered.</param>
-    /// <param name="GroupCheckpoint">The group's checkpoint, an ordinal, when its consumer reconnected.</param>
+    /// <param name="PersistentOrdinals">The ordinals a persistent subscription created under ordinal numbering delivered.</param>
+    /// <param name="PersistentCheckpoint">The persistent subscription's checkpoint, an ordinal, when its consumer reconnected.</param>
     public sealed record Report(
         IReadOnlyList<(long Ordinal, long Position)> Ordinals,
         StreamRange OrdinalRange,
@@ -36,8 +36,8 @@ public static class Scenario
         long LiveOrdinal,
         IReadOnlyList<long> AfterDelete,
         StreamRange AfterDeleteRange,
-        IReadOnlyList<long> GroupOrdinals,
-        StreamPosition? GroupCheckpoint);
+        IReadOnlyList<long> PersistentOrdinals,
+        StreamPosition? PersistentCheckpoint);
 
     /// <summary>Runs the scenario.</summary>
     /// <param name="run">The run the scenario is part of: its database, its server, and a tenant for the scenario.</param>
@@ -95,15 +95,15 @@ public static class Scenario
         await messages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync("10. Disposed the subscription.").ConfigureAwait(false);
 
-        await client.CreatePersistentSubscriptionAsync(Category, "billing", GroupSettings.Default with { Start = StreamPosition.Ordinal.Start }, cancellationToken).ConfigureAwait(false);
-        var groupOrdinals = new List<long>();
-        await using (var group = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
+        await client.CreatePersistentSubscriptionAsync(Category, "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.Start }, cancellationToken).ConfigureAwait(false);
+        var persistentOrdinals = new List<long>();
+        await using (var persistent = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
         {
-            await foreach (var message in group.WithCancellation(cancellationToken).ConfigureAwait(false))
+            await foreach (var message in persistent.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
-                groupOrdinals.Add(message.Record.Ordinal ?? throw new InvalidOperationException("The group delivered an event without its ordinal."));
-                await group.AckAsync(message.Record.Id).ConfigureAwait(false);
-                if (groupOrdinals.Count == 2)
+                persistentOrdinals.Add(message.Record.Ordinal ?? throw new InvalidOperationException("The persistent subscription delivered an event without its ordinal."));
+                await persistent.AckAsync(message.Record.Id).ConfigureAwait(false);
+                if (persistentOrdinals.Count == 2)
                 {
                     break;
                 }
@@ -113,15 +113,15 @@ public static class Scenario
             // already on the wire before it ends the call, so the event does not come again.
         }
 
-        await output.WriteLineAsync($"11. Created the group billing over {Category} under ordinal numbering, from the start, and acknowledged ordinals {string.Join(", ", groupOrdinals)}: the numbering is the group's for life.").ConfigureAwait(false);
+        await output.WriteLineAsync($"11. Created the persistent subscription billing over {Category} under ordinal numbering, from the start, and acknowledged ordinals {string.Join(", ", persistentOrdinals)}: the numbering is the persistent subscription's for life.").ConfigureAwait(false);
 
-        StreamPosition? groupCheckpoint;
-        await using (var group = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
+        StreamPosition? persistentCheckpoint;
+        await using (var persistent = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
         {
-            groupCheckpoint = (await group.Confirmed.ConfigureAwait(false)).Checkpoint;
+            persistentCheckpoint = (await persistent.Confirmed.ConfigureAwait(false)).Checkpoint;
         }
 
-        await output.WriteLineAsync($"12. Reconnected to the group: confirmed at checkpoint {groupCheckpoint}, an ordinal, never a position.").ConfigureAwait(false);
+        await output.WriteLineAsync($"12. Reconnected to the persistent subscription: confirmed at checkpoint {persistentCheckpoint}, an ordinal, never a position.").ConfigureAwait(false);
 
         return new Report(
             ordinals,
@@ -131,8 +131,8 @@ public static class Scenario
             live ?? throw new InvalidOperationException("The subscription ended before delivering the event."),
             afterDelete.Select(pair => pair.Ordinal).ToList(),
             afterDeleteRange,
-            groupOrdinals,
-            groupCheckpoint);
+            persistentOrdinals,
+            persistentCheckpoint);
     }
 
     private static EventData CreateEvent(string type) =>

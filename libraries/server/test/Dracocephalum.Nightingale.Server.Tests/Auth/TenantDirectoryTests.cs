@@ -43,7 +43,7 @@ public sealed class TenantDirectoryTests
     }
 
     [Fact]
-    public async Task RefreshAsync_WhenATenantWasDisabledElsewhere_ShouldFlipTheFlagAndStopItsGroupsOnce()
+    public async Task RefreshAsync_WhenATenantWasDisabledElsewhere_ShouldFlipTheFlagAndStopItsPersistentSubscriptionsOnce()
     {
         // Arrange: a tenant known as enabled, then disabled in the table by another instance.
         await using (var context = new NightingaleDbContext(_options, new NightingaleSchema("nightingale")))
