@@ -21,8 +21,8 @@ public sealed class AuthorizerTests
         var user = new NightingalePrincipal("reader", CredentialRole.User, Own, "Basic");
 
         // Act
-        var refused = await Should.ThrowAsync<AccessDeniedException>(async () => await sut.AuthorizeAsync(user, CredentialRole.Ops, TenantAccess.Write, TenantSelection.None, TestContext.Current.CancellationToken));
-        var required = await Should.ThrowAsync<AccessDeniedException>(async () => await sut.RequireRoleAsync(user, CredentialRole.Admin, TestContext.Current.CancellationToken));
+        var refused = await Should.ThrowAsync<AccessDeniedException>(async () => await sut.AuthorizeAsync(user, Permission.ManageStreams, TenantSelection.None, TestContext.Current.CancellationToken));
+        var required = await Should.ThrowAsync<AccessDeniedException>(async () => await sut.AuthorizeAsync(user, Permission.ManageCredentials, TenantSelection.None, TestContext.Current.CancellationToken));
 
         // Assert
         refused.Required.ShouldBe(CredentialRole.Ops);
@@ -37,10 +37,10 @@ public sealed class AuthorizerTests
         var bound = new NightingalePrincipal("reader", CredentialRole.User, Own, "Basic");
 
         // Act
-        var own = await sut.AuthorizeAsync(bound, CredentialRole.User, TenantAccess.Read, new TenantSelection(Own, false), TestContext.Current.CancellationToken);
-        var none = await sut.AuthorizeAsync(bound, CredentialRole.User, TenantAccess.Read, TenantSelection.None, TestContext.Current.CancellationToken);
-        var other = await Should.ThrowAsync<TenantNotFoundException>(async () => await sut.AuthorizeAsync(bound, CredentialRole.User, TenantAccess.Read, new TenantSelection(Other, false), TestContext.Current.CancellationToken));
-        var wildcard = await Should.ThrowAsync<TenantNotFoundException>(async () => await sut.AuthorizeAsync(bound, CredentialRole.User, TenantAccess.Read, TenantSelection.Wildcard, TestContext.Current.CancellationToken));
+        var own = await sut.AuthorizeAsync(bound, Permission.ReadEvents, new TenantSelection(Own, false), TestContext.Current.CancellationToken);
+        var none = await sut.AuthorizeAsync(bound, Permission.ReadEvents, TenantSelection.None, TestContext.Current.CancellationToken);
+        var other = await Should.ThrowAsync<TenantNotFoundException>(async () => await sut.AuthorizeAsync(bound, Permission.ReadEvents, new TenantSelection(Other, false), TestContext.Current.CancellationToken));
+        var wildcard = await Should.ThrowAsync<TenantNotFoundException>(async () => await sut.AuthorizeAsync(bound, Permission.ReadEvents, TenantSelection.Wildcard, TestContext.Current.CancellationToken));
 
         // Assert
         own.ShouldBe(TenantScope.Default);
@@ -56,8 +56,8 @@ public sealed class AuthorizerTests
         var sut = new Authorizer();
 
         // Act
-        var anonymous = await sut.AuthorizeAsync(NightingalePrincipal.Anonymous, CredentialRole.Admin, TenantAccess.Write, TenantSelection.None, TestContext.Current.CancellationToken);
-        var wildcard = await sut.AuthorizeAsync(NightingalePrincipal.Anonymous, CredentialRole.Admin, TenantAccess.Write, TenantSelection.Wildcard, TestContext.Current.CancellationToken);
+        var anonymous = await sut.AuthorizeAsync(NightingalePrincipal.Anonymous, Permission.ManageStreams, TenantSelection.None, TestContext.Current.CancellationToken);
+        var wildcard = await sut.AuthorizeAsync(NightingalePrincipal.Anonymous, Permission.ManageStreams, TenantSelection.Wildcard, TestContext.Current.CancellationToken);
 
         // Assert
         anonymous.ShouldBe(TenantScope.Default);

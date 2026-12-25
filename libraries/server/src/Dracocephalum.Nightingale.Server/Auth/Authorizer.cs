@@ -12,19 +12,35 @@ namespace Dracocephalum.Nightingale.Server.Auth;
 /// <param name="directory">The tenants; none in a host that keeps no tenants, where the store's default tenant is every call's scope.</param>
 internal sealed class Authorizer(TenantDirectory? directory = null)
 {
-    /// <summary>Checks the call's role and resolves its tenant.</summary>
+    /// <summary>Checks a call against what it asks to be allowed, and resolves the tenant it works in.</summary>
     /// <param name="principal">The caller.</param>
-    /// <param name="required">The role the call needs.</param>
-    /// <param name="access">Whether the call reads, which admits the wildcard, or writes.</param>
-    /// <param name="selection">The tenant the call named.</param>
+    /// <param name="permission">What the call asks to be allowed.</param>
+    /// <param name="selection">The tenant the call named, which a permission that names none leaves unread.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The tenant the call works in.</returns>
-    /// <exception cref="AccessDeniedException">The role is too low, or the wildcard was named on a write.</exception>
-    /// <exception cref="TenantNotFoundException">No tenant was named where one is needed, or the one named is unknown or not the credential's own.</exception>
+    /// <returns>The tenant the call works in; for a permission that names none, the caller's own, or all of them for a caller bound to none.</returns>
+    /// <exception cref="AccessDeniedException">The role is too low, the wildcard was named on a write, or the caller is bound to a tenant where the permission allows none.</exception>
+    /// <exception cref="TenantNotFoundException">No tenant was named where one is needed, the one named is unknown or not the credential's own, or the caller's tenant is gone.</exception>
     /// <exception cref="TenantDisabledException">The tenant is disabled.</exception>
-    public async Task<TenantScope> AuthorizeAsync(NightingalePrincipal principal, CredentialRole required, TenantAccess access, TenantSelection selection, CancellationToken cancellationToken)
+    public async Task<TenantScope> AuthorizeAsync(NightingalePrincipal principal, Permission permission, TenantSelection selection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(principal);
+        ArgumentNullException.ThrowIfNull(permission);
+        if (permission.Access is { } access)
+        {
+            return await AuthorizeInTenantAsync(principal, permission.Role, access, selection, cancellationToken).ConfigureAwait(false);
+        }
+
+        // A call that names no tenant, a management call, works in the caller's own tenant or
+        // across all of them by the caller's binding. A caller whose tenant is gone or disabled
+        // is refused like any of its calls.
+        Require(principal, permission.Role);
+        var scope = principal.TenantId is { } bound ? await ResolveAsync(bound, cancellationToken).ConfigureAwait(false) : TenantScope.AllTenants;
+        return permission.RefusalWhenBound is { } refusal && principal.TenantId is not null ? throw new AccessDeniedException(refusal) : scope;
+    }
+
+    /// <summary>Checks the role of a call that works in the tenant it names, and resolves that tenant: reading admits the wildcard, writing does not.</summary>
+    private async Task<TenantScope> AuthorizeInTenantAsync(NightingalePrincipal principal, CredentialRole required, TenantAccess access, TenantSelection selection, CancellationToken cancellationToken)
+    {
         Require(principal, required);
         TenantScope scope;
         if (principal.TenantId is { } bound)
@@ -64,30 +80,6 @@ internal sealed class Authorizer(TenantDirectory? directory = null)
         }
 
         return scope;
-    }
-
-    /// <summary>
-    /// Checks the call's role only: for a management call, which works in the caller's own
-    /// tenant or across all of them by the caller's binding, not by a named tenant. A
-    /// tenant-bound caller whose tenant is disabled is refused like any of its calls.
-    /// </summary>
-    /// <param name="principal">The caller.</param>
-    /// <param name="required">The role the call needs.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The principal.</returns>
-    /// <exception cref="AccessDeniedException">The role is too low.</exception>
-    /// <exception cref="TenantNotFoundException">The caller's tenant is gone.</exception>
-    /// <exception cref="TenantDisabledException">The caller's tenant is disabled.</exception>
-    public async Task<NightingalePrincipal> RequireRoleAsync(NightingalePrincipal principal, CredentialRole required, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(principal);
-        Require(principal, required);
-        if (principal.TenantId is { } bound)
-        {
-            await ResolveAsync(bound, cancellationToken).ConfigureAwait(false);
-        }
-
-        return principal;
     }
 
     private static void Require(NightingalePrincipal principal, CredentialRole required)

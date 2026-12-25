@@ -23,7 +23,7 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// <param name="routers">The routers a subscription to a plain stream takes its live events through, one per tenant.</param>
 /// <param name="timeProvider">The clock the progress notes are stamped with.</param>
 /// <param name="options">The common settings: how far the host lets a stream be taken away.</param>
-internal sealed class StreamsService(ITenantStores stores, StreamRouters routers, TimeProvider timeProvider, NightingaleOptionsBase options) : Streams.StreamsBase
+internal sealed class StreamsService(CallContext call, ITenantStores stores, StreamRouters routers, TimeProvider timeProvider, NightingaleOptionsBase options) : Streams.StreamsBase
 {
     /// <summary>
     /// How many events one store call asks for. Small enough that a slow consumer never makes the
@@ -51,7 +51,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        var scope = await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Read).ConfigureAwait(false);
+        var scope = await call.AuthorizeOrRefuseAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false);
         var store = stores.GetStreams(scope);
         var tail = stores.GetTail(scope);
 
@@ -171,7 +171,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
 
         if (!await requestStream.MoveNext(context.CancellationToken).ConfigureAwait(false)
             || requestStream.Current.ContentCase != AppendRequest.ContentOneofCase.Options)
@@ -240,7 +240,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
 
         // The parts as they arrive: a header opens a stream's events, which run until the next
         // part that is not an event. Held in full until stored, so the count is refused at the
@@ -340,7 +340,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
 
         // A write of metadata, authorized as a set of it is: it hides, removes nothing, and is
         // undone by setting the metadata, so no deletion level stands in its way.
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Reset).Name;
         var result = await RunDeletionAsync(stream, () => store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken)).ConfigureAwait(false);
         return new ResetResponse { Revision = result.Revision, Sequence = result.Sequence };
@@ -351,7 +351,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.Ops, TenantAccess.Write).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Archive).Name;
         RequireDeletionLevel(stream, DeletionLevel.Archive);
@@ -367,7 +367,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.Ops, TenantAccess.Write).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Delete).Name;
         RequireDeletionLevel(stream, DeletionLevel.Delete);
@@ -383,7 +383,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Read).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var result = await store.GetStreamMetadataAsync(stream, context.CancellationToken).ConfigureAwait(false);
@@ -395,7 +395,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await context.AuthorizeAsync(CredentialRole.User, TenantAccess.Write).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var expected = ToStreamState(request.ExpectedRevision);

@@ -13,8 +13,8 @@ namespace Dracocephalum.Nightingale.Server.Auth;
 /// <param name="tenants">The tenants table.</param>
 /// <param name="provisioner">Readies the store for a new tenant.</param>
 /// <param name="directory">Where a change made here is applied at once.</param>
-/// <param name="authorizer">Checks the caller's role.</param>
-internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisioner provisioner, TenantDirectory directory, Authorizer authorizer)
+/// <param name="call">The call the manager serves, which says who is calling and is asked whether they may.</param>
+internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisioner provisioner, TenantDirectory directory, CallContext call)
 {
     /// <summary>
     /// How many times a create takes the next store id when another instance's create keeps
@@ -23,15 +23,14 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
     public const int CreateAttempts = 5;
 
     /// <summary>Creates a tenant.</summary>
-    /// <param name="caller">The caller, a global admin.</param>
     /// <param name="name">The name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The row.</returns>
     /// <exception cref="TenantExistsException">The name is taken.</exception>
     /// <exception cref="InvalidOperationException">Every attempt found its store id taken by another create.</exception>
-    public async Task<Tenant> CreateAsync(NightingalePrincipal caller, string name, CancellationToken cancellationToken)
+    public async Task<Tenant> CreateAsync(string name, CancellationToken cancellationToken)
     {
-        await RequireGlobalAdminAsync(caller, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageTenants, cancellationToken).ConfigureAwait(false);
         var named = RequireName(name);
         for (var attempt = 1; attempt <= CreateAttempts; attempt++)
         {
@@ -55,7 +54,6 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
     }
 
     /// <summary>Renames a tenant, or disables or enables it.</summary>
-    /// <param name="caller">The caller, a global admin.</param>
     /// <param name="id">The tenant's id.</param>
     /// <param name="name">The new name, or <see langword="null"/> to keep it.</param>
     /// <param name="disabled">The new flag, or <see langword="null"/> to keep it.</param>
@@ -63,9 +61,9 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
     /// <returns>The row as it now is.</returns>
     /// <exception cref="TenantNotFoundException">No such tenant.</exception>
     /// <exception cref="TenantExistsException">The new name is taken.</exception>
-    public async Task<Tenant> UpdateAsync(NightingalePrincipal caller, Guid id, string? name, bool? disabled, CancellationToken cancellationToken)
+    public async Task<Tenant> UpdateAsync(Guid id, string? name, bool? disabled, CancellationToken cancellationToken)
     {
-        await RequireGlobalAdminAsync(caller, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageTenants, cancellationToken).ConfigureAwait(false);
         var named = name is null ? null : RequireName(name);
         var tenant = await tenants.UpdateAsync(id, named, disabled, cancellationToken).ConfigureAwait(false)
             ?? throw new TenantNotFoundException(id);
@@ -74,12 +72,11 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
     }
 
     /// <summary>Lists all tenants.</summary>
-    /// <param name="caller">The caller, a global admin.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The rows, by name.</returns>
-    public async Task<IReadOnlyList<Tenant>> ListAsync(NightingalePrincipal caller, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<Tenant>> ListAsync(CancellationToken cancellationToken)
     {
-        await RequireGlobalAdminAsync(caller, cancellationToken).ConfigureAwait(false);
+        await call.AuthorizeAsync(Permission.ManageTenants, cancellationToken).ConfigureAwait(false);
         return await tenants.ListAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -91,18 +88,5 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
         }
 
         return name;
-    }
-
-    private async Task RequireGlobalAdminAsync(NightingalePrincipal caller, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(caller);
-
-        // Tenants are above any tenant, so the call names none and is authorized on the role
-        // alone: a tenant-bound admin is refused.
-        var principal = await authorizer.RequireRoleAsync(caller, CredentialRole.Admin, cancellationToken).ConfigureAwait(false);
-        if (principal.TenantId is not null)
-        {
-            throw new AccessDeniedException("Tenants are managed by a global administrator.");
-        }
     }
 }

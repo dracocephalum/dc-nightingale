@@ -12,7 +12,7 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// refusal as the status the contract promises, back.
 /// </summary>
 /// <param name="manager">The credentials, for any transport.</param>
-internal sealed class CredentialsService(CredentialManager manager) : Credentials.CredentialsBase
+internal sealed class CredentialsService(CredentialManager manager, CallContext call) : Credentials.CredentialsBase
 {
     /// <inheritdoc/>
     public override Task<CredentialResponse> Create(CreateCredentialRequest request, ServerCallContext context)
@@ -23,7 +23,7 @@ internal sealed class CredentialsService(CredentialManager manager) : Credential
         var credential = new NewCredential(request.Name, request.Password, request.Role.ToCredentialRole() ?? CredentialRole.User, tenant);
         return ServeAsync(request.Name, async () => new CredentialResponse
         {
-            Credential = ToInfo(await manager.CreateAsync(context.GetPrincipal(), credential, context.CancellationToken).ConfigureAwait(false)),
+            Credential = ToInfo(await manager.CreateAsync(credential, context.CancellationToken).ConfigureAwait(false)),
         });
     }
 
@@ -38,7 +38,7 @@ internal sealed class CredentialsService(CredentialManager manager) : Credential
         var changes = new CredentialChanges(request.Role.ToCredentialRole(), binding, request.HasDisabled ? request.Disabled : null);
         return ServeAsync(request.Name, async () => new CredentialResponse
         {
-            Credential = ToInfo(await manager.UpdateAsync(context.GetPrincipal(), request.Name, changes, context.CancellationToken).ConfigureAwait(false)),
+            Credential = ToInfo(await manager.UpdateAsync(request.Name, changes, context.CancellationToken).ConfigureAwait(false)),
         });
     }
 
@@ -49,7 +49,7 @@ internal sealed class CredentialsService(CredentialManager manager) : Credential
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(request.Name, async () => new CredentialResponse
         {
-            Credential = ToInfo(await manager.SetPasswordAsync(context.GetPrincipal(), request.Name, request.Password, context.CancellationToken).ConfigureAwait(false)),
+            Credential = ToInfo(await manager.SetPasswordAsync(request.Name, request.Password, context.CancellationToken).ConfigureAwait(false)),
         });
     }
 
@@ -60,7 +60,7 @@ internal sealed class CredentialsService(CredentialManager manager) : Credential
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(request.Name, async () =>
         {
-            await manager.DeleteAsync(context.GetPrincipal(), request.Name, context.CancellationToken).ConfigureAwait(false);
+            await manager.DeleteAsync(request.Name, context.CancellationToken).ConfigureAwait(false);
             return new DeleteCredentialResponse();
         });
     }
@@ -73,7 +73,7 @@ internal sealed class CredentialsService(CredentialManager manager) : Credential
         return ServeAsync(string.Empty, async () =>
         {
             var response = new ListCredentialsResponse();
-            response.Credentials.AddRange((await manager.ListAsync(context.GetPrincipal(), context.CancellationToken).ConfigureAwait(false)).Select(ToInfo));
+            response.Credentials.AddRange((await manager.ListAsync(context.CancellationToken).ConfigureAwait(false)).Select(ToInfo));
             return response;
         });
     }
@@ -83,9 +83,9 @@ internal sealed class CredentialsService(CredentialManager manager) : Credential
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(context.GetPrincipal().Name, async () =>
+        return ServeAsync(call.Principal.Name, async () =>
         {
-            await manager.ChangeOwnPasswordAsync(context.GetPrincipal(), request.CurrentPassword, request.NewPassword, context.CancellationToken).ConfigureAwait(false);
+            await manager.ChangeOwnPasswordAsync(request.CurrentPassword, request.NewPassword, context.CancellationToken).ConfigureAwait(false);
             return new ChangeOwnPasswordResponse();
         });
     }

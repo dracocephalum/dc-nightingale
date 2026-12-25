@@ -771,19 +771,32 @@ sequencer use the main connection whatever is configured.
 `authorization` header and hands its parameter to the handler for the scheme:
 `BasicAuthenticator` today, a token validator when the Bearer scheme comes.
 Whatever the handler, the result is one `NightingalePrincipal`, a name, a role
-and the tenant the credential is bound to or none, left on the call; the
-services never learn how the caller was authenticated. Each service method
-then asks `Authorization`, the gRPC face of `Authorizer`, for a role and a
-kind of access, and gets back the `TenantScope` the call works in: the
-credential's own tenant, or the one a global credential named in
-`nightingale-tenant`, resolved through `TenantDirectory`. `Authorizer` decides
-on the principal and on the tenant the transport read, and refuses with the
-shared exceptions; `NightingaleErrors.TryTranslate` turns those into the
-statuses the contract promises, once, for every service. Credentials and
-tenants are managed the same way: `CredentialManager` and `TenantManager` hold
-every rule and know no transport, and `CredentialsService` and
-`TenantsService` parse the wire, hand them the caller, and write the answer
-back. The directory maps a tenant's id to the id the store keeps on its rows,
+and the tenant the credential is bound to or none; the services never learn
+how the caller was authenticated. The interceptor opens the call's
+`CallContext` with it, with the tenant the call named in
+`nightingale-tenant` and with its peer. There is one `CallContext` for each
+call, made with the call's scope as a controller's context is, and what
+serves the call takes it in its constructor: nothing passes a caller from
+method to method. A transport that is not gRPC does the same two things, a
+scope for each call and the context opened in it, and everything below is
+its to use unchanged.
+
+What serves a call asks the context for one of the five `Permission`s there
+are, to read a tenant's events, to write them, to manage its streams, to
+manage credentials or to manage tenants, and gets back the `TenantScope` the
+call works in: the credential's own tenant, or the one a global credential
+named, resolved through `TenantDirectory`. Who may do what is that one list.
+`Authorizer` decides on the principal and on the tenant the transport read,
+and refuses with the shared exceptions; `NightingaleErrors.TryTranslate`
+turns those into the statuses the contract promises, once, for every
+service. Credentials and tenants are managed the same way:
+`CredentialManager` and `TenantManager` hold every rule and know no
+transport, each made for the call it serves, and `CredentialsService` and
+`TenantsService` parse the wire and write the answer back. A header that is
+neither a tenant's id nor the wildcard is refused as the call is taken in,
+whatever the call goes on to ask.
+
+The directory maps a tenant's id to the id the store keeps on its rows,
 which never changes and is kept on first use, and whether it is disabled,
 which is read again on a cadence by `TenantRefresher`; a tenant found disabled
 has its running persistent subscriptions failed here. Credentials are rows
@@ -813,7 +826,7 @@ Ports and adapters, with the arrows pointing at the domain and nowhere
 else: `Core` references no wire package, and the compiler holds it to that;
 the contract, the server's transport and the client's channel are the
 assemblies and namespaces *The shape* lists. The server's application core
-takes a `NightingalePrincipal` and core requests and throws the shared
+takes the call's `CallContext` and core requests and throws the shared
 exceptions; each file of `Server.Grpc` is a bridge, one per service, that
 parses the request, calls the core, and maps the answer or the refusal. The
 client's public surface is the connection string and the domain types; its

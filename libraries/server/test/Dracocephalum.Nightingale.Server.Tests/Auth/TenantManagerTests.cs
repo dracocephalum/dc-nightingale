@@ -19,23 +19,29 @@ public sealed class TenantManagerTests
     private readonly ITenantRepository _tenants = A.Fake<ITenantRepository>();
     private readonly ITenantProvisioner _provisioner = A.Fake<ITenantProvisioner>();
     private readonly TenantDirectory _directory = new(new InMemoryContexts(), new PersistentSubscriptionRegistry(), NullLogger<TenantDirectory>.Instance);
-    private readonly TenantManager _sut;
 
     public TenantManagerTests()
     {
-        _sut = new TenantManager(_tenants, _provisioner, _directory, new Authorizer());
         A.CallTo(() => _tenants.GetNextStoreTenantIdAsync(A<CancellationToken>._)).Returns("2");
         A.CallTo(() => _tenants.TryAddAsync(A<string>._, A<string>._, A<CancellationToken>._))
             .ReturnsLazily((string name, string storeTenantId, CancellationToken _) => Row(name, storeTenantId));
+    }
+
+    /// <summary>The manager as one call has it: made for the call, whose caller it is asked about.</summary>
+    private TenantManager As(NightingalePrincipal caller)
+    {
+        var call = new CallContext(new Authorizer());
+        call.Open(caller, TenantSelection.None);
+        return new TenantManager(_tenants, _provisioner, _directory, call);
     }
 
     [Fact]
     public async Task CreateAsync_ShouldNeedAGlobalAdmin()
     {
         // Act
-        var made = await _sut.CreateAsync(GlobalAdmin, "acme", TestContext.Current.CancellationToken);
-        var ops = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.CreateAsync(new NightingalePrincipal("ops", CredentialRole.Ops, null, "Basic"), "x", TestContext.Current.CancellationToken));
-        var bound = await Should.ThrowAsync<AccessDeniedException>(async () => await _sut.CreateAsync(new NightingalePrincipal("billing-admin", CredentialRole.Admin, Guid.NewGuid(), "Basic"), "x", TestContext.Current.CancellationToken));
+        var made = await As(GlobalAdmin).CreateAsync("acme", TestContext.Current.CancellationToken);
+        var ops = await Should.ThrowAsync<AccessDeniedException>(async () => await As(new NightingalePrincipal("ops", CredentialRole.Ops, null, "Basic")).CreateAsync("x", TestContext.Current.CancellationToken));
+        var bound = await Should.ThrowAsync<AccessDeniedException>(async () => await As(new NightingalePrincipal("billing-admin", CredentialRole.Admin, Guid.NewGuid(), "Basic")).CreateAsync("x", TestContext.Current.CancellationToken));
 
         // Assert
         made.Name.ShouldBe("acme");
@@ -48,7 +54,7 @@ public sealed class TenantManagerTests
     public async Task CreateAsync_ShouldReadyTheStoreForTheNextStoreIdBeforeAddingTheRow()
     {
         // Act
-        var made = await _sut.CreateAsync(GlobalAdmin, "acme", TestContext.Current.CancellationToken);
+        var made = await As(GlobalAdmin).CreateAsync("acme", TestContext.Current.CancellationToken);
 
         // Assert
         made.StoreTenantId.ShouldBe("2");
@@ -63,7 +69,7 @@ public sealed class TenantManagerTests
         A.CallTo(() => _tenants.IsNameTakenAsync("billing", A<CancellationToken>._)).Returns(true);
 
         // Act
-        var exists = await Should.ThrowAsync<TenantExistsException>(async () => await _sut.CreateAsync(GlobalAdmin, "billing", TestContext.Current.CancellationToken));
+        var exists = await Should.ThrowAsync<TenantExistsException>(async () => await As(GlobalAdmin).CreateAsync("billing", TestContext.Current.CancellationToken));
 
         // Assert
         exists.Message.ShouldContain("billing");
@@ -79,7 +85,7 @@ public sealed class TenantManagerTests
         A.CallTo(() => _tenants.TryAddAsync("acme", "2", A<CancellationToken>._)).Returns((Tenant?)null);
 
         // Act
-        var made = await _sut.CreateAsync(GlobalAdmin, "acme", TestContext.Current.CancellationToken);
+        var made = await As(GlobalAdmin).CreateAsync("acme", TestContext.Current.CancellationToken);
 
         // Assert
         made.StoreTenantId.ShouldBe("3");
@@ -95,7 +101,7 @@ public sealed class TenantManagerTests
         A.CallTo(() => _tenants.TryAddAsync(A<string>._, A<string>._, A<CancellationToken>._)).Returns((Tenant?)null);
 
         // Act
-        var failed = await Should.ThrowAsync<InvalidOperationException>(async () => await _sut.CreateAsync(GlobalAdmin, "acme", TestContext.Current.CancellationToken));
+        var failed = await Should.ThrowAsync<InvalidOperationException>(async () => await As(GlobalAdmin).CreateAsync("acme", TestContext.Current.CancellationToken));
 
         // Assert
         failed.Message.ShouldContain("acme");
@@ -106,7 +112,7 @@ public sealed class TenantManagerTests
     public async Task CreateAsync_ShouldMakeTheTenantKnownHereAtOnce()
     {
         // Act
-        var made = await _sut.CreateAsync(GlobalAdmin, "acme", TestContext.Current.CancellationToken);
+        var made = await As(GlobalAdmin).CreateAsync("acme", TestContext.Current.CancellationToken);
         var known = await _directory.FindAsync(made.Id, TestContext.Current.CancellationToken);
 
         // Assert
@@ -122,7 +128,7 @@ public sealed class TenantManagerTests
         A.CallTo(() => _tenants.UpdateAsync(acme.Id, null, true, A<CancellationToken>._)).Returns(acme);
 
         // Act
-        await _sut.UpdateAsync(GlobalAdmin, acme.Id, null, true, TestContext.Current.CancellationToken);
+        await As(GlobalAdmin).UpdateAsync(acme.Id, null, true, TestContext.Current.CancellationToken);
         var known = await _directory.FindAsync(acme.Id, TestContext.Current.CancellationToken);
 
         // Assert
@@ -137,8 +143,8 @@ public sealed class TenantManagerTests
         A.CallTo(() => _tenants.UpdateAsync(unknown, A<string?>._, A<bool?>._, A<CancellationToken>._)).Returns((Tenant?)null);
 
         // Act
-        var notFound = await Should.ThrowAsync<TenantNotFoundException>(async () => await _sut.UpdateAsync(GlobalAdmin, unknown, null, true, TestContext.Current.CancellationToken));
-        var blank = await Should.ThrowAsync<ArgumentException>(async () => await _sut.UpdateAsync(GlobalAdmin, unknown, " ", null, TestContext.Current.CancellationToken));
+        var notFound = await Should.ThrowAsync<TenantNotFoundException>(async () => await As(GlobalAdmin).UpdateAsync(unknown, null, true, TestContext.Current.CancellationToken));
+        var blank = await Should.ThrowAsync<ArgumentException>(async () => await As(GlobalAdmin).UpdateAsync(unknown, " ", null, TestContext.Current.CancellationToken));
 
         // Assert
         notFound.TenantId.ShouldBe(unknown);

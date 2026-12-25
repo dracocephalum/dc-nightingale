@@ -18,7 +18,7 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// <param name="routers">The routers a subscription on a plain stream takes its live events through, one per tenant.</param>
 /// <param name="address">Where this instance is reached, written with every lease it takes.</param>
 /// <param name="timeProvider">The clock.</param>
-internal sealed class PersistentSubscriptionsService(ITenantStores stores, PersistentSubscriptionRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider) : PersistentSubscriptions.PersistentSubscriptionsBase
+internal sealed class PersistentSubscriptionsService(CallContext call, ITenantStores stores, PersistentSubscriptionRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider) : PersistentSubscriptions.PersistentSubscriptionsBase
 {
     /// <summary>How long a lease lasts; it is renewed at a third of this.</summary>
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -37,7 +37,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var described = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription);
         var stream = described.Name;
@@ -94,7 +94,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
 
@@ -169,7 +169,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var name = RequirePersistentSubscriptionName(request.Name);
@@ -186,7 +186,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var name = RequirePersistentSubscriptionName(request.Name);
@@ -225,7 +225,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var stream = request.Stream.Length == 0 ? null : StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
         var response = new ListResponse();
@@ -252,7 +252,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var stream = definition.Stream;
@@ -288,7 +288,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var by = RequireKind(definition, request.StreamPositionKind);
@@ -315,7 +315,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
         var by = RequireKind(definition, request.StreamPositionKind);
@@ -342,7 +342,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.Ops).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
 
         // Parked messages are rows and no running subscription holds them in memory, so any instance
         // removes them; there is no consumer to wake and nowhere to send the caller.
@@ -364,7 +364,7 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(context, CredentialRole.User).ConfigureAwait(false);
+        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false);
 
         var cancellationToken = context.CancellationToken;
         if (!await requestStream.MoveNext(cancellationToken).ConfigureAwait(false)
@@ -669,9 +669,9 @@ internal sealed class PersistentSubscriptionsService(ITenantStores stores, Persi
         }
     }
 
-    /// <summary>Authorizes the caller to write in its tenant under the role the call requires, ops to manage a subscription and user to consume one, and returns that tenant's subscription repository.</summary>
-    private async Task<IPersistentSubscriptionRepository> AuthorizePersistentSubscriptionsAsync(ServerCallContext context, CredentialRole role) =>
-        stores.GetPersistentSubscriptions(await context.AuthorizeAsync(role, TenantAccess.Write).ConfigureAwait(false));
+    /// <summary>Authorizes the call, to manage a subscription or to consume one, and returns its tenant's subscription repository.</summary>
+    private async Task<IPersistentSubscriptionRepository> AuthorizePersistentSubscriptionsAsync(Permission permission, CancellationToken cancellationToken) =>
+        stores.GetPersistentSubscriptions(await call.AuthorizeOrRefuseAsync(permission, cancellationToken).ConfigureAwait(false));
 
     /// <summary>The stream store of a subscription's own tenant, for its runtime; the call that started it may be another tenant's admin.</summary>
     private IStreamStore GetStreams(PersistentSubscriptionDefinition definition) => stores.GetStreams(TenantScope.OfStoreTenant(definition.TenantId));
