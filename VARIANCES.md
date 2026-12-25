@@ -248,7 +248,7 @@ subscription runs once per instance, in the instance that holds its lease, and
 its consumers there share that one running copy: the first to connect starts
 it, the last to leave stops it, and a consumer sent to the owner by another
 instance joins it there. Every consumer connected to the same subscription is
-on that one instance, which is what the lease says. Four things are worth
+on that one instance, which is what the lease says. Five things are worth
 knowing.
 
 - **A consumer that leaves hands over what it held at once.** Disposing the
@@ -265,13 +265,22 @@ knowing.
   `$correlationId` instead, and the stream name when the event has none.
   The reference's pinning is by its own hash over its own buckets, so which
   consumer a key lands on differs, and nothing depends on it. A pinned
-  consumer that is full holds up its keys rather
-  than lending an event to another consumer; so does the single consumer
-  under dispatch to single, whose stand-ins take over only when it leaves.
+  consumer that is full holds up its keys rather than lending an event to
+  another consumer; so does the single consumer under dispatch to single,
+  whose stand-ins take over only when it leaves.
+- **A full pinned consumer holds up the others' events too.** Events are
+  sent one at a time, in order, so one that waits for its consumer keeps
+  those behind it waiting, whichever consumer they are for. The reference
+  sets such an event aside and goes on to the next. A slow consumer
+  therefore sets the pace of a pinned subscription here, until what it holds
+  is done with or times out. Not measured under load; setting events aside
+  the same way is the change to make if it is found to matter.
 - **A retry goes before the stream, whoever is to receive it**, and no event
   is taken from the stream until a consumer has room for it, so what a
   leaver held, a refused event and a timed-out one all go out ahead of
-  anything new.
+  anything new. An event already taken for a pinned consumer that was full
+  goes back behind a retry that comes meanwhile, so the order never depends
+  on which of the two came first; the reference orders them the same.
 - **Persistent subscription info lists each consumer** where the reference
   lists each connection: when it connected, its address, its buffer and what
   it holds, from the instance that runs the subscription; the stored numbers,

@@ -600,7 +600,9 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     /// the reference's order. No event is taken until a consumer has room for it, so a retry
     /// queued while every consumer is full still goes ahead of the next event of the stream;
     /// and an event taken for a consumer that then leaves, or that is full when another joins,
-    /// goes back where it came from, so what a leaving consumer held goes out first.
+    /// goes back where it came from, so what a leaving consumer held goes out first. A live
+    /// event taken while its own consumer is full goes back too when a retry is queued: a retry
+    /// is ahead of every event not yet sent, whether the dispatcher had taken it or not.
     /// </summary>
     private async Task DispatchAsync(CancellationToken cancellationToken)
     {
@@ -613,7 +615,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
                 return;
             }
 
-            var consumer = await ChooseAsync(next.Record, cancellationToken).ConfigureAwait(false);
+            var consumer = await ChooseAsync(next.Record, retry, cancellationToken).ConfigureAwait(false);
             if (consumer is null)
             {
                 Unget(next, retry);
@@ -737,9 +739,12 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     /// one with room; a pinned stream's consumer may be full, and then the dispatcher holds the
     /// event until it has room, since going to another consumer is what would break the order
     /// the strategy is there to keep. When the consumers change meanwhile, the answer is none:
-    /// the choice is to be made again, after what a leaving consumer held.
+    /// the choice is to be made again, after what a leaving consumer held. It is none too for
+    /// a live event when a retry is queued, before the choice or while the event waits: the
+    /// retry is chosen for first, so which goes out first never depends on whether the
+    /// dispatcher had the live event in hand when the retry came.
     /// </summary>
-    private async Task<SubscriptionConsumer?> ChooseAsync(EventRecord record, CancellationToken cancellationToken)
+    private async Task<SubscriptionConsumer?> ChooseAsync(EventRecord record, bool retry, CancellationToken cancellationToken)
     {
         int membership;
         lock (_gate)
@@ -750,9 +755,10 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         while (true)
         {
             Task changed;
+            Task arrived;
             lock (_gate)
             {
-                if (_membership != membership)
+                if (_membership != membership || (!retry && _retries.Count > 0))
                 {
                     return null;
                 }
@@ -774,9 +780,11 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
                 }
 
                 changed = _consumersChanged.Task;
+                arrived = _retryArrived.Task;
             }
 
-            await changed.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // A retry in hand waits for room alone: the retries behind it keep their order.
+            await (retry ? changed : Task.WhenAny(changed, arrived)).WaitAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

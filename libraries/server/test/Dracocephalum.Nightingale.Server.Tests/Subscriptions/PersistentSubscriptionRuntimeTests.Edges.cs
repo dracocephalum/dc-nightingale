@@ -220,12 +220,12 @@ public sealed partial class PersistentSubscriptionRuntimeTests
     }
 
     [Fact]
-    public async Task Pinned_WhenTheConsumersChangeWhileARetryWaitsForItsOwn_ShouldChooseAgainAndDeliverItOnce()
+    public async Task Pinned_WhenAnEventIsRefusedWhileTheNextWaitsForItsConsumer_ShouldRedeliverItAheadOfTheNext()
     {
         // Arrange: three events of one stream, read once both consumers have joined, each with
-        // room for two. The stream's consumer holds the first two; the first is refused for a
-        // retry, which frees the room the third event was waiting for, so the retry waits for
-        // its consumer while the other has room.
+        // room for two. The stream's consumer holds the first two and is full, so the third
+        // waits for it while the other consumer has room: the dispatcher may have taken the
+        // third already, or not yet.
         var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var slice = new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
@@ -240,17 +240,75 @@ public sealed partial class PersistentSubscriptionRuntimeTests
             return held.Count == 2;
         });
         var refused = held.Single(message => message.Record.Revision == 0);
+
+        // Act: the first is refused for a retry, which frees one place with its consumer; then
+        // the second is done with, which frees the other.
         await sut.RefuseAsync([refused.Record.Id], NackAction.Retry, "busy");
+        var afterRefusal = new List<PersistentSubscriptionMessage.Recorded>();
+        await WaitUntilAsync(() =>
+        {
+            afterRefusal.AddRange(consumers.SelectMany(Drain));
+            return afterRefusal.Count > 0;
+        });
+        await sut.AcknowledgeAsync(held.Where(message => message.Record.Revision == 1).Select(message => message.Record.Id).ToList());
+        var afterAcknowledgement = new List<PersistentSubscriptionMessage.Recorded>();
+        await WaitUntilAsync(() =>
+        {
+            afterAcknowledgement.AddRange(consumers.SelectMany(Drain));
+            return afterAcknowledgement.Count > 0;
+        });
+
+        // Assert: the retry took the first place, whichever of the two the dispatcher had in
+        // hand, and the third event the next.
+        var again = afterRefusal.ShouldHaveSingleItem();
+        again.Record.Id.ShouldBe(refused.Record.Id);
+        again.RetryCount.ShouldBe(1);
+        var third = afterAcknowledgement.ShouldHaveSingleItem();
+        third.Record.Revision.ShouldBe(2);
+        third.RetryCount.ShouldBe(0);
+        sut.Describe().ShouldSatisfyAllConditions(
+            live => live.InFlightCount.ShouldBe(2),
+            live => live.AwaitingRetryCount.ShouldBe(0));
+    }
+
+    [Fact]
+    public async Task Pinned_WhenTheConsumersChangeWhileARetryWaitsForItsOwn_ShouldChooseAgainAndDeliverItOnce()
+    {
+        // Arrange: two events of one stream, read once both consumers have joined, each with
+        // room for two, so the stream's consumer holds both and is full. A replay then puts a
+        // parked event of the same stream on the outbox: a retry no refusal made room for, which
+        // waits for its consumer while the other has room.
+        var joined = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outboxRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replayed = Record("orders-1", 3, 30);
+        var slice = new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 10), [Record("orders-1", 9, 90), Record("orders-1", 10, 100)]);
+        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 9, 500, A<CancellationToken>._))
+            .ReturnsLazily(call => ReturnSliceWhenAsync(joined.Task, slice, call.GetArgument<CancellationToken>(4)));
+        A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 3, 1, A<CancellationToken>._))
+            .Invokes(() => outboxRead.TrySetResult())
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 10), [replayed]));
+        A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._))
+            .ReturnsNextFromSequence(
+                new List<SubscriptionOutboxMessage>(),
+                new List<SubscriptionOutboxMessage> { new(Guid.Empty, 30, 3, null, replayed.Id, "poison", 2, Now) });
+        await using var sut = CreateRuntime("orders-1", checkpoint: 8, consumerBuffer: 2, settings => settings with { ConsumerStrategy = ConsumerStrategy.Pinned });
+        var consumers = new List<SubscriptionConsumer> { _consumer!, sut.Join(2, "two") };
+        joined.SetResult();
+        var held = new List<PersistentSubscriptionMessage.Recorded>();
         await WaitUntilAsync(() =>
         {
             held.AddRange(consumers.SelectMany(Drain));
-            return held.Count == 3;
+            return held.Count == 2;
         });
+        sut.Wake();
+        await outboxRead.Task.WaitAsync(Wait, TestContext.Current.CancellationToken);
 
         // Act: a third consumer joins, so the stream may be another consumer's now; then the
-        // two events in flight are done with, so whichever consumer it is has room.
+        // two events in flight are done with, so whichever consumer it is has room. The retry
+        // is queued a moment after the outbox was read, so the third consumer may join before
+        // the dispatcher has taken it; what is asserted holds either way.
         consumers.Add(sut.Join(2, "three"));
-        await sut.AcknowledgeAsync(held.Where(message => message.Record.Revision != 0).Select(message => message.Record.Id).ToList());
+        await sut.AcknowledgeAsync(held.Select(message => message.Record.Id).ToList());
         var after = new List<PersistentSubscriptionMessage.Recorded>();
         await WaitUntilAsync(() =>
         {
@@ -258,11 +316,11 @@ public sealed partial class PersistentSubscriptionRuntimeTests
             return after.Count > 0;
         });
 
-        // Assert: the retry is delivered once, counted as the one retry it is.
-        held.Select(message => message.Record.Revision).ShouldBe([0, 1, 2], ignoreOrder: true);
+        // Assert: the retry is delivered once, with the retries it came with.
+        held.Select(message => message.Record.Revision).ShouldBe([9, 10], ignoreOrder: true);
         var again = after.ShouldHaveSingleItem();
-        again.Record.Id.ShouldBe(refused.Record.Id);
-        again.RetryCount.ShouldBe(1);
+        again.Record.Id.ShouldBe(replayed.Id);
+        again.RetryCount.ShouldBe(2);
         sut.Describe().ShouldSatisfyAllConditions(
             live => live.InFlightCount.ShouldBe(1),
             live => live.AwaitingRetryCount.ShouldBe(0));
