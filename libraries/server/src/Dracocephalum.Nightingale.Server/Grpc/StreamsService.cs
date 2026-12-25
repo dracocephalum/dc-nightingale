@@ -535,9 +535,9 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
 
     // Where the stream ends is on the wire as stream_last, left unset for a stream with no events,
     // which the services count as -1.
-    private static ReadResponse ConfirmedAt(string id, long streamLast)
+    private static ReadResponse ConfirmedAt(string id, long streamLast, StreamPositionKind kind)
     {
-        var confirmed = new SubscriptionConfirmed { SubscriptionId = id };
+        var confirmed = new SubscriptionConfirmed { SubscriptionId = id, StreamPositionKind = kind.ToWire() };
         if (streamLast >= 0)
         {
             confirmed.StreamLast = streamLast;
@@ -545,6 +545,10 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
 
         return new ReadResponse { Confirmed = confirmed };
     }
+
+    // The range a bounded read opens with, in the kind of position the read is in.
+    private static ReadResponse RangeOf(StreamPositionKind kind, long first, long last) =>
+        new() { Range = new Protocols.Grpc.V1.StreamRange { First = first, Last = last, StreamPositionKind = kind.ToWire() } };
 
     private static ReadResponse CaughtUpAt(long streamLast, DateTimeOffset at)
     {
@@ -587,7 +591,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
 
             if (first)
             {
-                await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = page.StreamRange.First.Value, Last = page.StreamRange.Last.Value } }, cancellationToken).ConfigureAwait(false);
+                await responseStream.WriteAsync(RangeOf(StreamPositionKind.Revision, page.StreamRange.First.Value, page.StreamRange.Last.Value), cancellationToken).ConfigureAwait(false);
                 first = false;
             }
 
@@ -627,7 +631,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             _ => direction == Direction.Forwards ? 0 : head,
         };
 
-        await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = head } }, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(RangeOf(StreamPositionKind.Sequence, 0, head), cancellationToken).ConfigureAwait(false);
         var remaining = request.Count;
         if (filter is not null)
         {
@@ -690,7 +694,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         {
             var page = await ReadPage(store, stream, Direction.Forwards, liveOnly ? long.MaxValue : next, PageSize, cancellationToken).ConfigureAwait(false);
             var head = page?.StreamRange.Last.Value ?? -1;
-            await responseStream.WriteAsync(ConfirmedAt(id, head), cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, head, StreamPositionKind.Revision), cancellationToken).ConfigureAwait(false);
             if (liveOnly)
             {
                 next = head + 1;
@@ -804,7 +808,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             // else the catch-up reads whatever the poller has seen and the router delivers the rest.
             var head = request.FromCase == ReadRequest.FromOneofCase.End ? await tail.RefreshAsync(cancellationToken).ConfigureAwait(false) : tail.Head;
             var next = request.GetStartPosition(head);
-            await responseStream.WriteAsync(ConfirmedAt(id, head), cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, head, StreamPositionKind.Sequence), cancellationToken).ConfigureAwait(false);
 
             while (true)
             {
@@ -878,7 +882,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
         {
             var head = request.FromCase == ReadRequest.FromOneofCase.End ? await tail.RefreshAsync(cancellationToken).ConfigureAwait(false) : tail.Head;
             var next = request.GetStartPosition(head);
-            await responseStream.WriteAsync(ConfirmedAt(id, head), cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, head, StreamPositionKind.Sequence), cancellationToken).ConfigureAwait(false);
 
             // Positions examined since the last event delivered or checkpoint sent.
             var quiet = 0L;
@@ -954,7 +958,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     {
         var head = await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
         var range = await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false);
-        await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = range?.First.Value ?? 0, Last = range?.Last.Value ?? 0 } }, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(RangeOf(StreamPositionKind.Sequence, range?.First.Value ?? 0, range?.Last.Value ?? 0), cancellationToken).ConfigureAwait(false);
         if (range is null)
         {
             return;
@@ -1008,7 +1012,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             var range = await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false);
             var own = range?.Last.Value ?? -1;
             var next = request.GetStartPosition(head);
-            await responseStream.WriteAsync(ConfirmedAt(id, own), cancellationToken).ConfigureAwait(false);
+            await responseStream.WriteAsync(ConfirmedAt(id, own, StreamPositionKind.Sequence), cancellationToken).ConfigureAwait(false);
 
             // The first catch-up always says it is done, even with nothing to deliver; a catch-up
             // after a lapse says so only when it delivered.
@@ -1088,7 +1092,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
     private static async Task ReadOrdinalBounded(IStreamStore store, VirtualStreamName stream, ReadRequest request, Direction direction, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
     {
         var range = await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false);
-        await responseStream.WriteAsync(new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = range?.First.Value ?? 0, Last = range?.Last.Value ?? 0 } }, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(RangeOf(StreamPositionKind.Ordinal, range?.First.Value ?? 0, range?.Last.Value ?? 0), cancellationToken).ConfigureAwait(false);
         if (range is null)
         {
             return;
@@ -1147,7 +1151,7 @@ internal sealed class StreamsService(ITenantStores stores, StreamRouters routers
             ReadRequest.FromOneofCase.End => own + 1,
             _ => 0,
         };
-        await responseStream.WriteAsync(ConfirmedAt(id, own), cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(ConfirmedAt(id, own, StreamPositionKind.Ordinal), cancellationToken).ConfigureAwait(false);
 
         var delivered = true;
         while (true)

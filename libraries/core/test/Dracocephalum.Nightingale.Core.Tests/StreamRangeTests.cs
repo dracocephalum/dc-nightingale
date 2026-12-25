@@ -56,16 +56,4 @@ public sealed class StreamRangeTests
         StreamRange.From(StreamPositionKind.Revision, 0, 4).ShouldNotBe(StreamRange.From(StreamPositionKind.Sequence, 0, 4));
         StreamRange.From(StreamPositionKind.Revision, 0, 4).ShouldNotBe(StreamRange.From(StreamPositionKind.Revision, 0, 5));
     }
-
-    [Theory]
-    [InlineData("orders-1", StreamPositionKind.Revision)]
-    [InlineData("$$orders-1", StreamPositionKind.Revision)]
-    [InlineData("$all", StreamPositionKind.Sequence)]
-    [InlineData("$ce-orders", StreamPositionKind.Sequence)]
-    [InlineData("$streams", StreamPositionKind.Sequence)]
-    public void GetPositionKind_ShouldBeRevisionsForAPlainStreamAndSequencePositionsOtherwise(string stream, StreamPositionKind expected)
-    {
-        // Act & Assert
-        StreamNames.GetPositionKind(stream).ShouldBe(expected);
-    }
 }

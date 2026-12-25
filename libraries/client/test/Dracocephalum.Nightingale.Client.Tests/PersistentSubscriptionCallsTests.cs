@@ -19,7 +19,7 @@ public sealed class PersistentSubscriptionCallsTests
         await sut.CreatePersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
-        asked.ShouldHaveSingleItem().ShouldBe(new CreateRequest { Stream = "orders-1", Group = "billing", Settings = (GroupSettings.Default with { Start = StreamPosition.Revision.End }).ToWire() });
+        asked.ShouldHaveSingleItem().ShouldBe(new CreateRequest { Stream = "orders-1", Group = "billing", Settings = GroupSettings.Default.ToWire() });
     }
 
     [Fact]

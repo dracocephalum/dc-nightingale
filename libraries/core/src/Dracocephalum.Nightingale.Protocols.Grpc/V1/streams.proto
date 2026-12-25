@@ -195,6 +195,9 @@ message ReadResponse {
 message StreamRange {
   sint64 first = 1;
   sint64 last = 2;
+  // The kind of position first and last are, which is the kind the read is
+  // in: the stream's own where the request stated none. Never ANY.
+  StreamPositionKind stream_position_kind = 3;
 }
 
 message StreamNotFound {
@@ -208,6 +211,9 @@ message SubscriptionConfirmed {
   // no events yet; the high-water mark of $all, 0 when there are no events
   // yet.
   optional sint64 stream_last = 2;
+  // The kind of position the subscription is in, which every number it
+  // sends is of: the stream's own where the request stated none. Never ANY.
+  StreamPositionKind stream_position_kind = 3;
 }
 
 message Checkpoint {

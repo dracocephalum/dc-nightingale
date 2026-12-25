@@ -17,7 +17,7 @@ public sealed class ReadStreamResultTests
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 1 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
         ]);
@@ -81,7 +81,7 @@ public sealed class ReadStreamResultTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
             [
-                new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 5 } },
+                new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 5, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
                 new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             ],
             FakeUnaryCall.Failure(StatusCode.FailedPrecondition, "STREAM_DELETED", ("stream", "orders-1")));
@@ -124,7 +124,7 @@ public sealed class ReadStreamResultTests
         // Arrange: a message with no content this build knows, as a newer server might send.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse(),
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
         ]);
@@ -142,7 +142,7 @@ public sealed class ReadStreamResultTests
     public async Task DisposeAsync_WhenCalledAgain_ShouldDoNothing()
     {
         // Arrange
-        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } }]);
+        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } }]);
         await using var client = new NightingaleClient(invoker);
         var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await sut.DisposeAsync();

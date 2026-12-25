@@ -16,7 +16,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 1 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
             new ReadResponse { CaughtUp = new CaughtUp { StreamLast = 1, At = Timestamp.FromDateTimeOffset(At) } },
@@ -50,7 +50,7 @@ public sealed class StreamSubscriptionTests
         numbered.Ordinal = 4;
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 4 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 4, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Ordinal } },
             new ReadResponse { Event = numbered },
         ]);
         await using var sut = new NightingaleClient(invoker);
@@ -74,7 +74,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { CaughtUp = new CaughtUp { StreamLast = 0, At = Timestamp.FromDateTimeOffset(At) } },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
@@ -97,7 +97,7 @@ public sealed class StreamSubscriptionTests
     public async Task SubscribeToAllAsync_ShouldAskForAllFromTheEndAsASubscription()
     {
         // Arrange
-        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-2", StreamLast = 40 } }]);
+        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-2", StreamLast = 40, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -118,7 +118,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-3", StreamLast = 40 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-3", StreamLast = 40, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence } },
             new ReadResponse { Checkpoint = new Checkpoint { Position = 1024, At = Timestamp.FromDateTimeOffset(At) } },
             new ReadResponse { Event = Recorded("orders-1", 0, 1030) },
         ]);
@@ -144,7 +144,7 @@ public sealed class StreamSubscriptionTests
     public async Task ReadAllAsync_WithAFilter_ShouldSendIt()
     {
         // Arrange
-        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } }]);
+        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -199,7 +199,7 @@ public sealed class StreamSubscriptionTests
         // Arrange: a message with no content this build knows, as a newer server might send.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse(),
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
         ]);
@@ -218,7 +218,7 @@ public sealed class StreamSubscriptionTests
     public async Task DisposeAsync_WhenCalledAgain_ShouldDoNothing()
     {
         // Arrange
-        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0 } }]);
+        var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } }]);
         await using var sut = new NightingaleClient(invoker);
         var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await subscription.DisposeAsync();
@@ -233,7 +233,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 11 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 11, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-2", 0, 11) },
         ]);
@@ -260,7 +260,7 @@ public sealed class StreamSubscriptionTests
         // go; the consumer looked at the confirmation and stopped reading.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 1 } },
+            new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 1, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
         ]);
@@ -278,7 +278,7 @@ public sealed class StreamSubscriptionTests
         // Arrange: the consumer read the head and stopped, with events still coming.
         var (invoker, _) = FakeStreamsCall.Read(
         [
-            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 2 } },
+            new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 2, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } },
             new ReadResponse { Event = Recorded("orders-1", 0, 10) },
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
             new ReadResponse { Event = Recorded("orders-1", 2, 12) },
@@ -304,10 +304,10 @@ public sealed class StreamSubscriptionTests
     };
 
     [Fact]
-    public async Task ReadStreamAsync_ShouldSendTheStreamsKindWhereThePositionStatesNoneAndRefuseAKindTheStreamIsNotReadIn()
+    public async Task ReadStreamAsync_ShouldSendTheKindAsStatedAndTakeTheReadsKindFromTheAnswer()
     {
         // Arrange
-        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0 } }]);
+        var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
@@ -316,9 +316,7 @@ public sealed class StreamSubscriptionTests
             (await read.StreamRange).ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 0));
         }
 
-        // Assert: a contradiction never reaches the server.
-        request()!.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Revision);
-        Should.Throw<ArgumentException>(() => sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Sequence.From(0), cancellationToken: TestContext.Current.CancellationToken));
-        Should.Throw<ArgumentException>(() => sut.SubscribeToAllAsync(StreamPosition.Ordinal.End, cancellationToken: TestContext.Current.CancellationToken));
+        // Assert: the kind goes as the caller stated it, none here, and the answer says the read's.
+        request()!.StreamPositionKind.ShouldBe(Protocols.Grpc.V1.StreamPositionKind.Any);
     }
 }
