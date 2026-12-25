@@ -35,6 +35,7 @@ public static class NightingaleServerExtensions
         services.TryAddScoped<TenantManager>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PersistentSubscriptionRegistry>();
+        services.TryAddScoped<PersistentSubscriptionManager>();
         services.TryAddSingleton<InstanceAddress>();
         return services;
     }

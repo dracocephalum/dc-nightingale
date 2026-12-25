@@ -7,18 +7,20 @@ using Grpc.Core;
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>
-/// The <c>PersistentSubscriptions</c> service over the subscription repository and the stream store. Create,
-/// update, delete, list and replay go straight to the subscription repository; a subscription's info does too, with what
-/// the running subscription adds when it runs here. A read takes the subscription's lease for this
-/// instance, refuses a second consumer, runs the subscription in memory for as long as the consumer
-/// stays, and turns the consumer's acknowledgements into the subscription's checkpoint.
+/// The gRPC face of persistent subscriptions. The calls that manage one read their request off
+/// the wire, hand it to the <see cref="PersistentSubscriptionManager"/>, and write the answer, or
+/// the refusal as the status the contract promises, back. A read takes the subscription's lease
+/// for this instance, runs the subscription in memory for as long as a consumer stays, and turns
+/// the consumer's acknowledgements into the subscription's checkpoint.
 /// </summary>
+/// <param name="call">The call's context, which a read authorizes through.</param>
+/// <param name="manager">The persistent subscriptions, for any transport.</param>
 /// <param name="stores">The backend's stores and tails, one per tenant: a call resolves the subscription repository and the stream store of the tenant it was authorized for, and a running subscription those of its own tenant, and the tail its stream is numbered against.</param>
 /// <param name="registry">The subscriptions live in this instance.</param>
 /// <param name="routers">The routers a subscription on a plain stream takes its live events through, one per tenant.</param>
 /// <param name="address">Where this instance is reached, written with every lease it takes.</param>
 /// <param name="timeProvider">The clock.</param>
-internal sealed class PersistentSubscriptionsService(CallContext call, ITenantStores stores, PersistentSubscriptionRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider) : PersistentSubscriptions.PersistentSubscriptionsBase
+internal sealed class PersistentSubscriptionsService(CallContext call, PersistentSubscriptionManager manager, ITenantStores stores, PersistentSubscriptionRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider) : PersistentSubscriptions.PersistentSubscriptionsBase
 {
     /// <summary>How long a lease lasts; it is renewed at a third of this.</summary>
     public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
@@ -26,336 +28,164 @@ internal sealed class PersistentSubscriptionsService(CallContext call, ITenantSt
     /// <summary>The most ids one acknowledgement may carry.</summary>
     public const int MaxIdsPerAck = 2000;
 
-    /// <summary>How many parked or outbox messages a listing returns when the caller names no limit.</summary>
-    public const int DefaultPageSize = 100;
-
-    /// <summary>The most parked or outbox messages one listing returns.</summary>
-    public const int MaxPageSize = 1000;
-
     /// <inheritdoc/>
-    public override async Task<CreateResponse> Create(CreateRequest request, ServerCallContext context)
+    public override Task<CreateResponse> Create(CreateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var described = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription);
-        var stream = described.Name;
-        var name = RequirePersistentSubscriptionName(request.Name);
-        PersistentSubscriptionSettings settings;
-        try
+        return ServeAsync(async () =>
         {
-            settings = request.Settings is null ? PersistentSubscriptionSettings.Default : request.Settings.ToPersistentSubscriptionSettings();
-            settings.Validate();
-        }
-        catch (ArgumentOutOfRangeException exception)
-        {
-            throw NightingaleErrors.InvalidArgument($"Persistent subscription settings: {exception.ParamName} is out of range.");
-        }
-        catch (ArgumentException exception)
-        {
-            throw NightingaleErrors.InvalidArgument(exception.Message);
-        }
-
-        // The filter and the kind of position the subscription's numbers are in are the subscription's for life,
-        // so each is checked once, here, the way a read checks it, and the kind is kept with the
-        // start: the stream's own where none was stated.
-        if (settings.Filter is not null)
-        {
-            described.RequireSupport(StreamOperation.Filter);
-        }
-
-        var kind = described.ResolveKind(settings.Start.Kind);
-        if (kind == StreamPositionKind.Ordinal && !stores.GetStreams(TenantScope.Default).OrdinalsEnabled)
-        {
-            throw NightingaleErrors.OrdinalsNotEnabled(stream);
-        }
-
-        settings = settings with { Start = settings.Start.ToKind(kind) };
-
-        try
-        {
-            await subscriptions.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings, -1), context.CancellationToken).ConfigureAwait(false);
-        }
-        catch (PersistentSubscriptionExistsException)
-        {
-            throw NightingaleErrors.PersistentSubscriptionExists(stream, name);
-        }
-        catch (ValueTooLongException tooLong)
-        {
-            throw NightingaleErrors.InvalidArgument(tooLong.Message);
-        }
-
-        return new CreateResponse();
+            var settings = request.Settings is null ? PersistentSubscriptionSettings.Default : request.Settings.ToPersistentSubscriptionSettings();
+            await manager.CreateAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false);
+            return new CreateResponse();
+        });
     }
 
     /// <inheritdoc/>
-    public override async Task<UpdateResponse> Update(UpdateRequest request, ServerCallContext context)
+    public override Task<UpdateResponse> Update(UpdateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-
-        // A running subscription has its settings in memory and a consumer delivered to under them, so
-        // the change is made where it runs: refused with the owner's address, and the client
-        // repeats it there, where the consumer's call can be ended.
-        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
-        if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
+        return ServeAsync(async () =>
         {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, holder);
-        }
-
-        // Where a subscription starts and how it counts say what its checkpoint means; they are not
-        // changed under one. A field the caller left unset keeps its value.
-        var current = definition.Settings;
-        var asked = request.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings();
-        var start = asked.StartCase switch
-        {
-            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart => StreamPosition.Start,
-            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromEnd => StreamPosition.End,
-            Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
-            _ => current.Start,
-        };
-        if (!start.Matches(current.Start))
-        {
-            throw NightingaleErrors.InvalidArgument("Where a persistent subscription starts is fixed when it is created; delete the persistent subscription and create it again to start elsewhere.");
-        }
-
-        if (asked.StreamPositionKind.ToStreamPositionKind() is var askedKind and not StreamPositionKind.Any && askedKind != current.Start.Kind)
-        {
-            throw NightingaleErrors.InvalidArgument("A persistent subscription's numbering is fixed when it is created; a consumer that wants the other numbering creates another persistent subscription.");
-        }
-
-        if (asked.Filter is not null)
-        {
-            throw NightingaleErrors.InvalidArgument("A persistent subscription's filter is fixed when it is created, since its checkpoint means what the filter kept; a consumer that wants another filter creates another persistent subscription.");
-        }
-
-        var settings = current with
-        {
-            MessageTimeout = asked.MessageTimeout?.ToTimeSpan() ?? current.MessageTimeout,
-            MaxRetryCount = asked.HasMaxRetryCount ? asked.MaxRetryCount : current.MaxRetryCount,
-            CheckpointUpperBound = asked.CheckpointUpperBound > 0 ? asked.CheckpointUpperBound : current.CheckpointUpperBound,
-            CheckpointAfter = asked.CheckpointAfter?.ToTimeSpan() ?? current.CheckpointAfter,
-            CheckpointLowerBound = asked.CheckpointLowerBound > 0 ? asked.CheckpointLowerBound : current.CheckpointLowerBound,
-            BufferSize = asked.BufferSize > 0 ? asked.BufferSize : current.BufferSize,
-            MaxSubscriberCount = asked.HasMaxSubscriberCount ? asked.MaxSubscriberCount : current.MaxSubscriberCount,
-            ConsumerStrategy = asked.ConsumerStrategy == Protocols.Grpc.V1.ConsumerStrategy.Unspecified ? current.ConsumerStrategy : asked.ConsumerStrategy.ToConsumerStrategy(),
-        };
-        try
-        {
-            settings.Validate();
-        }
-        catch (ArgumentOutOfRangeException exception)
-        {
-            throw NightingaleErrors.InvalidArgument($"Persistent subscription settings: {exception.ParamName} is out of range.");
-        }
-
-        if (!await subscriptions.UpdateSettingsAsync(definition.Id, settings, context.CancellationToken).ConfigureAwait(false))
-        {
-            throw NightingaleErrors.PersistentSubscriptionNotFound(definition.Stream, definition.Name);
-        }
-
-        // The consumers connected here were delivered to under the old settings; their calls
-        // end and they connect again under the new ones.
-        registry.Stop(definition.Id, NightingaleErrors.PersistentSubscriptionUpdated(definition.Stream, definition.Name));
-        return new UpdateResponse { Settings = settings.ToWire() };
-    }
-
-    /// <inheritdoc/>
-    public override async Task<DeletePersistentSubscriptionResponse> Delete(DeletePersistentSubscriptionRequest request, ServerCallContext context)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var name = RequirePersistentSubscriptionName(request.Name);
-        if (!await subscriptions.DeleteAsync(stream, name, context.CancellationToken).ConfigureAwait(false))
-        {
-            throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
-        }
-
-        return new DeletePersistentSubscriptionResponse();
-    }
-
-    /// <inheritdoc/>
-    public override async Task<GetInfoResponse> GetInfo(GetInfoRequest request, ServerCallContext context)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var name = RequirePersistentSubscriptionName(request.Name);
-        var summary = await subscriptions.DescribeAsync(stream, name, context.CancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
-        var definition = summary.Definition;
-
-        // What a running subscription has outstanding is known only where it runs, so the question goes
-        // there: refused with the owner's address, and the client repeats it there. An owner that
-        // advertises no address cannot be gone to, and a subscription nobody runs has nothing more to
-        // say, so both are answered here with what the store holds.
-        var here = summary.Holder is { } holder && string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal);
-        if (!here && summary.Holder is { Address: not null } elsewhere)
-        {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(definition.Stream, definition.Name, elsewhere);
-        }
-
-        var info = summary.ToInfo();
-        if (await LastKnownAsync(definition, context.CancellationToken).ConfigureAwait(false) is { } last)
-        {
-            info.LastKnownPosition = last;
-        }
-
-        // Asked where the subscription runs, it says how it stands now; asked elsewhere with nowhere to
-        // send the client, what it last wrote to its row is the answer, already in the info.
-        if (here && registry.Describe(definition.Id) is { } live)
-        {
-            info.Live = live.ToLiveInfo(fromOwner: true);
-        }
-
-        return new GetInfoResponse { Info = info };
-    }
-
-    /// <inheritdoc/>
-    public override async Task<ListResponse> List(ListRequest request, ServerCallContext context)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var stream = request.Stream.Length == 0 ? null : StreamRequests.DescribeStream(request.Stream, StreamOperation.PersistentSubscription).Name;
-        var response = new ListResponse();
-        foreach (var summary in await subscriptions.ListAsync(stream, context.CancellationToken).ConfigureAwait(false))
-        {
-            // A subscription this instance runs is asked directly, which costs nothing and is as of
-            // now; the others are as their rows have them.
-            var info = summary.ToInfo();
-            if (summary.Holder is { } holder
-                && string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal)
-                && registry.Describe(summary.Definition.Id) is { } live)
+            // A field the caller left unset keeps its value.
+            var asked = request.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings();
+            var change = new PersistentSubscriptionSettingsChange
             {
-                info.Live = live.ToLiveInfo(fromOwner: true);
+                Start = asked.StartCase switch
+                {
+                    Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart => StreamPosition.Start,
+                    Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromEnd => StreamPosition.End,
+                    Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
+                    _ => null,
+                },
+                PositionKind = asked.StreamPositionKind.ToStreamPositionKind(),
+                HasFilter = asked.Filter is not null,
+                MessageTimeout = asked.MessageTimeout?.ToTimeSpan(),
+                MaxRetryCount = asked.HasMaxRetryCount ? asked.MaxRetryCount : null,
+                CheckpointUpperBound = asked.CheckpointUpperBound > 0 ? asked.CheckpointUpperBound : null,
+                CheckpointAfter = asked.CheckpointAfter?.ToTimeSpan(),
+                CheckpointLowerBound = asked.CheckpointLowerBound > 0 ? asked.CheckpointLowerBound : null,
+                BufferSize = asked.BufferSize > 0 ? asked.BufferSize : null,
+                MaxSubscriberCount = asked.HasMaxSubscriberCount ? asked.MaxSubscriberCount : null,
+                ConsumerStrategy = asked.ConsumerStrategy == Protocols.Grpc.V1.ConsumerStrategy.Unspecified ? null : asked.ConsumerStrategy.ToConsumerStrategy(),
+            };
+            var settings = await manager.UpdateAsync(request.Stream, request.Name, change, context.CancellationToken).ConfigureAwait(false);
+            return new UpdateResponse { Settings = settings.ToWire() };
+        });
+    }
+
+    /// <inheritdoc/>
+    public override Task<DeletePersistentSubscriptionResponse> Delete(DeletePersistentSubscriptionRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return ServeAsync(async () =>
+        {
+            await manager.DeleteAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+            return new DeletePersistentSubscriptionResponse();
+        });
+    }
+
+    /// <inheritdoc/>
+    public override Task<GetInfoResponse> GetInfo(GetInfoRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return ServeAsync(async () => new GetInfoResponse
+        {
+            Info = (await manager.DescribeAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false)).ToInfo(),
+        });
+    }
+
+    /// <inheritdoc/>
+    public override Task<ListResponse> List(ListRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return ServeAsync(async () =>
+        {
+            var response = new ListResponse();
+            var stream = request.Stream.Length == 0 ? null : request.Stream;
+            response.PersistentSubscriptions.AddRange((await manager.ListAsync(stream, context.CancellationToken).ConfigureAwait(false)).Select(described => described.ToInfo()));
+            return response;
+        });
+    }
+
+    /// <inheritdoc/>
+    public override Task<ReplayParkedResponse> ReplayParked(ParkedMessagesRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return ServeAsync(async () => new ReplayParkedResponse
+        {
+            Replayed = await manager.ReplayParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), request.StreamPositionKind.ToStreamPositionKind(), context.CancellationToken).ConfigureAwait(false),
+        });
+    }
+
+    /// <inheritdoc/>
+    public override Task<ListParkedResponse> ListParked(ListMessagesRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        return ServeAsync(async () =>
+        {
+            var page = await manager.ListParkedAsync(request.Stream, request.Name, request.StreamPositionKind.ToStreamPositionKind(), request.HasAfter ? request.After : null, request.Limit, context.CancellationToken).ConfigureAwait(false);
+            var response = new ListParkedResponse { StreamPositionKind = page.PositionKind.ToWire() };
+            foreach (var message in page.Messages)
+            {
+                response.Messages.Add(new ParkedMessage
+                {
+                    Position = page.PositionKind.PickNumber(message.Position, message.Revision, message.Ordinal),
+                    EventId = message.EventId.ToString("D"),
+                    Reason = message.Reason,
+                    RetryCount = message.Attempts,
+                    ParkedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.ParkedAt),
+                    Sequence = message.Position,
+                    Revision = message.Revision,
+                });
             }
 
-            response.PersistentSubscriptions.Add(info);
-        }
-
-        return response;
+            return response;
+        });
     }
 
     /// <inheritdoc/>
-    public override async Task<ReplayParkedResponse> ReplayParked(ParkedMessagesRequest request, ServerCallContext context)
+    public override Task<ListOutboxResponse> ListOutbox(ListMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-        var stream = definition.Stream;
-        var name = definition.Name;
-
-        // A running subscription's consumer is woken by the instance that runs it, so a replay goes
-        // there: refused with the owner's address, and the client repeats it there. With no
-        // consumer anywhere, the move is done here and delivered at the next connection.
-        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), context.CancellationToken).ConfigureAwait(false);
-        if (holder is not null && !string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal))
+        return ServeAsync(async () =>
         {
-            throw NightingaleErrors.PersistentSubscriptionOwnedElsewhere(stream, name, holder);
-        }
-
-        var by = RequireKind(definition, request.StreamPositionKind);
-        long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
-        var replayed = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before
-            ? await subscriptions.ReplayBeforeAsync(definition.Id, request.Before, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false)
-            : await subscriptions.ReplayAsync(definition.Id, position, by, timeProvider.GetUtcNow(), context.CancellationToken).ConfigureAwait(false);
-        if (position is { } wanted && replayed == 0)
-        {
-            throw NightingaleErrors.ParkedMessageNotFound(stream, name, wanted);
-        }
-
-        // A consumer connected here gets the outbox at once; one connected elsewhere, or none,
-        // gets it at its next connection.
-        registry.Wake(definition.Id);
-        return new ReplayParkedResponse { Replayed = replayed };
-    }
-
-    /// <inheritdoc/>
-    public override async Task<ListParkedResponse> ListParked(ListMessagesRequest request, ServerCallContext context)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-        var by = RequireKind(definition, request.StreamPositionKind);
-        var response = new ListParkedResponse { StreamPositionKind = by.ToWire() };
-        foreach (var message in await subscriptions.ListParkedAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
-        {
-            response.Messages.Add(new ParkedMessage
+            var page = await manager.ListOutboxAsync(request.Stream, request.Name, request.StreamPositionKind.ToStreamPositionKind(), request.HasAfter ? request.After : null, request.Limit, context.CancellationToken).ConfigureAwait(false);
+            var response = new ListOutboxResponse { StreamPositionKind = page.PositionKind.ToWire() };
+            foreach (var message in page.Messages)
             {
-                Position = by.PickNumber(message.Position, message.Revision, message.Ordinal),
-                EventId = message.EventId.ToString("D"),
-                Reason = message.Reason,
-                RetryCount = message.Attempts,
-                ParkedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.ParkedAt),
-                Sequence = message.Position,
-                Revision = message.Revision,
-            });
-        }
+                response.Messages.Add(new OutboxMessage
+                {
+                    Position = page.PositionKind.PickNumber(message.Position, message.Revision, message.Ordinal),
+                    EventId = message.EventId.ToString("D"),
+                    Reason = message.Reason,
+                    RetryCount = message.Attempts,
+                    DueAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.DueAt),
+                    Sequence = message.Position,
+                    Revision = message.Revision,
+                });
+            }
 
-        return response;
+            return response;
+        });
     }
 
     /// <inheritdoc/>
-    public override async Task<ListOutboxResponse> ListOutbox(ListMessagesRequest request, ServerCallContext context)
+    public override Task<SkipParkedResponse> SkipParked(ParkedMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-        var by = RequireKind(definition, request.StreamPositionKind);
-        var response = new ListOutboxResponse { StreamPositionKind = by.ToWire() };
-        foreach (var message in await subscriptions.ListOutboxAsync(definition.Id, by, request.HasAfter ? request.After : null, ClampLimit(request.Limit), context.CancellationToken).ConfigureAwait(false))
+        return ServeAsync(async () => new SkipParkedResponse
         {
-            response.Messages.Add(new OutboxMessage
-            {
-                Position = by.PickNumber(message.Position, message.Revision, message.Ordinal),
-                EventId = message.EventId.ToString("D"),
-                Reason = message.Reason,
-                RetryCount = message.Attempts,
-                DueAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.DueAt),
-                Sequence = message.Position,
-                Revision = message.Revision,
-            });
-        }
-
-        return response;
-    }
-
-    /// <inheritdoc/>
-    public override async Task<SkipParkedResponse> SkipParked(ParkedMessagesRequest request, ServerCallContext context)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        var subscriptions = await AuthorizePersistentSubscriptionsAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-
-        // Parked messages are rows and no running subscription holds them in memory, so any instance
-        // removes them; there is no consumer to wake and nowhere to send the caller.
-        var definition = await GetDefinitionAsync(subscriptions, request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-        long? position = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
-        long? before = request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? request.Before : null;
-        var skipped = await subscriptions.SkipAsync(definition.Id, position, before, RequireKind(definition, request.StreamPositionKind), context.CancellationToken).ConfigureAwait(false);
-        if (position is { } wanted && skipped == 0)
-        {
-            throw NightingaleErrors.ParkedMessageNotFound(definition.Stream, definition.Name, wanted);
-        }
-
-        return new SkipParkedResponse { Skipped = skipped };
+            Skipped = await manager.SkipParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), request.StreamPositionKind.ToStreamPositionKind(), context.CancellationToken).ConfigureAwait(false),
+        });
     }
 
     /// <inheritdoc/>
@@ -475,68 +305,35 @@ internal sealed class PersistentSubscriptionsService(CallContext call, ITenantSt
         }
     }
 
-    /// <summary>The size of a page of messages: the default where none is asked, and never above the most.</summary>
-    private static int ClampLimit(int asked) => asked switch
+    private static long? GetPosition(ParkedMessagesRequest request) =>
+        request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
+
+    private static long? GetBefore(ParkedMessagesRequest request) =>
+        request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? request.Before : null;
+
+    /// <summary>Runs a call and turns what the manager refused into the status the contract promises.</summary>
+    private static async Task<TResponse> ServeAsync<TResponse>(Func<Task<TResponse>> serve)
     {
-        <= 0 => DefaultPageSize,
-        > MaxPageSize => throw NightingaleErrors.InvalidArgument($"A page holds at most {MaxPageSize} messages."),
-        _ => asked,
-    };
-
-    /// <summary>
-    /// The subscription two names find, known from here on by the names in its own row. Which names are
-    /// the same subscription is the store's to say, under whatever collation it has: a case-insensitive
-    /// database answers "Billing" with the subscription created as "billing".
-    /// </summary>
-    private static async Task<PersistentSubscriptionDefinition> GetDefinitionAsync(IPersistentSubscriptionRepository subscriptions, string streamName, string subscriptionName, CancellationToken cancellationToken)
-    {
-        var stream = StreamRequests.DescribeStream(streamName, StreamOperation.PersistentSubscription).Name;
-        var name = RequirePersistentSubscriptionName(subscriptionName);
-        return await subscriptions.GetAsync(stream, name, cancellationToken).ConfigureAwait(false)
-            ?? throw NightingaleErrors.PersistentSubscriptionNotFound(stream, name);
-    }
-
-    /// <summary>
-    /// The last number of the subscription's stream, in the subscription's numbering: an ordinal under ordinal
-    /// numbering, a position for <c>$all</c> or a virtual stream, a revision for a plain stream.
-    /// </summary>
-    private async Task<long?> LastKnownAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
-    {
-        var store = GetStreams(definition);
-        var tail = GetTail(definition);
-        var stream = StreamDescriptor.Parse(definition.Stream);
-        if (stream.Shape == StreamShape.Virtual)
-        {
-            var head = definition.GetPositionKind() == StreamPositionKind.Ordinal
-                ? await store.GetOrdinalRangeAsync(stream.Virtual, cancellationToken).ConfigureAwait(false)
-                : await store.GetVirtualStreamRangeAsync(stream.Virtual, tail.Head, cancellationToken).ConfigureAwait(false);
-            return head?.Last.Value;
-        }
-
-        if (stream.Shape == StreamShape.All)
-        {
-            return tail.Head > 0 ? tail.Head : null;
-        }
-
         try
         {
-            return (await store.ReadAsync(definition.Stream, Direction.Backwards, null, 1, cancellationToken).ConfigureAwait(false))?.StreamRange.Last.Value;
+            return await serve().ConfigureAwait(false);
         }
-        catch (StreamDeletedException)
+        catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
         {
-            // A subscription outlives its stream; a deleted stream has no last number to report.
-            return null;
+            throw status;
         }
     }
 
     private static string RequirePersistentSubscriptionName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 250)
+        try
         {
-            throw NightingaleErrors.InvalidArgument("A persistent subscription name is 1 to 250 characters.");
+            return PersistentSubscriptionManager.RequireName(name);
         }
-
-        return name;
+        catch (ArgumentException exception)
+        {
+            throw NightingaleErrors.InvalidArgument(exception.Message);
+        }
     }
 
     private static List<Guid> ParseIds(IEnumerable<string> ids)
@@ -681,17 +478,6 @@ internal sealed class PersistentSubscriptionsService(CallContext call, ITenantSt
 
     /// <summary>The tail of a subscription's own tenant: the head its stream is numbered against.</summary>
     private IStoreTail GetTail(PersistentSubscriptionDefinition definition) => stores.GetTail(TenantScope.OfStoreTenant(definition.TenantId));
-
-    // The subscription's kind of position, which a caller's stated kind has to be: none stated is the
-    // subscription's, and another is refused, so that a number of one kind is never read as another.
-    private static StreamPositionKind RequireKind(PersistentSubscriptionDefinition definition, Protocols.Grpc.V1.StreamPositionKind stated)
-    {
-        var kind = definition.GetPositionKind();
-        var asked = stated.ToStreamPositionKind();
-        return asked == StreamPositionKind.Any || asked == kind
-            ? kind
-            : throw NightingaleErrors.InvalidArgument($"The persistent subscription '{definition.Name}' on '{definition.Stream}' counts in positions of the kind {kind}, not {asked}.");
-    }
 
     // A subscription with no checkpoint yet, which the runtime counts as -1, leaves the field unset.
     private static PersistentSubscriptionConfirmed ConfirmedAt(Guid consumerId, long checkpoint, StreamPositionKind kind)

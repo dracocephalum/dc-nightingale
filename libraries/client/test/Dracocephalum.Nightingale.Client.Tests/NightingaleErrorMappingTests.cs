@@ -84,6 +84,19 @@ public sealed class NightingaleErrorMappingTests
     }
 
     [Fact]
+    public void ToException_WhenNoMessageIsParkedAtAPosition_ShouldCarryThePosition()
+    {
+        // Arrange
+        var failure = Failure(StatusCode.NotFound, "PARKED_MESSAGE_NOT_FOUND", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("position", "9"));
+
+        // Act
+        var mapped = NightingaleErrorMapping.ToException(failure);
+
+        // Assert
+        mapped.ShouldBeOfType<ParkedMessageNotFoundException>().Position.ShouldBe(9);
+    }
+
+    [Fact]
     public void ToException_WhenTheSequencerIsDisabledOrFaulted_ShouldSayWhichAndWhy()
     {
         // Arrange

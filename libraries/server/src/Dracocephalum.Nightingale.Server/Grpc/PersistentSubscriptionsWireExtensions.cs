@@ -1,14 +1,16 @@
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>The wire forms of what the store and a running subscription say about a persistent subscription.</summary>
 internal static class PersistentSubscriptionsWireExtensions
 {
-    /// <summary>What the store holds about a subscription, in its wire form.</summary>
-    public static Protocols.Grpc.V1.PersistentSubscriptionInfo ToInfo(this PersistentSubscriptionSummary summary)
+    /// <summary>How a subscription stands, in its wire form.</summary>
+    public static Protocols.Grpc.V1.PersistentSubscriptionInfo ToInfo(this PersistentSubscriptionDescription described)
     {
+        var summary = described.Summary;
         var definition = summary.Definition;
         var info = new Protocols.Grpc.V1.PersistentSubscriptionInfo
         {
@@ -20,11 +22,16 @@ internal static class PersistentSubscriptionsWireExtensions
             OutboxCount = summary.OutboxCount,
             Running = summary.Holder is not null,
             OwnerAddress = summary.Holder?.Address?.ToString() ?? string.Empty,
-            Live = summary.Live is null ? null : summary.Live.ToLiveInfo(fromOwner: false),
+            Live = summary.Live is null ? null : summary.Live.ToLiveInfo(described.IsLiveFromOwner),
         };
         if (definition.Checkpoint >= 0)
         {
             info.Checkpoint = definition.Checkpoint;
+        }
+
+        if (described.LastKnownPosition is { } last)
+        {
+            info.LastKnownPosition = last;
         }
 
         return info;

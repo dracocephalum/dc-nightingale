@@ -108,14 +108,15 @@ rebuild, which it makes a re-shaping and no more; what came before it, one
 place in the server that judges a stream's name (`StreamDescriptor`) and
 the kind of position stated on the wire, is done.
 
-- **Persistent subscriptions have no manager.** Tenants and credentials each
-  have one, for whichever transport carries the request; a subscription's
-  lease, its owner and its host's start and stop are worked by the gRPC
-  service, which hands its own transport's exception to the runtime as a
-  subscription's cause of failure. Close by: a `PersistentSubscriptionManager`
-  that owns create, update, the owner, replay and a host's life, and throws
-  Core's exceptions; the service keeps the wire. Creating a subscription only
-  where there is none (`PLANNED.md`) compares settings there.
+- **A consumer's connection is still the gRPC service's.**
+  `PersistentSubscriptionManager` holds the rules of managing a persistent
+  subscription, for whichever transport carries the request, as the managers
+  of tenants and credentials do; a subscription's lease, its host's start
+  and stop and the lease's renewal are still worked by the gRPC service's
+  read. Close by: the manager owns those too and hands the service a
+  consumer's connection, and the service keeps the wire. Creating a
+  subscription only where there is none (`PLANNED.md`) compares settings in
+  the manager.
 - **A refusal is mapped to its status by hand at forty call sites.**
   `NightingaleErrors.TryTranslate` knows a part of Core's exceptions, and
   the rest are caught one by one, not always alike: a stream name too long

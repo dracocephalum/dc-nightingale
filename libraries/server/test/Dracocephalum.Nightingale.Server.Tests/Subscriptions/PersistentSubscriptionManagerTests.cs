@@ -1,0 +1,320 @@
+using Dracocephalum.Nightingale.Server.Auth;
+using Dracocephalum.Nightingale.Server.Subscriptions;
+using FakeItEasy;
+using Shouldly;
+
+namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
+
+/// <summary>
+/// The manager over fakes of both stores, with no transport: who may call it, what it refuses
+/// with, and what it hands back. What a call looks like on the wire is the service's tests.
+/// </summary>
+public sealed class PersistentSubscriptionManagerTests
+{
+    private static readonly NightingalePrincipal Ops = new("ops", CredentialRole.Ops, null, "Basic");
+
+    private static readonly DateTimeOffset Created = new(2026, 9, 21, 8, 0, 0, TimeSpan.Zero);
+
+    private readonly IStreamStore _store = A.Fake<IStreamStore>(options => options.Strict());
+    private readonly IPersistentSubscriptionRepository _subscriptions = A.Fake<IPersistentSubscriptionRepository>();
+    private readonly FakeTail _tail = new();
+    private readonly PersistentSubscriptionRegistry _registry = new();
+
+    public PersistentSubscriptionManagerTests()
+    {
+        A.CallTo(() => _subscriptions.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns((LeaseHolder?)null);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ShouldNeedTheOpsRole()
+    {
+        // Arrange
+        var user = new NightingalePrincipal("reader", CredentialRole.User, null, "Basic");
+
+        // Act
+        var denied = await Should.ThrowAsync<AccessDeniedException>(async () => await As(user).CreateAsync("orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken));
+
+        // Assert
+        denied.Required.ShouldBe(CredentialRole.Ops);
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateAsync_ShouldGiveTheSubscriptionAsItWasStoredCountingInTheStreamsOwnKind()
+    {
+        // Act
+        var created = await As(Ops).CreateAsync("$all", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken);
+
+        // Assert
+        created.Stream.ShouldBe("$all");
+        created.Name.ShouldBe("billing");
+        created.Checkpoint.ShouldBe(-1);
+        created.Settings.Start.Kind.ShouldBe(StreamPositionKind.Sequence);
+        A.CallTo(() => _subscriptions.CreateAsync(created, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task CreateAsync_ByOrdinalOnAStoreWithoutOrdinals_ShouldRefuseNamingTheStream()
+    {
+        // Arrange
+        A.CallTo(() => _store.OrdinalsEnabled).Returns(false);
+        var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.Start };
+
+        // Act
+        var refusal = await Should.ThrowAsync<OrdinalsNotEnabledException>(async () => await As(Ops).CreateAsync("$ce-orders", "billing", settings, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Stream.ShouldBe("$ce-orders");
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateAsync_WithASettingOutOfRange_ShouldRefuseTheArgumentNamingTheSetting()
+    {
+        // Arrange
+        var settings = PersistentSubscriptionSettings.Default with { BufferSize = 0 };
+
+        // Act
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).CreateAsync("orders-1", "billing", settings, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Message.ShouldBe("Persistent subscription settings: BufferSize is out of range.");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task CreateAsync_WithABlankName_ShouldRefuseTheArgument(string name)
+    {
+        // Act
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).CreateAsync("orders-1", name, PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Message.ShouldContain("1 to 250 characters");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ShouldChangeWhatIsStatedAndKeepTheRest()
+    {
+        // Arrange
+        var definition = Define("orders-1");
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(definition.Id, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).Returns(true);
+        var change = new PersistentSubscriptionSettingsChange { MaxRetryCount = 0, ConsumerStrategy = ConsumerStrategy.Pinned };
+
+        // Act
+        var settings = await As(Ops).UpdateAsync("orders-1", "billing", change, TestContext.Current.CancellationToken);
+
+        // Assert
+        settings.ShouldBe(definition.Settings with { MaxRetryCount = 0, ConsumerStrategy = ConsumerStrategy.Pinned });
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(definition.Id, settings, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StatingAnotherStartThanTheSubscriptionHas_ShouldRefuseTheArgument()
+    {
+        // Arrange
+        var definition = Define("orders-1");
+        var same = new PersistentSubscriptionSettingsChange { Start = definition.Settings.Start };
+        var other = new PersistentSubscriptionSettingsChange { Start = StreamPosition.From(7) };
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(definition.Id, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).Returns(true);
+
+        // Act
+        var kept = await As(Ops).UpdateAsync("orders-1", "billing", same, TestContext.Current.CancellationToken);
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).UpdateAsync("orders-1", "billing", other, TestContext.Current.CancellationToken));
+
+        // Assert
+        kept.ShouldBe(definition.Settings);
+        refusal.Message.ShouldContain("fixed when it is created");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_WhenAnotherInstanceRunsTheSubscription_ShouldRefuseNamingTheOwnerAndWhereItIs()
+    {
+        // Arrange
+        var definition = Define("orders-1");
+        var address = new Uri("https://node-b.example:2113");
+        A.CallTo(() => _subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), A<CancellationToken>._)).Returns(new LeaseHolder("node-b", address));
+
+        // Act
+        var refusal = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(async () => await As(Ops).UpdateAsync("orders-1", "billing", new PersistentSubscriptionSettingsChange(), TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Stream.ShouldBe("orders-1");
+        refusal.PersistentSubscription.ShouldBe("billing");
+        refusal.Owner.ShouldBe("node-b");
+        refusal.Address.ShouldBe(address);
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(A<Guid>._, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhenThereIsNoSuchSubscription_ShouldRefuseNamingIt()
+    {
+        // Arrange
+        A.CallTo(() => _subscriptions.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).Returns(false);
+
+        // Act
+        var refusal = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(async () => await As(Ops).DeleteAsync("orders-1", "billing", TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Stream.ShouldBe("orders-1");
+        refusal.PersistentSubscription.ShouldBe("billing");
+    }
+
+    [Fact]
+    public async Task DescribeAsync_WhenNoInstanceRunsTheSubscription_ShouldGiveWhatTheStoreHoldsAndWhereTheStreamEnds()
+    {
+        // Arrange
+        var summary = new PersistentSubscriptionSummary(new PersistentSubscriptionDefinition("$all", "billing", PersistentSubscriptionSettings.Default, 12), Created, 2, 1, null);
+        A.CallTo(() => _subscriptions.DescribeAsync("$all", "billing", A<CancellationToken>._)).Returns(summary);
+        _tail.Advance(40);
+
+        // Act
+        var described = await As(Ops).DescribeAsync("$all", "billing", TestContext.Current.CancellationToken);
+
+        // Assert
+        described.Summary.ShouldBeSameAs(summary);
+        described.IsLiveFromOwner.ShouldBeFalse();
+        described.LastKnownPosition.ShouldBe(40);
+    }
+
+    [Fact]
+    public async Task DescribeAsync_WhenAnotherInstanceRunsTheSubscription_ShouldSendTheCallerThereOnlyWhereItCanBeReached()
+    {
+        // Arrange
+        var definition = new PersistentSubscriptionDefinition("$all", "billing", PersistentSubscriptionSettings.Default, 12);
+        var live = new PersistentSubscriptionLive(Created, 3, 0, 10, 12, null, null, Created);
+        var address = new Uri("https://node-b.example:2113");
+        A.CallTo(() => _subscriptions.DescribeAsync("$all", "reachable", A<CancellationToken>._)).Returns(new PersistentSubscriptionSummary(definition, Created, 0, 0, new LeaseHolder("node-b", address), live));
+        A.CallTo(() => _subscriptions.DescribeAsync("$all", "unreachable", A<CancellationToken>._)).Returns(new PersistentSubscriptionSummary(definition, Created, 0, 0, new LeaseHolder("node-b", null), live));
+
+        // Act
+        var refusal = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(async () => await As(Ops).DescribeAsync("$all", "reachable", TestContext.Current.CancellationToken));
+        var described = await As(Ops).DescribeAsync("$all", "unreachable", TestContext.Current.CancellationToken);
+
+        // Assert
+        refusal.Address.ShouldBe(address);
+        described.Summary.Live.ShouldBeSameAs(live);
+        described.IsLiveFromOwner.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ListAsync_ShouldGiveEachSubscriptionAsItsRowHasItWithoutLookingUpWhereItsStreamEnds()
+    {
+        // Arrange
+        var summary = new PersistentSubscriptionSummary(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, 12), Created, 0, 0, new LeaseHolder("node-b", null));
+        A.CallTo(() => _subscriptions.ListAsync(null, A<CancellationToken>._)).Returns([summary]);
+
+        // Act
+        var listed = await As(Ops).ListAsync(null, TestContext.Current.CancellationToken);
+
+        // Assert: the stream store is strict, so a read of it would have failed the call.
+        var described = listed.ShouldHaveSingleItem();
+        described.Summary.ShouldBeSameAs(summary);
+        described.IsLiveFromOwner.ShouldBeFalse();
+        described.LastKnownPosition.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ReplayParkedAsync_WhenNoMessageIsParkedAtThePosition_ShouldRefuseNamingThePosition()
+    {
+        // Arrange
+        var definition = Define("orders-1");
+        A.CallTo(() => _subscriptions.ReplayAsync(definition.Id, 9, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
+
+        // Act
+        var refusal = await Should.ThrowAsync<ParkedMessageNotFoundException>(async () => await As(Ops).ReplayParkedAsync("orders-1", "billing", 9, null, StreamPositionKind.Any, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Stream.ShouldBe("orders-1");
+        refusal.PersistentSubscription.ShouldBe("billing");
+        refusal.Position.ShouldBe(9);
+    }
+
+    [Fact]
+    public async Task ReplayParkedAsync_BeforeAPosition_ShouldMoveThoseMessagesAndSayHowMany()
+    {
+        // Arrange
+        var definition = Define("orders-1");
+        A.CallTo(() => _subscriptions.ReplayBeforeAsync(definition.Id, 9, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
+
+        // Act
+        var replayed = await As(Ops).ReplayParkedAsync("orders-1", "billing", null, 9, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
+
+        // Assert
+        replayed.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task SkipParkedAsync_NamingBothOnePositionAndThoseBeforeOne_ShouldRefuseTheArgument()
+    {
+        // Arrange
+        Define("orders-1");
+
+        // Act
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).SkipParkedAsync("orders-1", "billing", 3, 9, StreamPositionKind.Any, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Message.ShouldContain("not both");
+        A.CallTo(() => _subscriptions.SkipAsync(A<Guid>._, A<long?>._, A<long?>._, A<StreamPositionKind>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task SkipParkedAsync_InAnotherKindOfPositionThanTheSubscriptionCountsIn_ShouldRefuseTheArgument()
+    {
+        // Arrange
+        Define("orders-1");
+
+        // Act
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).SkipParkedAsync("orders-1", "billing", 3, null, StreamPositionKind.Sequence, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Message.ShouldContain("Revision, not Sequence");
+    }
+
+    [Fact]
+    public async Task ListParkedAsync_ShouldGiveThePageAndTheKindOfPositionItIsOrderedBy()
+    {
+        // Arrange
+        var definition = Define("$ce-orders");
+        var parked = new List<SubscriptionParkedMessage>();
+        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Sequence, 5, PersistentSubscriptionManager.DefaultPageSize, A<CancellationToken>._)).Returns(parked);
+
+        // Act
+        var page = await As(Ops).ListParkedAsync("$ce-orders", "billing", StreamPositionKind.Any, 5, 0, TestContext.Current.CancellationToken);
+
+        // Assert
+        page.PositionKind.ShouldBe(StreamPositionKind.Sequence);
+        page.Messages.ShouldBeSameAs(parked);
+    }
+
+    [Fact]
+    public async Task ListOutboxAsync_AskingForMoreThanAPageHolds_ShouldRefuseTheArgument()
+    {
+        // Arrange
+        Define("orders-1");
+
+        // Act
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).ListOutboxAsync("orders-1", "billing", StreamPositionKind.Any, null, PersistentSubscriptionManager.MaxPageSize + 1, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Message.ShouldContain("at most 1000");
+    }
+
+    /// <summary>The manager as one call has it: made for the call, whose caller it is asked about.</summary>
+    private PersistentSubscriptionManager As(NightingalePrincipal caller)
+    {
+        var call = new CallContext(new Authorizer());
+        call.Open(caller, TenantSelection.None);
+        return new PersistentSubscriptionManager(call, new TenantStores(_store, _subscriptions, _tail), _registry, TimeProvider.System);
+    }
+
+    /// <summary>A subscription named billing that the store holds on a stream.</summary>
+    private PersistentSubscriptionDefinition Define(string stream)
+    {
+        StreamPosition end = StreamPosition.End;
+        var start = end.ToKind(StreamDescriptor.Parse(stream).PositionKind);
+        var definition = new PersistentSubscriptionDefinition(stream, "billing", PersistentSubscriptionSettings.Default with { Start = start }, -1);
+        A.CallTo(() => _subscriptions.GetAsync(stream, "billing", A<CancellationToken>._)).Returns(definition);
+        return definition;
+    }
+}

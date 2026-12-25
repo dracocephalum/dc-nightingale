@@ -1,0 +1,408 @@
+using Dracocephalum.Nightingale.Server.Auth;
+
+namespace Dracocephalum.Nightingale.Server.Subscriptions;
+
+/// <summary>
+/// Manages persistent subscriptions, for whichever transport carries the request: creating,
+/// changing and deleting one, saying how it stands, and replaying, skipping and listing what it
+/// has parked. Every call is one that manages the streams of its tenant. A refusal is one of the
+/// shared exceptions; a request that is not well formed is an <see cref="ArgumentException"/>
+/// that says what is wrong with it. What only the instance that runs a subscription can do or
+/// say is refused elsewhere with <see cref="PersistentSubscriptionOwnedElsewhereException"/>,
+/// which names where that is.
+/// </summary>
+/// <param name="call">The call the manager serves, which is asked whether it may and says which tenant it works in.</param>
+/// <param name="stores">The backend's stores and tails, one per tenant.</param>
+/// <param name="registry">The subscriptions live in this instance.</param>
+/// <param name="timeProvider">The clock.</param>
+internal sealed class PersistentSubscriptionManager(CallContext call, ITenantStores stores, PersistentSubscriptionRegistry registry, TimeProvider timeProvider)
+{
+    /// <summary>The most characters a persistent subscription's name has.</summary>
+    public const int MaxNameLength = 250;
+
+    /// <summary>How many parked or outbox messages a listing returns when the caller names no limit.</summary>
+    public const int DefaultPageSize = 100;
+
+    /// <summary>The most parked or outbox messages one listing returns.</summary>
+    public const int MaxPageSize = 1000;
+
+    /// <summary>Refuses a name no persistent subscription has.</summary>
+    /// <param name="name">The name as given.</param>
+    /// <returns>The name.</returns>
+    /// <exception cref="ArgumentException">The name is blank or too long.</exception>
+    public static string RequireName(string name) =>
+        string.IsNullOrWhiteSpace(name) || name.Length > MaxNameLength
+            ? throw new ArgumentException($"A persistent subscription name is 1 to {MaxNameLength} characters.")
+            : name;
+
+    /// <summary>Creates a persistent subscription, with no checkpoint.</summary>
+    /// <param name="stream">The stream, <c>$all</c>, or a virtual stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="settings">The settings; where its start states no kind of position, the stream's own.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The subscription as it was created.</returns>
+    /// <exception cref="PersistentSubscriptionExistsException">A subscription with that name exists on the stream.</exception>
+    /// <exception cref="OrdinalsNotEnabledException">The settings count in ordinals and the store has none.</exception>
+    public async Task<PersistentSubscriptionDefinition> CreateAsync(string stream, string name, PersistentSubscriptionSettings settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var described = StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription);
+        RequireName(name);
+        Validate(settings);
+
+        // The filter and the kind of position the subscription's numbers are in are the subscription's for life,
+        // so each is checked once, here, the way a read checks it, and the kind is kept with the
+        // start: the stream's own where none was stated.
+        if (settings.Filter is not null)
+        {
+            described.Require(StreamOperation.Filter);
+        }
+
+        var kind = described.ResolvePositionKind(settings.Start.Kind);
+        if (kind == StreamPositionKind.Ordinal && !stores.GetStreams(TenantScope.Default).OrdinalsEnabled)
+        {
+            throw new OrdinalsNotEnabledException(described.Name);
+        }
+
+        var definition = new PersistentSubscriptionDefinition(described.Name, name, settings with { Start = settings.Start.ToKind(kind) }, -1);
+        await subscriptions.CreateAsync(definition, cancellationToken).ConfigureAwait(false);
+        return definition;
+    }
+
+    /// <summary>
+    /// Changes a persistent subscription's settings, and ends the calls of the consumers connected
+    /// to it here, which were delivered to under the old ones.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="change">What to change; what it leaves unset keeps its value.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The settings as they now are, all of them.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    /// <exception cref="PersistentSubscriptionOwnedElsewhereException">Another instance runs the subscription; the change is made there.</exception>
+    /// <exception cref="ArgumentException">The change touches what is fixed when a subscription is created, or leaves a setting out of range.</exception>
+    public async Task<PersistentSubscriptionSettings> UpdateAsync(string stream, string name, PersistentSubscriptionSettingsChange change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, stream, name, cancellationToken).ConfigureAwait(false);
+
+        // A running subscription has its settings in memory and a consumer delivered to under them, so
+        // the change is made where it runs: refused with the owner's address, and the client
+        // repeats it there, where the consumer's call can be ended.
+        await RequireNotOwnedElsewhereAsync(subscriptions, definition, cancellationToken).ConfigureAwait(false);
+
+        // Where a subscription starts and how it counts say what its checkpoint means; they are not
+        // changed under one.
+        var current = definition.Settings;
+        if (change.Start is { } start && !start.Matches(current.Start))
+        {
+            throw new ArgumentException("Where a persistent subscription starts is fixed when it is created; delete the persistent subscription and create it again to start elsewhere.");
+        }
+
+        if (change.PositionKind != StreamPositionKind.Any && change.PositionKind != current.Start.Kind)
+        {
+            throw new ArgumentException("A persistent subscription's numbering is fixed when it is created; a consumer that wants the other numbering creates another persistent subscription.");
+        }
+
+        if (change.HasFilter)
+        {
+            throw new ArgumentException("A persistent subscription's filter is fixed when it is created, since its checkpoint means what the filter kept; a consumer that wants another filter creates another persistent subscription.");
+        }
+
+        var settings = current with
+        {
+            MessageTimeout = change.MessageTimeout ?? current.MessageTimeout,
+            MaxRetryCount = change.MaxRetryCount ?? current.MaxRetryCount,
+            CheckpointUpperBound = change.CheckpointUpperBound ?? current.CheckpointUpperBound,
+            CheckpointAfter = change.CheckpointAfter ?? current.CheckpointAfter,
+            CheckpointLowerBound = change.CheckpointLowerBound ?? current.CheckpointLowerBound,
+            BufferSize = change.BufferSize ?? current.BufferSize,
+            MaxSubscriberCount = change.MaxSubscriberCount ?? current.MaxSubscriberCount,
+            ConsumerStrategy = change.ConsumerStrategy ?? current.ConsumerStrategy,
+        };
+        Validate(settings);
+
+        if (!await subscriptions.UpdateSettingsAsync(definition.Id, settings, cancellationToken).ConfigureAwait(false))
+        {
+            throw new PersistentSubscriptionNotFoundException(definition.Stream, definition.Name);
+        }
+
+        // The consumers connected here were delivered to under the old settings; their calls
+        // end and they connect again under the new ones.
+        registry.Stop(definition.Id, new PersistentSubscriptionUpdatedException(definition.Stream, definition.Name));
+        return settings;
+    }
+
+    /// <summary>Deletes a persistent subscription, its checkpoint, its parked messages and its outbox.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the subscription is gone.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    public async Task DeleteAsync(string stream, string name, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var described = StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription);
+        if (!await subscriptions.DeleteAsync(described.Name, RequireName(name), cancellationToken).ConfigureAwait(false))
+        {
+            throw new PersistentSubscriptionNotFoundException(described.Name, name);
+        }
+    }
+
+    /// <summary>Says how a persistent subscription stands: what the store holds, where its stream ends, and what the running subscription adds when it runs here.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The description.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    /// <exception cref="PersistentSubscriptionOwnedElsewhereException">Another instance runs the subscription and says where it is reached; the question goes there.</exception>
+    public async Task<PersistentSubscriptionDescription> DescribeAsync(string stream, string name, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var described = StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription);
+        var summary = await subscriptions.DescribeAsync(described.Name, RequireName(name), cancellationToken).ConfigureAwait(false)
+            ?? throw new PersistentSubscriptionNotFoundException(described.Name, name);
+        var definition = summary.Definition;
+
+        // What a running subscription has outstanding is known only where it runs, so the question goes
+        // there: refused with the owner's address, and the client repeats it there. An owner that
+        // advertises no address cannot be gone to, and a subscription nobody runs has nothing more to
+        // say, so both are answered here with what the store holds.
+        if (!IsHeldHere(summary.Holder) && summary.Holder is { Address: not null } elsewhere)
+        {
+            throw new PersistentSubscriptionOwnedElsewhereException(definition.Stream, definition.Name, elsewhere.Owner, elsewhere.Address);
+        }
+
+        // Asked where the subscription runs, it says how it stands now; asked elsewhere with nowhere to
+        // send the client, what it last wrote to its row is the answer, already in the summary.
+        var last = await GetLastKnownAsync(definition, cancellationToken).ConfigureAwait(false);
+        return Describe(summary) with { LastKnownPosition = last };
+    }
+
+    /// <summary>Lists the persistent subscriptions, ordered by stream and then by name.</summary>
+    /// <param name="stream">The stream whose subscriptions are listed, or <see langword="null"/> for every subscription.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>Each subscription as the store has it; one this instance runs, as it stands now. Where a stream ends is not looked up.</returns>
+    public async Task<IReadOnlyList<PersistentSubscriptionDescription>> ListAsync(string? stream, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var named = stream is null ? null : StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription).Name;
+
+        // A subscription this instance runs is asked directly, which costs nothing and is as of
+        // now; the others are as their rows have them.
+        return [.. (await subscriptions.ListAsync(named, cancellationToken).ConfigureAwait(false)).Select(Describe)];
+    }
+
+    /// <summary>
+    /// Moves parked messages to the outbox, to be delivered again: all of the subscription's, the
+    /// one at a position, or every one before a position. A consumer connected here gets them at
+    /// once; with none anywhere, they are delivered at the next connection.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="position">The position of the one message, or <see langword="null"/>.</param>
+    /// <param name="before">The position the messages are before, or <see langword="null"/>; with neither, all are moved.</param>
+    /// <param name="positionKind">The kind of position the two are, which must be the subscription's; <see cref="StreamPositionKind.Any"/> for the subscription's.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many messages are on the outbox as a result.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    /// <exception cref="PersistentSubscriptionOwnedElsewhereException">Another instance runs the subscription; its consumer is woken there.</exception>
+    /// <exception cref="ParkedMessageNotFoundException">No parked message at the position.</exception>
+    public async Task<int> ReplayParkedAsync(string stream, string name, long? position, long? before, StreamPositionKind positionKind, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        RequireOneAtMost(position, before);
+        var definition = await GetDefinitionAsync(subscriptions, stream, name, cancellationToken).ConfigureAwait(false);
+
+        // A running subscription's consumer is woken by the instance that runs it, so a replay goes
+        // there: refused with the owner's address, and the client repeats it there. With no
+        // consumer anywhere, the move is done here and delivered at the next connection.
+        await RequireNotOwnedElsewhereAsync(subscriptions, definition, cancellationToken).ConfigureAwait(false);
+
+        var by = RequireKind(definition, positionKind);
+        var replayed = before is { } below
+            ? await subscriptions.ReplayBeforeAsync(definition.Id, below, by, timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false)
+            : await subscriptions.ReplayAsync(definition.Id, position, by, timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        if (position is { } wanted && replayed == 0)
+        {
+            throw new ParkedMessageNotFoundException(definition.Stream, definition.Name, wanted);
+        }
+
+        // A consumer connected here gets the outbox at once; one connected elsewhere, or none,
+        // gets it at its next connection.
+        registry.Wake(definition.Id);
+        return replayed;
+    }
+
+    /// <summary>Removes parked messages for good: all of the subscription's, the one at a position, or every one before a position.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="position">The position of the one message, or <see langword="null"/>.</param>
+    /// <param name="before">The position the messages are before, or <see langword="null"/>; with neither, all are removed.</param>
+    /// <param name="positionKind">The kind of position the two are, which must be the subscription's; <see cref="StreamPositionKind.Any"/> for the subscription's.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>How many messages were removed.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    /// <exception cref="ParkedMessageNotFoundException">No parked message at the position.</exception>
+    public async Task<int> SkipParkedAsync(string stream, string name, long? position, long? before, StreamPositionKind positionKind, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        RequireOneAtMost(position, before);
+
+        // Parked messages are rows and no running subscription holds them in memory, so any instance
+        // removes them; there is no consumer to wake and nowhere to send the caller.
+        var definition = await GetDefinitionAsync(subscriptions, stream, name, cancellationToken).ConfigureAwait(false);
+        var skipped = await subscriptions.SkipAsync(definition.Id, position, before, RequireKind(definition, positionKind), cancellationToken).ConfigureAwait(false);
+        if (position is { } wanted && skipped == 0)
+        {
+            throw new ParkedMessageNotFoundException(definition.Stream, definition.Name, wanted);
+        }
+
+        return skipped;
+    }
+
+    /// <summary>Lists a persistent subscription's parked messages in the order of their positions, a page at a time.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="positionKind">The kind of position <paramref name="after"/> is, which must be the subscription's; <see cref="StreamPositionKind.Any"/> for the subscription's.</param>
+    /// <param name="after">Only messages above this position, or <see langword="null"/> from the first.</param>
+    /// <param name="limit">The most messages to return; zero or less for <see cref="DefaultPageSize"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The page, and the kind of position it is ordered by.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    /// <exception cref="ArgumentException">The kind is not the subscription's, or the limit is above <see cref="MaxPageSize"/>.</exception>
+    public async Task<PersistentSubscriptionMessagePage<SubscriptionParkedMessage>> ListParkedAsync(string stream, string name, StreamPositionKind positionKind, long? after, int limit, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, stream, name, cancellationToken).ConfigureAwait(false);
+        var by = RequireKind(definition, positionKind);
+        return new(by, await subscriptions.ListParkedAsync(definition.Id, by, after, ClampLimit(limit), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Lists the messages on a persistent subscription's outbox the same way.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="positionKind">The kind of position <paramref name="after"/> is, which must be the subscription's; <see cref="StreamPositionKind.Any"/> for the subscription's.</param>
+    /// <param name="after">Only messages above this position, or <see langword="null"/> from the first.</param>
+    /// <param name="limit">The most messages to return; zero or less for <see cref="DefaultPageSize"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The page, and the kind of position it is ordered by.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
+    /// <exception cref="ArgumentException">The kind is not the subscription's, or the limit is above <see cref="MaxPageSize"/>.</exception>
+    public async Task<PersistentSubscriptionMessagePage<SubscriptionOutboxMessage>> ListOutboxAsync(string stream, string name, StreamPositionKind positionKind, long? after, int limit, CancellationToken cancellationToken)
+    {
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var definition = await GetDefinitionAsync(subscriptions, stream, name, cancellationToken).ConfigureAwait(false);
+        var by = RequireKind(definition, positionKind);
+        return new(by, await subscriptions.ListOutboxAsync(definition.Id, by, after, ClampLimit(limit), cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The subscription two names find, known from here on by the names in its own row. Which names are
+    /// the same subscription is the store's to say, under whatever collation it has: a case-insensitive
+    /// database answers "Billing" with the subscription created as "billing".
+    /// </summary>
+    private static async Task<PersistentSubscriptionDefinition> GetDefinitionAsync(IPersistentSubscriptionRepository subscriptions, string stream, string name, CancellationToken cancellationToken)
+    {
+        var described = StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription);
+        return await subscriptions.GetAsync(described.Name, RequireName(name), cancellationToken).ConfigureAwait(false)
+            ?? throw new PersistentSubscriptionNotFoundException(described.Name, name);
+    }
+
+    // The subscription's kind of position, which a caller's stated kind has to be: none stated is the
+    // subscription's, and another is refused, so that a number of one kind is never read as another.
+    private static StreamPositionKind RequireKind(PersistentSubscriptionDefinition definition, StreamPositionKind stated)
+    {
+        var kind = definition.GetPositionKind();
+        return stated == StreamPositionKind.Any || stated == kind
+            ? kind
+            : throw new ArgumentException($"The persistent subscription '{definition.Name}' on '{definition.Stream}' counts in positions of the kind {kind}, not {stated}.");
+    }
+
+    private static void RequireOneAtMost(long? position, long? before)
+    {
+        if (position is not null && before is not null)
+        {
+            throw new ArgumentException("Parked messages are named by one position or as those before a position, not both.");
+        }
+    }
+
+    /// <summary>The size of a page of messages: the default where none is asked, and never above the most.</summary>
+    private static int ClampLimit(int asked) => asked switch
+    {
+        <= 0 => DefaultPageSize,
+        > MaxPageSize => throw new ArgumentException($"A page holds at most {MaxPageSize} messages."),
+        _ => asked,
+    };
+
+    private static void Validate(PersistentSubscriptionSettings settings)
+    {
+        try
+        {
+            settings.Validate();
+        }
+        catch (ArgumentOutOfRangeException exception)
+        {
+            throw new ArgumentException($"Persistent subscription settings: {exception.ParamName} is out of range.", exception);
+        }
+    }
+
+    /// <summary>Authorizes the call to manage its tenant's streams, and gives the tenant's subscription repository.</summary>
+    private async Task<IPersistentSubscriptionRepository> AuthorizeAsync(CancellationToken cancellationToken) =>
+        stores.GetPersistentSubscriptions(await call.AuthorizeAsync(Permission.ManageStreams, cancellationToken).ConfigureAwait(false));
+
+    private bool IsHeldHere(LeaseHolder? holder) =>
+        holder is not null && string.Equals(holder.Owner, registry.InstanceId, StringComparison.Ordinal);
+
+    private async Task RequireNotOwnedElsewhereAsync(IPersistentSubscriptionRepository subscriptions, PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
+    {
+        var holder = await subscriptions.LeaseHolderAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), cancellationToken).ConfigureAwait(false);
+        if (holder is not null && !IsHeldHere(holder))
+        {
+            throw new PersistentSubscriptionOwnedElsewhereException(definition.Stream, definition.Name, holder.Owner, holder.Address);
+        }
+    }
+
+    /// <summary>A subscription as the store has it, or as it stands now where this instance runs it.</summary>
+    private PersistentSubscriptionDescription Describe(PersistentSubscriptionSummary summary) =>
+        IsHeldHere(summary.Holder) && registry.Describe(summary.Definition.Id) is { } live
+            ? new(summary with { Live = live }, IsLiveFromOwner: true)
+            : new(summary, IsLiveFromOwner: false);
+
+    /// <summary>
+    /// The last number of the subscription's stream, in the subscription's numbering: an ordinal under ordinal
+    /// numbering, a position for <c>$all</c> or a virtual stream, a revision for a plain stream.
+    /// </summary>
+    private async Task<long?> GetLastKnownAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
+    {
+        // The stores of the subscription's own tenant; the call may be another tenant's admin.
+        var tenant = TenantScope.OfStoreTenant(definition.TenantId);
+        var store = stores.GetStreams(tenant);
+        var tail = stores.GetTail(tenant);
+        var stream = StreamDescriptor.Parse(definition.Stream);
+        if (stream.Shape == StreamShape.Virtual)
+        {
+            var head = definition.GetPositionKind() == StreamPositionKind.Ordinal
+                ? await store.GetOrdinalRangeAsync(stream.Virtual, cancellationToken).ConfigureAwait(false)
+                : await store.GetVirtualStreamRangeAsync(stream.Virtual, tail.Head, cancellationToken).ConfigureAwait(false);
+            return head?.Last.Value;
+        }
+
+        if (stream.Shape == StreamShape.All)
+        {
+            return tail.Head > 0 ? tail.Head : null;
+        }
+
+        try
+        {
+            return (await store.ReadAsync(definition.Stream, Direction.Backwards, null, 1, cancellationToken).ConfigureAwait(false))?.StreamRange.Last.Value;
+        }
+        catch (StreamDeletedException)
+        {
+            // A subscription outlives its stream; a deleted stream has no last number to report.
+            return null;
+        }
+    }
+}

@@ -789,10 +789,13 @@ named, resolved through `TenantDirectory`. Who may do what is that one list.
 `Authorizer` decides on the principal and on the tenant the transport read,
 and refuses with the shared exceptions; `NightingaleErrors.TryTranslate`
 turns those into the statuses the contract promises, once, for every
-service. Credentials and tenants are managed the same way:
-`CredentialManager` and `TenantManager` hold every rule and know no
-transport, each made for the call it serves, and `CredentialsService` and
-`TenantsService` parse the wire and write the answer back. A header that is
+service. Credentials, tenants and persistent subscriptions are managed the
+same way: `CredentialManager`, `TenantManager` and
+`PersistentSubscriptionManager` hold every rule and know no transport, each
+made for the call it serves, and the gRPC service of each parses the wire
+and writes the answer back. A consumer's connection to a persistent
+subscription is the exception for now: its lease and its host are still
+worked by the gRPC service's read (`TODO.md`). A header that is
 neither a tenant's id nor the wildcard is refused as the call is taken in,
 whatever the call goes on to ask.
 
