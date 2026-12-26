@@ -29,7 +29,7 @@ internal static class NightingaleErrors
         (string Key, string Value)[] metadata =
         [
             ("stream", conflict.Stream),
-            ("expected", conflict.Expected.ToInt64().ToString(CultureInfo.InvariantCulture)),
+            ("expected", conflict.ExpectedState.ToInt64().ToString(CultureInfo.InvariantCulture)),
         ];
 
         // A stream that does not exist has no revision to say.
@@ -49,7 +49,7 @@ internal static class NightingaleErrors
         var detail = new AppendConflicts();
         foreach (var conflict in conflicts.Conflicts)
         {
-            var said = new AppendConflict { Index = conflict.Index, Stream = conflict.Stream, ExpectedRevision = conflict.Expected.ToInt64() };
+            var said = new AppendConflict { Index = conflict.Index, Stream = conflict.Stream, ExpectedRevision = conflict.ExpectedState.ToInt64() };
             if (conflict.ActualRevision is { } actual)
             {
                 said.ActualRevision = actual;

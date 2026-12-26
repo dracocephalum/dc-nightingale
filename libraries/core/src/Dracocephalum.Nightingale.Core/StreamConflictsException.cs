@@ -30,7 +30,7 @@ public sealed class StreamConflictsException : Exception
                 CultureInfo.InvariantCulture,
                 "stream '{0}' was expected at {1} but {2}",
                 conflict.Stream,
-                conflict.Expected,
+                conflict.ExpectedState,
                 StreamConflict.Describe(conflict.ActualRevision)))) + ".";
     }
 }

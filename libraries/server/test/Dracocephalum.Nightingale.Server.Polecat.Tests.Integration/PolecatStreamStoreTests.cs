@@ -196,7 +196,7 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
 
         // Assert
         conflict.Stream.ShouldBe(stream);
-        conflict.Expected.ShouldBe(StreamState.StreamRevision(0));
+        conflict.ExpectedState.ShouldBe(StreamState.StreamRevision(0));
         conflict.ActualRevision.ShouldBe(1);
     }
 
@@ -230,7 +230,7 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
             () => database.Store.AppendAsync(stream, expected, [Placed("a")], TestContext.Current.CancellationToken));
 
         // Assert
-        conflict.Expected.ShouldBe(expected);
+        conflict.ExpectedState.ShouldBe(expected);
         conflict.ActualRevision.ShouldBeNull();
     }
 

@@ -139,7 +139,7 @@ public sealed class NightingaleClientTests
         var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.AppendToStreamAsync("orders-1", 2, [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray())], TestContext.Current.CancellationToken));
 
         // Assert
-        (conflict.Stream, conflict.Expected, conflict.ActualRevision).ShouldBe(("orders-1", StreamState.StreamRevision(2), 5L));
+        (conflict.Stream, conflict.ExpectedState, conflict.ActualRevision).ShouldBe(("orders-1", StreamState.StreamRevision(2), 5L));
     }
 
     [Fact]

@@ -22,7 +22,7 @@ public sealed class RevisionConflictException : Exception
             StreamConflict.Describe(actualRevision)))
     {
         Stream = stream;
-        Expected = expected;
+        ExpectedState = expected;
         ActualRevision = actualRevision;
     }
 
@@ -30,7 +30,7 @@ public sealed class RevisionConflictException : Exception
     public string Stream { get; }
 
     /// <summary>Gets what the caller asserted.</summary>
-    public StreamState Expected { get; }
+    public StreamState ExpectedState { get; }
 
     /// <summary>Gets the stream's actual revision, or <see langword="null"/> when the stream does not exist.</summary>
     public long? ActualRevision { get; }

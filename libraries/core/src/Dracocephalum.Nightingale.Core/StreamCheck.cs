@@ -6,5 +6,5 @@ namespace Dracocephalum.Nightingale;
 /// condition as its own expected state instead, so a check naming one is refused.
 /// </summary>
 /// <param name="Stream">The stream name.</param>
-/// <param name="Expected">A revision, <see cref="StreamState.NoStream"/> or <see cref="StreamState.StreamExists"/>; <see cref="StreamState.Any"/> asserts nothing and is refused.</param>
-public sealed record StreamCheck(string Stream, StreamState Expected);
+/// <param name="ExpectedState">A revision, <see cref="StreamState.NoStream"/> or <see cref="StreamState.StreamExists"/>; <see cref="StreamState.Any"/> asserts nothing and is refused.</param>
+public sealed record StreamCheck(string Stream, StreamState ExpectedState);

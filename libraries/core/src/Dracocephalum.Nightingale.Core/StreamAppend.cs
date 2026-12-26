@@ -9,14 +9,14 @@ public abstract record StreamAppend
     private StreamAppend(string stream, StreamState expected)
     {
         Stream = stream;
-        Expected = expected;
+        ExpectedState = expected;
     }
 
     /// <summary>Gets the plain stream's name: the stream appended to, or the stream whose metadata is set.</summary>
     public string Stream { get; }
 
     /// <summary>Gets what the caller asserts about the stream written: the stream itself, or its metadata stream.</summary>
-    public StreamState Expected { get; }
+    public StreamState ExpectedState { get; }
 
     /// <summary>Gets the name of the stream written: the stream itself, or its metadata stream.</summary>
     public abstract string Written { get; }
