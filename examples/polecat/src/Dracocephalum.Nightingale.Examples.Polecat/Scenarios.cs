@@ -75,6 +75,6 @@ public static class Scenarios
             "stream-metadata",
             "a stream's metadata: set before the stream, read back, raced, its history, $acl refused, $all, $de and $mde",
             StreamMetadata.Scenario.RunAsync,
-            report => $"Done: metadata of {report.Stream} set twice and read back at revision {report.Final.Revision}; $all {report.All}, $de {report.DataEvents}, $mde {report.MetadataEvents}."),
+            report => $"Done: metadata of {report.Stream} set twice and read back at revision {report.Final.ExpectedState}; $all {report.All}, $de {report.DataEvents}, $mde {report.MetadataEvents}."),
     ];
 }

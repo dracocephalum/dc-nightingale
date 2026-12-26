@@ -216,6 +216,24 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
         conflict.ActualRevision.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Append_WhenTheStreamExpectedDoesNotExist_ShouldConflictWithNoActualRevision(bool expectsARevision)
+    {
+        // Arrange
+        var stream = NewStream();
+        var expected = expectsARevision ? StreamState.StreamRevision(0) : StreamState.StreamExists;
+
+        // Act
+        var conflict = await Should.ThrowAsync<RevisionConflictException>(
+            () => database.Store.AppendAsync(stream, expected, [Placed("a")], TestContext.Current.CancellationToken));
+
+        // Assert
+        conflict.Expected.ShouldBe(expected);
+        conflict.ActualRevision.ShouldBeNull();
+    }
+
     [Fact]
     public async Task Append_WhenRetriedWithTheSameIds_ShouldSucceedWithTheOriginalResult()
     {

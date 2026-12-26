@@ -19,6 +19,16 @@ public sealed class StreamAppendTests
     }
 
     [Fact]
+    public void StreamConflictsException_WhenAStreamDoesNotExist_ShouldSaySoInItsMessage()
+    {
+        // Act
+        var exception = new StreamConflictsException([new StreamConflict(0, "orders-1", StreamState.StreamRevision(3), null)]);
+
+        // Assert
+        exception.Message.ShouldBe("Nothing was written: stream 'orders-1' was expected at 3 but does not exist.");
+    }
+
+    [Fact]
     public void StreamConflictsException_ShouldNameEveryConflictInItsMessage()
     {
         // Act

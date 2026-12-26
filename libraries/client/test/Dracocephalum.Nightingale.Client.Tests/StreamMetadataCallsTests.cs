@@ -58,12 +58,29 @@ public sealed class StreamMetadataCallsTests
 
         // Assert
         result.Stream.ShouldBe("orders-1");
-        result.Revision.ShouldBe(3);
+        result.ExpectedState.ShouldBe(StreamState.StreamRevision(3));
         result.Exists.ShouldBeTrue();
         result.Metadata.MaxCount.ShouldBe(10);
         result.Metadata.MaxAge.ShouldBeNull();
         result.Metadata.Custom.ShouldNotBeNull()["owner"].ShouldNotBeNull().GetValue<string>().ShouldBe("billing");
         result.Reset.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GetStreamMetadataAsync_WhenNothingWasSet_ShouldSayTheNextSetExpectsNoStream()
+    {
+        // Arrange: the server leaves the revision unset.
+        var invoker = A.Fake<CallInvoker>();
+        A.CallTo(() => invoker.AsyncUnaryCall(A<Method<GetStreamMetadataRequest, GetStreamMetadataResponse>>._, A<string?>._, A<CallOptions>._, A<GetStreamMetadataRequest>._))
+            .Returns(Unary(Task.FromResult(new GetStreamMetadataResponse { Metadata = new Protocols.Grpc.V1.StreamMetadata() })));
+        await using var sut = new NightingaleClient(invoker);
+
+        // Act
+        var result = await sut.GetStreamMetadataAsync("orders-1", TestContext.Current.CancellationToken);
+
+        // Assert
+        result.ExpectedState.ShouldBe(StreamState.NoStream);
+        result.Exists.ShouldBeFalse();
     }
 
     [Fact]

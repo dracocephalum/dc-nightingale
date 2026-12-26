@@ -25,6 +25,9 @@ public readonly record struct StreamState
     /// <summary>Gets a value indicating whether this state names a specific revision.</summary>
     public bool HasRevision => _value >= 0;
 
+    /// <summary>Gets the revision this state names, or <see langword="null"/> when it is one of the named states.</summary>
+    public long? Revision => HasRevision ? _value : null;
+
     /// <summary>The stream's last event must be at exactly this revision.</summary>
     /// <param name="revision">The zero-based revision.</param>
     /// <returns>The state.</returns>

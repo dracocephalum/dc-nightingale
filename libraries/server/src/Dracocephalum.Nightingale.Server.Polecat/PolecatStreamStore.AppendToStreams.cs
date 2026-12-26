@@ -82,7 +82,7 @@ internal sealed partial class PolecatStreamStore
             {
                 case StreamAppend.OfMetadata { Expected: var expected } when expected == StreamState.Any:
                     continue;
-                case StreamAppend.OfEvents { Expected: var expected } append when expected == StreamState.NoStream && conflict.ActualRevision >= 0
+                case StreamAppend.OfEvents { Expected: var expected } append when expected == StreamState.NoStream && conflict.ActualRevision is not null
                     && !continued.ContainsKey(conflict.Index) && !StreamNames.TryParseMetadataStream(append.Stream, out _):
                     var state = await streams.ReadMetadataStateAsync(append.Stream, cancellationToken).ConfigureAwait(false);
                     if (state.ContinuesFrom != conflict.ActualRevision + 1)
@@ -90,7 +90,7 @@ internal sealed partial class PolecatStreamStore
                         return false;
                     }
 
-                    continuing[conflict.Index] = StreamState.StreamRevision(conflict.ActualRevision);
+                    continuing[conflict.Index] = StreamState.StreamRevision(conflict.ActualRevision.Value);
                     continue;
                 default:
                     return false;
@@ -230,7 +230,7 @@ internal sealed partial class PolecatStreamStore
     {
         var names = writes.Select(write => write.Stream).Concat(checks.Select(check => check.Stream)).ToList();
         var found = await streams.ReadRevisionsAsync(names, cancellationToken).ConfigureAwait(false);
-        long ActualOf(string stream) => found.TryGetValue(stream, out var row) ? row.Last : -1;
+        long? ActualOf(string stream) => found.TryGetValue(stream, out var row) ? row.Last : null;
 
         foreach (var write in writes)
         {
@@ -273,7 +273,7 @@ internal sealed partial class PolecatStreamStore
     /// at: the next after the revision expected, 0 for no stream, or, for a stream that is reset,
     /// the revision it continues from. <see langword="null"/> otherwise.
     /// </summary>
-    private static async Task<IReadOnlyList<StreamAppendResult>?> TryFindWrittenAsync(PlainStreamReader streams, IReadOnlyList<Write> writes, Func<string, long> actualOf, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<StreamAppendResult>?> TryFindWrittenAsync(PlainStreamReader streams, IReadOnlyList<Write> writes, Func<string, long?> actualOf, CancellationToken cancellationToken)
     {
         if (writes.Any(write => write.Append is not StreamAppend.OfEvents || !(write.Expected.HasRevision || write.Expected == StreamState.NoStream)))
         {
@@ -284,7 +284,7 @@ internal sealed partial class PolecatStreamStore
         foreach (var write in writes)
         {
             var first = write.Expected.HasRevision ? write.Expected.ToInt64() + 1 : 0;
-            if (write.Expected == StreamState.NoStream && actualOf(write.Stream) >= 0
+            if (write.Expected == StreamState.NoStream && actualOf(write.Stream) is not null
                 && (await streams.ReadMetadataStateAsync(write.Stream, cancellationToken).ConfigureAwait(false)).ContinuesFrom is { } continuesFrom)
             {
                 first = continuesFrom;

@@ -28,6 +28,7 @@ public sealed class StreamStateTests
 
         // Assert
         sut.HasRevision.ShouldBeTrue();
+        sut.Revision.ShouldBe(revision);
         sut.ToInt64().ShouldBe(revision);
     }
 
@@ -41,6 +42,7 @@ public sealed class StreamStateTests
         // Assert
         sut.ShouldBe(expected);
         sut.HasRevision.ShouldBeFalse();
+        sut.Revision.ShouldBeNull();
         sut.ToInt64().ShouldBe(value);
     }
 

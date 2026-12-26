@@ -80,7 +80,7 @@ service Streams {
 
   // Reads a stream's metadata as last set: the last event of its metadata
   // stream, $$<stream>. A stream whose metadata was never set answers with
-  // revision -1 and no settings, whether or not the stream has events.
+  // no revision and no settings, whether or not the stream has events.
   // Errors: INVALID_STREAM_NAME.
   rpc GetStreamMetadata (GetStreamMetadataRequest) returns (GetStreamMetadataResponse);
 
@@ -363,9 +363,9 @@ message GetStreamMetadataRequest {
 }
 
 message GetStreamMetadataResponse {
-  // The metadata stream's last revision, which the next set expects; -1 when
-  // the metadata was never set.
-  sint64 revision = 1;
+  // The metadata stream's last revision, which the next set expects; unset
+  // when the metadata was never set, and the next set expects no stream.
+  optional sint64 revision = 1;
   // After a reset, truncate_before is the revision the stream continues
   // from.
   StreamMetadata metadata = 2;

@@ -93,7 +93,7 @@ public static class Scenario
         }
         catch (RevisionConflictException conflict)
         {
-            conflictActual = conflict.ActualRevision;
+            conflictActual = conflict.ActualRevision ?? throw new InvalidOperationException("The stream exists, so the conflict says its revision.");
             await output.WriteLineAsync($"6. An archive expecting revision 0 was refused; the stream is at revision {conflictActual}.").ConfigureAwait(false);
         }
 

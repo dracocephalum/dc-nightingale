@@ -33,7 +33,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         // Assert: the second set replaced the first; the stream itself still has no events.
         first.Revision.ShouldBe(0);
         second.Revision.ShouldBe(1);
-        read.Revision.ShouldBe(1);
+        read.ExpectedState.ShouldBe(StreamState.StreamRevision(1));
         read.Metadata.MaxAge.ShouldBe(TimeSpan.FromDays(1));
         read.Metadata.TempStream.ShouldBe(true);
         read.Metadata.MaxCount.ShouldBeNull();
@@ -55,7 +55,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         var read = await database.Store.GetStreamMetadataAsync(stream, TestContext.Current.CancellationToken);
 
         // Assert
-        read.Revision.ShouldBe(-1);
+        read.ExpectedState.ShouldBe(StreamState.NoStream);
         read.Exists.ShouldBeFalse();
         read.Metadata.ShouldBe(StreamMetadata.Empty);
     }
@@ -132,7 +132,7 @@ public sealed class StreamMetadataTests(SqlServerTestDatabase database)
         await sut.DeleteAsync(stream, StreamState.Any, TestContext.Current.CancellationToken);
 
         // Assert: the name is free, and so is its metadata, which a stream taking it next starts without.
-        (await sut.GetStreamMetadataAsync(stream, TestContext.Current.CancellationToken)).Revision.ShouldBe(-1);
+        (await sut.GetStreamMetadataAsync(stream, TestContext.Current.CancellationToken)).ExpectedState.ShouldBe(StreamState.NoStream);
         (await sut.ReadAsync(StreamNames.ToMetadataStream(stream), Direction.Forwards, null, 10, TestContext.Current.CancellationToken)).ShouldBeNull();
         var again = await sut.SetStreamMetadataAsync(stream, StreamState.NoStream, new StreamMetadata { MaxCount = 4 }, TestContext.Current.CancellationToken);
         again.Revision.ShouldBe(0);

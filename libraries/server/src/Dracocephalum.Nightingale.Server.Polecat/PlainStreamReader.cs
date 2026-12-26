@@ -116,9 +116,9 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
         return new MetadataState(
-            row is null ? -1 : row.Version - 1,
+            row is null ? null : ToLastRevision(row.Version),
             row?.IsArchived ?? false,
-            last is null ? -1 : last.Version - 1,
+            last is null ? null : last.Version - 1,
             last is null ? StreamMetadata.Empty : ParseMetadata(stream, last.Data));
     }
 
@@ -150,7 +150,7 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
     /// </summary>
     /// <param name="streams">The stream names.</param>
     /// <returns>Each stream found, by name, with its last revision and whether it is archived.</returns>
-    public async Task<IReadOnlyDictionary<string, (long Last, bool IsArchived)>> ReadRevisionsAsync(IReadOnlyCollection<string> streams, CancellationToken cancellationToken)
+    public async Task<IReadOnlyDictionary<string, (long? Last, bool IsArchived)>> ReadRevisionsAsync(IReadOnlyCollection<string> streams, CancellationToken cancellationToken)
     {
         var names = streams.ToList();
         await using var context = contexts();
@@ -162,7 +162,7 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
         }
 
         var found = await rows.Select(s => new { s.Id, s.Version, s.IsArchived }).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return found.ToDictionary(row => row.Id, row => (row.Version - 1, row.IsArchived), StringComparer.Ordinal);
+        return found.ToDictionary(row => row.Id, row => (ToLastRevision(row.Version), row.IsArchived), StringComparer.Ordinal);
     }
 
     /// <summary>The stream's row and, in the same statement, the body of the last event of its metadata stream.</summary>
@@ -242,6 +242,9 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The metadata of {Stream} does not read as stream metadata; the stream is read as if it had none.")]
     private static partial void LogUnreadableMetadata(ILogger logger, Exception exception, string stream);
 
+    /// <summary>A stream's last revision from the version its row keeps, which counts its events: none for a row that counts no event.</summary>
+    internal static long? ToLastRevision(long version) => version > 0 ? version - 1 : null;
+
     /// <summary>An event of a run as <see cref="ReadIdsAsync"/> found it.</summary>
     /// <param name="Id">The event's id.</param>
     /// <param name="Revision">Its revision.</param>
@@ -252,16 +255,16 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
     internal sealed record Found(long Version, bool IsArchived, long CompactedVersion, string? Metadata);
 
     /// <summary>A stream and its metadata as <see cref="ReadMetadataStateAsync"/> found them.</summary>
-    /// <param name="StreamLast">The stream's last revision; -1 when it has no events.</param>
+    /// <param name="StreamLast">The stream's last revision; <see langword="null"/> when it has no events.</param>
     /// <param name="IsArchived">Whether the stream is archived.</param>
-    /// <param name="MetadataRevision">The metadata stream's last revision; -1 when nothing was set.</param>
+    /// <param name="MetadataRevision">The metadata stream's last revision; <see langword="null"/> when nothing was set.</param>
     /// <param name="Metadata">The metadata in force, as stored: a reset's truncation negative.</param>
-    internal sealed record MetadataState(long StreamLast, bool IsArchived, long MetadataRevision, StreamMetadata Metadata)
+    internal sealed record MetadataState(long? StreamLast, bool IsArchived, long? MetadataRevision, StreamMetadata Metadata)
     {
         /// <summary>Gets the revision a reset stream continues from, or <see langword="null"/> when the metadata holds no reset.</summary>
         public long? ContinuesFrom => ResetMark.Find(Metadata);
 
         /// <summary>Gets a value indicating whether the stream is reset and not yet back: no append has reached the mark.</summary>
-        public bool IsReset => ContinuesFrom > StreamLast;
+        public bool IsReset => ContinuesFrom is { } continuesFrom && (StreamLast is not { } last || continuesFrom > last);
     }
 }

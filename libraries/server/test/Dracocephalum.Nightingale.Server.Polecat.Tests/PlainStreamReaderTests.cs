@@ -211,7 +211,7 @@ public sealed class PlainStreamReaderTests
             state => state.MetadataRevision.ShouldBe(1),
             state => state.ContinuesFrom.ShouldBe(6),
             state => state.IsReset.ShouldBeTrue());
-        none.ShouldBe(new PlainStreamReader.MetadataState(-1, false, -1, StreamMetadata.Empty));
+        none.ShouldBe(new PlainStreamReader.MetadataState(null, false, null, StreamMetadata.Empty));
         none.IsReset.ShouldBeFalse();
     }
 

@@ -7,15 +7,16 @@ namespace Dracocephalum.Nightingale.Server.Tests;
 public sealed class StreamAppendsTests
 {
     [Theory]
-    [InlineData(-2, -1, true)]
-    [InlineData(-2, 5, true)]
-    [InlineData(-1, -1, true)]
-    [InlineData(-1, 0, false)]
-    [InlineData(-4, 0, true)]
-    [InlineData(-4, -1, false)]
-    [InlineData(3, 3, true)]
-    [InlineData(3, 4, false)]
-    public void Holds_ShouldMatchTheExpectedStateAgainstTheLastRevision(long expected, long actual, bool holds)
+    [InlineData(-2, null, true)]
+    [InlineData(-2, 5L, true)]
+    [InlineData(-1, null, true)]
+    [InlineData(-1, 0L, false)]
+    [InlineData(-4, 0L, true)]
+    [InlineData(-4, null, false)]
+    [InlineData(3, null, false)]
+    [InlineData(3, 3L, true)]
+    [InlineData(3, 4L, false)]
+    public void Holds_ShouldMatchTheExpectedStateAgainstTheLastRevision(long expected, long? actual, bool holds)
     {
         // Arrange: the contract's numbers, any -2, no stream -1, exists -4, else a revision.
         var state = expected switch

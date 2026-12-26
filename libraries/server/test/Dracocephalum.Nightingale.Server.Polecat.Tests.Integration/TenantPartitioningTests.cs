@@ -208,7 +208,7 @@ public sealed class TenantPartitioningTests : IAsyncLifetime
 
         // Assert: what the default tenant holds under those names is not acme's; the append and the
         // check both fail there, and both are reported.
-        refused.Conflicts.ShouldBe([new StreamConflict(0, "orders-1", StreamState.StreamRevision(0), -1), new StreamConflict(1, "ledger-1", StreamState.StreamExists, -1)]);
+        refused.Conflicts.ShouldBe([new StreamConflict(0, "orders-1", StreamState.StreamRevision(0), null), new StreamConflict(1, "ledger-1", StreamState.StreamExists, null)]);
         written.ShouldHaveSingleItem().Revision.ShouldBe(0);
     }
 

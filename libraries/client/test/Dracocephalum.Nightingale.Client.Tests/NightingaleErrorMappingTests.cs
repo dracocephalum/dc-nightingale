@@ -36,6 +36,19 @@ public sealed class NightingaleErrorMappingTests
         mapped.ShouldBeOfType<RevisionConflictException>().Expected.ShouldBe(StreamState.NoStream);
     }
 
+    [Fact]
+    public void ToException_WhenRevisionConflictSaysNoActualRevision_ShouldCarryNone()
+    {
+        // Arrange: the stream does not exist, so the server leaves the actual revision out.
+        var failure = Failure(StatusCode.FailedPrecondition, "REVISION_CONFLICT", ("stream", "orders-1"), ("expected", "3"));
+
+        // Act
+        var mapped = NightingaleErrorMapping.ToException(failure);
+
+        // Assert
+        mapped.ShouldBeOfType<RevisionConflictException>().ActualRevision.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("STREAM_DELETED", typeof(StreamDeletedException))]
     [InlineData("STREAM_NOT_FOUND", typeof(StreamNotFoundException))]
@@ -175,6 +188,7 @@ public sealed class NightingaleErrorMappingTests
             {
                 new Protocols.Grpc.V1.AppendConflict { Index = 0, Stream = "orders-1", ExpectedRevision = 3, ActualRevision = 5 },
                 new Protocols.Grpc.V1.AppendConflict { Index = 2, Stream = "ledger-1", ExpectedRevision = StreamState.NoStream.ToInt64(), ActualRevision = 0 },
+                new Protocols.Grpc.V1.AppendConflict { Index = 3, Stream = "audit-1", ExpectedRevision = 7 },
             },
         };
         var failure = new Google.Rpc.Status { Code = (int)StatusCode.FailedPrecondition, Message = "failed", Details = { Any.Pack(info), Any.Pack(conflicts) } }.ToRpcException();
@@ -187,6 +201,7 @@ public sealed class NightingaleErrorMappingTests
         [
             new StreamConflict(0, "orders-1", StreamState.StreamRevision(3), 5),
             new StreamConflict(2, "ledger-1", StreamState.NoStream, 0),
+            new StreamConflict(3, "audit-1", StreamState.StreamRevision(7), null),
         ]);
     }
 

@@ -387,7 +387,13 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var result = await store.GetStreamMetadataAsync(stream, context.CancellationToken).ConfigureAwait(false);
-        return new GetStreamMetadataResponse { Revision = result.Revision, Metadata = result.Metadata.ToWire(), Reset = result.Reset };
+        var response = new GetStreamMetadataResponse { Metadata = result.Metadata.ToWire(), Reset = result.Reset };
+        if (result.ExpectedState.Revision is { } revision)
+        {
+            response.Revision = revision;
+        }
+
+        return response;
     }
 
     /// <inheritdoc/>

@@ -279,6 +279,17 @@ public sealed class ExceptionTests
     }
 
     [Fact]
+    public void RevisionConflict_WhenTheStreamDoesNotExist_ShouldCarryNoRevisionAndSaySo()
+    {
+        // Act
+        var sut = new RevisionConflictException(Stream, StreamState.StreamRevision(3), null);
+
+        // Assert
+        sut.ActualRevision.ShouldBeNull();
+        sut.Message.ShouldBe("Stream 'orders-1' was expected at 3 but does not exist.");
+    }
+
+    [Fact]
     public void TenantDisabled_WhenGivenTheTenant_ShouldNameIt()
     {
         // Act
