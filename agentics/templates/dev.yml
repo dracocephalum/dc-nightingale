@@ -4,7 +4,9 @@
 # change anyone proposes.
 #
 # Copied from agentics/templates/dev.yml, with build.yml beside it. The
-# list under `on:` is the repository's own; the rest is used as it is.
+# list under `on:` is the repository's own, and a job for each other
+# runner where its code differs by processor or system; the rest is used
+# as it is.
 # agentics/rules/delivery/github.md has the reasons.
 name: Dev
 

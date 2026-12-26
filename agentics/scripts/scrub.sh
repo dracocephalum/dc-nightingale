@@ -329,7 +329,11 @@ check_11() {
   reads=$(fact reads | paste -s -d '|' -)
   [ -n "$reads" ] || reads='^$'
   for w in $(git ls-files '.github/workflows/*.yml'); do
-    grep -q '^  workflow_call:' "$w" && ! grep -q -E '^  (push|pull_request):' "$w" && continue
+    # One no change starts has no list to be true: it is called by another, started by hand or by the clock.
+    # It is passed over for a trigger of that kind it names, not for a push it does not: `on: [push]` names
+    # no `push:` key and is still started by every change.
+    if grep -q -E "^  (workflow_call|workflow_dispatch|schedule):|^[\"']?on[\"']?:.*(workflow_call|workflow_dispatch|schedule)" "$w" \
+      && ! grep -q -E "^  (push|pull_request|pull_request_target):|^[\"']?on[\"']?:.*(push|pull_request)" "$w"; then continue; fi
     [ -n "$(triggers "$w")" ] || { echo "$w: no list, so every change starts it"; continue; }
     triggers "$w" | grep -v '^!' | while read -r p; do
       [ -n "$(git ls-files -- ":(glob)$p")" ] || echo "$w: matches nothing: $p"

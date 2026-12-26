@@ -119,7 +119,7 @@ noise, and a folder that exists implies a decision that has not been made:
 | `services/` | deployable services |
 | `libraries/` | packages published for others to consume |
 | `jobs/` | scheduled executables (Kubernetes CronJobs and similar) |
-| `tools/` | never shipped to production: what builds, tests or measures the rest, a benchmark project among them |
+| `tools/` | never shipped to production: what builds, tests or measures the rest, a benchmark project among them; one that a check on demand runs is named for the check's kind, [`delivery/checks-on-demand.md`](delivery/checks-on-demand.md) |
 | `examples/` | runnable samples of the repository's own libraries, a component per subject holding its scenarios; never shipped — see *Samples* below |
 | `infrastructure/` | Terraform and similar provisioning |
 | `ui/` | front-end applications that are **deployed** — a shared component library is a package and belongs in `libraries/` |

@@ -1,0 +1,54 @@
+# The unit tests on a machine the build does not run on, started by hand:
+# a check on demand of the kind `platforms`. It builds as a pull request
+# does, a dev build that is published nowhere, on the runner it is asked
+# for, and takes all the tests or the part it is asked for.
+#
+# Copied from agentics/templates/dotnet/platforms.yml, with build.yml
+# beside it. The list of runners is the repository's own: the machines
+# its code may differ on. A machine no hosted runner is, one that is
+# emulated or a container, is a job the repository adds here.
+# agentics/rules/delivery/checks-on-demand.md has the names, and
+# agentics/rules/delivery/github.md, "A check that is started by hand",
+# the reasons.
+name: Platforms
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: The machine the tests are taken on.
+        required: true
+        type: choice
+        options:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - windows-latest
+          - windows-11-arm
+          - macos-latest
+      # Given to the test step as it is written, after the solution: what
+      # the repository's test framework takes to run a part of the tests,
+      # in the framework's own words. It is split at blanks and nothing
+      # else is done to it: a quote typed here stays a quote.
+      only:
+        description: Arguments that take a part of the tests; all of them where it is empty.
+        required: false
+        type: string
+        default: ''
+
+# Two runs for the same branch, machine and part are one too many; runs
+# that differ in any of them go on side by side.
+concurrency:
+  group: platforms-${{ github.ref }}-${{ inputs.runner }}-${{ inputs.only }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and test
+    uses: ./.github/workflows/build.yml
+    with:
+      build-kind: dev
+      runner: ${{ inputs.runner }}
+      test-arguments: ${{ inputs.only }}
