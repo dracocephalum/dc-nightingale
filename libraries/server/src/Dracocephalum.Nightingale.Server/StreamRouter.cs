@@ -200,7 +200,7 @@ internal sealed class StreamRouter : IAsyncDisposable
                 }
 
                 count = pointers.Count;
-                last = count > 0 ? pointers[^1].Position : head;
+                last = count > 0 ? pointers[^1].Sequence : head;
             }
 
             if (count < PointerPage)

@@ -53,7 +53,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     TenantId = table.Column<string>(type: "varchar(250)", unicode: false, maxLength: 250, nullable: true),
-                    Position = table.Column<long>(type: "bigint", nullable: false),
+                    Sequence = table.Column<long>(type: "bigint", nullable: false),
                     Fault = table.Column<string>(type: "nvarchar(1000)", maxLength: 1000, nullable: true),
                     FaultedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
                 },
@@ -106,7 +106,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     TenantId = table.Column<string>(type: "varchar(250)", unicode: false, maxLength: 250, nullable: true),
-                    Position = table.Column<long>(type: "bigint", nullable: false),
+                    Sequence = table.Column<long>(type: "bigint", nullable: false),
                     CheckedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false)
                 },
                 constraints: table =>
@@ -152,7 +152,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     PersistentSubscriptionId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Position = table.Column<long>(type: "bigint", nullable: false),
+                    Sequence = table.Column<long>(type: "bigint", nullable: false),
                     Revision = table.Column<long>(type: "bigint", nullable: false),
                     Ordinal = table.Column<long>(type: "bigint", nullable: true),
                     EventId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
@@ -180,7 +180,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 {
                     Id = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
                     PersistentSubscriptionId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
-                    Position = table.Column<long>(type: "bigint", nullable: false),
+                    Sequence = table.Column<long>(type: "bigint", nullable: false),
                     Revision = table.Column<long>(type: "bigint", nullable: false),
                     Ordinal = table.Column<long>(type: "bigint", nullable: true),
                     EventId = table.Column<Guid>(type: "uniqueidentifier", nullable: false),
@@ -286,17 +286,17 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_SubscriptionOutboxEntry_PersistentSubscriptionId_Position",
+                name: "IX_SubscriptionOutboxEntry_PersistentSubscriptionId_Sequence",
                 schema: "nightingale",
                 table: "SubscriptionOutboxEntry",
-                columns: new[] { "PersistentSubscriptionId", "Position" },
+                columns: new[] { "PersistentSubscriptionId", "Sequence" },
                 unique: true);
 
             migrationBuilder.CreateIndex(
-                name: "IX_SubscriptionParkedEvent_PersistentSubscriptionId_Position",
+                name: "IX_SubscriptionParkedEvent_PersistentSubscriptionId_Sequence",
                 schema: "nightingale",
                 table: "SubscriptionParkedEvent",
-                columns: new[] { "PersistentSubscriptionId", "Position" },
+                columns: new[] { "PersistentSubscriptionId", "Sequence" },
                 unique: true);
 
             migrationBuilder.CreateIndex(

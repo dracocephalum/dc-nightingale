@@ -34,7 +34,7 @@ internal sealed class OrdinalSequencingFaults(IDbContextFactory<NightingaleDbCon
                 return;
             }
 
-            row = new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = tenantId, Position = 0 };
+            row = new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = tenantId, Sequence = 0 };
             context.OrdinalSequencingProgress.Add(row);
         }
 

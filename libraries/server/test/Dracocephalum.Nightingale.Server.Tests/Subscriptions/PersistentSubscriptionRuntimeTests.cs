@@ -101,7 +101,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Assert
         again.RetryCount.ShouldBe(1);
         again.Record.Id.ShouldBe(first.Record.Id);
-        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 10 && parked.Revision == 0 && parked.Ordinal == null && parked.Attempts == 1 && parked.Reason == "still not"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Sequence == 10 && parked.Revision == 0 && parked.Ordinal == null && parked.Attempts == 1 && parked.Reason == "still not"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         sut.Checkpoint.ShouldBe(0);
     }
 
@@ -118,7 +118,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         await sut.RefuseAsync([first.Record.Id], NackAction.Retry, "not yet");
 
         // Assert
-        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 10 && parked.Attempts == 0 && parked.Reason == "not yet"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Sequence == 10 && parked.Attempts == 0 && parked.Reason == "not yet"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         sut.Checkpoint.ShouldBe(0);
     }
 
@@ -412,7 +412,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         second.Record.Ordinal.ShouldBe(1);
         sut.Checkpoint.ShouldBe(1);
         A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappened();
-        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Position == 17 && parked.Ordinal == 1 && parked.Revision == 0 && parked.EventId == second.Record.Id), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Sequence == 17 && parked.Ordinal == 1 && parked.Revision == 0 && parked.EventId == second.Record.Id), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]

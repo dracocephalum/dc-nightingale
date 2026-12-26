@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
 {
     [DbContext(typeof(NightingaleDbContext))]
-    [Migration("20261225091220_Initial")]
+    [Migration("20261226042737_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
@@ -157,7 +157,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<DateTimeOffset?>("FaultedAt")
                         .HasColumnType("datetimeoffset");
 
-                    b.Property<long>("Position")
+                    b.Property<long>("Sequence")
                         .HasColumnType("bigint");
 
                     b.Property<string>("TenantId")
@@ -284,7 +284,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<DateTimeOffset>("CheckedAt")
                         .HasColumnType("datetimeoffset");
 
-                    b.Property<long>("Position")
+                    b.Property<long>("Sequence")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
 
@@ -345,9 +345,6 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<Guid>("PersistentSubscriptionId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<long>("Position")
-                        .HasColumnType("bigint");
-
                     b.Property<DateTimeOffset>("QueuedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -359,9 +356,12 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("PersistentSubscriptionId", "Position")
+                    b.HasIndex("PersistentSubscriptionId", "Sequence")
                         .IsUnique();
 
                     b.ToTable("SubscriptionOutboxEntry", "nightingale");
@@ -388,9 +388,6 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<Guid>("PersistentSubscriptionId")
                         .HasColumnType("uniqueidentifier");
 
-                    b.Property<long>("Position")
-                        .HasColumnType("bigint");
-
                     b.Property<string>("Reason")
                         .IsRequired()
                         .HasMaxLength(1000)
@@ -399,9 +396,12 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<long>("Revision")
                         .HasColumnType("bigint");
 
+                    b.Property<long>("Sequence")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("PersistentSubscriptionId", "Position")
+                    b.HasIndex("PersistentSubscriptionId", "Sequence")
                         .IsUnique();
 
                     b.ToTable("SubscriptionParkedEvent", "nightingale");

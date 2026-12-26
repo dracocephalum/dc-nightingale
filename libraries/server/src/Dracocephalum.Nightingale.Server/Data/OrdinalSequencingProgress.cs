@@ -14,8 +14,8 @@ internal sealed class OrdinalSequencingProgress
     /// <summary>Gets or sets the id the store keeps for the tenant whose sequence it is, or <see langword="null"/> for the shared sequence; unique, the shared sequence's included.</summary>
     public string? TenantId { get; set; }
 
-    /// <summary>Gets or sets the position reached.</summary>
-    public long Position { get; set; }
+    /// <summary>Gets or sets the sequence reached.</summary>
+    public long Sequence { get; set; }
 
     /// <summary>
     /// Gets or sets why the sequencer is failing to number this sequence, once it has failed

@@ -54,7 +54,7 @@ public sealed class SequenceTailsTests(SqlServerTestDatabase database)
         {
             await Task.Delay(100, TestContext.Current.CancellationToken);
             await using var context = await contexts.CreateDbContextAsync(TestContext.Current.CancellationToken);
-            kept = await context.SequenceHeads.Where(row => row.TenantId == null).Select(row => row.Position).SingleOrDefaultAsync(TestContext.Current.CancellationToken);
+            kept = await context.SequenceHeads.Where(row => row.TenantId == null).Select(row => row.Sequence).SingleOrDefaultAsync(TestContext.Current.CancellationToken);
         }
 
         // Assert

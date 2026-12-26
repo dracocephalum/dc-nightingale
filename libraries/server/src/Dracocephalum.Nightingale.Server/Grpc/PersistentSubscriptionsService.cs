@@ -123,12 +123,12 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
             {
                 response.Messages.Add(new ParkedMessage
                 {
-                    Position = page.PositionKind.PickNumber(message.Position, message.Revision, message.Ordinal),
+                    Position = page.PositionKind.PickNumber(message.Sequence, message.Revision, message.Ordinal),
                     EventId = message.EventId.ToString("D"),
                     Reason = message.Reason,
                     RetryCount = message.Attempts,
                     ParkedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.ParkedAt),
-                    Sequence = message.Position,
+                    Sequence = message.Sequence,
                     Revision = message.Revision,
                 });
             }
@@ -150,12 +150,12 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
             {
                 response.Messages.Add(new OutboxMessage
                 {
-                    Position = page.PositionKind.PickNumber(message.Position, message.Revision, message.Ordinal),
+                    Position = page.PositionKind.PickNumber(message.Sequence, message.Revision, message.Ordinal),
                     EventId = message.EventId.ToString("D"),
                     Reason = message.Reason,
                     RetryCount = message.Attempts,
                     DueAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.DueAt),
-                    Sequence = message.Position,
+                    Sequence = message.Sequence,
                     Revision = message.Revision,
                 });
             }

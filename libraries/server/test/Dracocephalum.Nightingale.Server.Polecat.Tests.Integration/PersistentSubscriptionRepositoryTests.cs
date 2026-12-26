@@ -120,7 +120,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 400, 1, null, Guid.NewGuid(), "d", 4, Now), Owner, TestContext.Current.CancellationToken);
 
         // Act
-        var byPosition = await sut.ListParkedAsync(id, StreamPositionKind.Sequence, null, 10, TestContext.Current.CancellationToken);
+        var bySequence = await sut.ListParkedAsync(id, StreamPositionKind.Sequence, null, 10, TestContext.Current.CancellationToken);
         var firstPage = await sut.ListParkedAsync(id, StreamPositionKind.Revision, null, 3, TestContext.Current.CancellationToken);
         var secondPage = await sut.ListParkedAsync(id, StreamPositionKind.Revision, 3, 3, TestContext.Current.CancellationToken);
         var replayed = await sut.ReplayBeforeAsync(id, 3, StreamPositionKind.Revision, Now, TestContext.Current.CancellationToken);
@@ -135,10 +135,10 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var none = await sut.ListParkedAsync(id, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken);
 
         // Assert: skipping takes parked messages only; what a replay put on the outbox stays there.
-        byPosition.Select(message => message.Position).ShouldBe([100, 200, 300, 400]);
+        bySequence.Select(message => message.Sequence).ShouldBe([100, 200, 300, 400]);
         firstPage.Select(message => message.Revision).ShouldBe([1, 2, 3]);
         firstPage[0].ShouldSatisfyAllConditions(
-            message => message.Position.ShouldBe(400),
+            message => message.Sequence.ShouldBe(400),
             message => message.Reason.ShouldBe("d"),
             message => message.Attempts.ShouldBe(4),
             message => message.ParkedAt.ShouldBe(Now));
@@ -213,9 +213,9 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         one.ShouldBe(1);
         missing.ShouldBe(0);
         sameAgain.ShouldBe(1);
-        afterOne.ShouldHaveSingleItem().Position.ShouldBe(12);
+        afterOne.ShouldHaveSingleItem().Sequence.ShouldBe(12);
         rest.ShouldBe(2);
-        afterAll.Select(message => message.Position).ShouldBe([10, 12]);
+        afterAll.Select(message => message.Sequence).ShouldBe([10, 12]);
         afterBoth.ShouldBeEmpty("one dequeued, one parked again");
         backAgain.ShouldBe(1);
     }

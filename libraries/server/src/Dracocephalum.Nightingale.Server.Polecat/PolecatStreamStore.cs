@@ -558,6 +558,6 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         }
 
         var last = stored[^1];
-        return new AppendResult(last.Revision, last.Position);
+        return new AppendResult(last.Revision, last.Sequence);
     }
 }
