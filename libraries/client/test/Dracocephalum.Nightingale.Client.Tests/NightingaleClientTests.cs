@@ -81,7 +81,7 @@ public sealed class NightingaleClientTests
         // Act
         var results = await sut.AppendToStreamsAsync(
             [
-                new StreamAppend.OfEvents("orders-1", StreamState.StreamRevision(2), [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray()), new EventData(Guid.NewGuid(), "b", "{}"u8.ToArray())]),
+                new StreamAppend.OfEvents("orders-1", 2, [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray()), new EventData(Guid.NewGuid(), "b", "{}"u8.ToArray())]),
                 new StreamAppend.OfMetadata("payments-1", StreamState.Any, new StreamMetadata { MaxCount = 7 }),
             ],
             [new StreamCheck("ledger-1", StreamState.NoStream)],
@@ -115,7 +115,7 @@ public sealed class NightingaleClientTests
         EventData[] events = [new(Guid.NewGuid(), "a", "{}"u8.ToArray()), new(Guid.NewGuid(), "b", "{}"u8.ToArray())];
 
         // Act
-        var result = await sut.AppendToStreamAsync("orders-1", StreamState.StreamRevision(2), events, TestContext.Current.CancellationToken);
+        var result = await sut.AppendToStreamAsync("orders-1", 2, events, TestContext.Current.CancellationToken);
 
         // Assert
         result.ShouldBe(new AppendResult(4, 40));
@@ -136,7 +136,7 @@ public sealed class NightingaleClientTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.AppendToStreamAsync("orders-1", StreamState.StreamRevision(2), [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray())], TestContext.Current.CancellationToken));
+        var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.AppendToStreamAsync("orders-1", 2, [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray())], TestContext.Current.CancellationToken));
 
         // Assert
         (conflict.Stream, conflict.Expected, conflict.ActualRevision).ShouldBe(("orders-1", StreamState.StreamRevision(2), 5L));
@@ -170,7 +170,7 @@ public sealed class NightingaleClientTests
         await using var sut = new NightingaleClient(FakeUnaryCall.Answering(asked, new ArchiveResponse()));
 
         // Act
-        await sut.ArchiveStreamAsync("orders-1", StreamState.StreamRevision(5), TestContext.Current.CancellationToken);
+        await sut.ArchiveStreamAsync("orders-1", 5, TestContext.Current.CancellationToken);
 
         // Assert
         asked.ShouldHaveSingleItem().ShouldBe(new ArchiveRequest { Stream = "orders-1", ExpectedRevision = 5 });

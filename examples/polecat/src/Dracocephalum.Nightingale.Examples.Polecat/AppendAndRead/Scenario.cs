@@ -89,7 +89,7 @@ public static class Scenario
         long conflictActual;
         try
         {
-            await client.AppendToStreamAsync(stream, StreamState.StreamRevision(0), [CreateEvent("order_cancelled", "{}")], cancellationToken).ConfigureAwait(false);
+            await client.AppendToStreamAsync(stream, 0, [CreateEvent("order_cancelled", "{}")], cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException("A stale append was accepted.");
         }
         catch (RevisionConflictException conflict)
