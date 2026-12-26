@@ -314,7 +314,7 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         var confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = connection.ConsumerId.ToString("D"), StreamPositionKind = connection.PositionKind.ToWire() };
         if (connection.Checkpoint is { } checkpoint)
         {
-            confirmed.Checkpoint = checkpoint;
+            confirmed.Checkpoint = checkpoint.Value;
         }
 
         return confirmed;

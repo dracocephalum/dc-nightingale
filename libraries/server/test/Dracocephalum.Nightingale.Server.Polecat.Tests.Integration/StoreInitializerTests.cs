@@ -220,7 +220,7 @@ public sealed class StoreInitializerTests : IAsyncLifetime
         using (var second = await TestDatabases.StartHostAsync(_name, Schemas))
         {
             var subscriptions = second.Services.GetRequiredService<IPersistentSubscriptionRepository>();
-            await subscriptions.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+            await subscriptions.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default), TestContext.Current.CancellationToken);
             (await subscriptions.GetAsync("orders-1", "billing", TestContext.Current.CancellationToken)).ShouldNotBeNull();
             await second.StopAsync(TestContext.Current.CancellationToken);
         }

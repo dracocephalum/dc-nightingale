@@ -155,7 +155,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
     {
         // Arrange
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.End };
-        A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("$ce-orders", "billing", settings, -1));
+        A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("$ce-orders", "billing", settings));
         _tail.NumberingStopped = new OrdinalSequencerDisabledException();
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
         using var call = client.Read(cancellationToken: TestContext.Current.CancellationToken);
@@ -175,7 +175,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
     {
         // Arrange: a one-event stream, with the checkpoint written on every event that is done with.
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 };
-        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", settings, -1));
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", settings));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, settings.BufferSize, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
@@ -183,7 +183,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
         await call.RequestStream.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 5 } }, TestContext.Current.CancellationToken);
         var messages = await Next(call, 2);
 
-        var saved = Expect(A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)), Task.FromResult(true));
+        var saved = Expect(A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Revision.Start, A<string>._, A<CancellationToken>._)), Task.FromResult(true));
 
         // Act
         await call.RequestStream.WriteAsync(new PersistentReadRequest { Nack = new Nack { Action = action, Reason = "poison", Ids = { messages[1].Event.Event.Id } } }, TestContext.Current.CancellationToken);
@@ -209,7 +209,7 @@ public sealed partial class PersistentSubscriptionsServiceTests
     public async Task Read_WhenAMessageAfterTheOptionsIsMalformed_ShouldEndTheCallSayingWhy(string what, string why)
     {
         // Arrange: a subscription that is running, over a stream with nothing in it yet.
-        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start }, -1));
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start }));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, A<int>._, A<CancellationToken>._)).Returns((StreamSlice?)null);
         var options = new PersistentReadRequest { Options = new PersistentReadOptions { Stream = "orders-1", Name = "billing", BufferSize = 5 } };
         var malformed = what switch

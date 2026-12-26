@@ -44,7 +44,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             TenantId = tenantId,
             Stream = definition.Stream,
             Name = definition.Name,
-            StartPosition = settings.Start.IsEnd ? null : settings.Start.Value,
+            Start = settings.Start.IsEnd ? null : settings.Start.Value,
             MessageTimeoutMs = (long)settings.MessageTimeout.TotalMilliseconds,
             MaxRetryCount = settings.MaxRetryCount,
             CheckpointUpperBound = settings.CheckpointUpperBound,
@@ -55,7 +55,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             PositionKind = settings.Start.Kind,
             ConsumerStrategy = settings.ConsumerStrategy,
             Filter = FilterColumn.ToColumn(settings.Filter),
-            CheckpointPosition = definition.Checkpoint,
+            Checkpoint = definition.Checkpoint?.Value,
             CreatedAt = timeProvider.GetUtcNow(),
         });
         try
@@ -105,7 +105,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             return false;
         }
 
-        row.StartPosition = settings.Start.IsEnd ? null : settings.Start.Value;
+        row.Start = settings.Start.IsEnd ? null : settings.Start.Value;
         row.MessageTimeoutMs = (long)settings.MessageTimeout.TotalMilliseconds;
         row.MaxRetryCount = settings.MaxRetryCount;
         row.CheckpointUpperBound = settings.CheckpointUpperBound;
@@ -148,7 +148,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             row.LiveConsumerBufferSize = live?.ConsumerBufferSize;
             row.LiveInFlightCount = live?.InFlightCount;
             row.LiveAwaitingRetryCount = live?.AwaitingRetryCount;
-            row.LiveCheckpointPosition = live?.Checkpoint;
+            row.LiveCheckpoint = live?.Checkpoint?.Value;
             row.LiveOldestInFlightAt = live?.OldestInFlightAt;
         }, cancellationToken);
 
@@ -319,7 +319,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
     }
 
     /// <inheritdoc/>
-    public Task<bool> SaveCheckpointAsync(Guid subscriptionId, long checkpoint, string owner, CancellationToken cancellationToken) =>
+    public Task<bool> SaveCheckpointAsync(Guid subscriptionId, StreamPosition checkpoint, string owner, CancellationToken cancellationToken) =>
         WriteFencedAsync(subscriptionId, owner, async (context, token) =>
         {
             var row = await context.PersistentSubscriptions
@@ -328,9 +328,9 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
 
             // A subscription deleted under its consumer has nothing to record the checkpoint on; a
             // checkpoint behind the row's is an earlier write's arriving late, and never moves it back.
-            if (row is not null && row.CheckpointPosition < checkpoint)
+            if (row is not null && (row.Checkpoint is not { } written || written < checkpoint.Value))
             {
-                row.CheckpointPosition = checkpoint;
+                row.Checkpoint = checkpoint.Value;
             }
         }, cancellationToken);
 

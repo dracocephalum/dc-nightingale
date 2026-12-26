@@ -33,7 +33,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(new List<SubscriptionOutboxMessage>());
 
         // The lease is this instance's unless a test says otherwise: every fenced write lands.
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<long>._, Me, A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<StreamPosition>._, Me, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>._, Me, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => _subscriptions.DequeueAsync(A<Guid>._, A<long>._, Me, A<CancellationToken>._)).Returns(true);
         A.CallTo(() => _subscriptions.SaveLiveAsync(A<Guid>._, A<PersistentSubscriptionLive?>._, Me, A<CancellationToken>._)).Returns(true);
@@ -48,7 +48,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         var events = new[] { Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12) };
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), events));
-        await using var sut = CreateRuntime("orders-1", checkpoint: -1, consumerBuffer: 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("orders-1", null, consumerBuffer: 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -60,8 +60,8 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Assert
         first.RetryCount.ShouldBe(0);
         new[] { first, second, third }.Select(message => message.Record.Revision).ShouldBe([0, 1, 2]);
-        sut.Checkpoint.ShouldBe(1);
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        sut.Checkpoint.ShouldBe(StreamPosition.Revision.From(1));
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Revision.From(1), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
-        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 2, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
         var second = await Next(sut);
 
@@ -80,8 +80,8 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         await sut.AcknowledgeAsync([first.Record.Id]);
 
         // Assert
-        afterSecond.ShouldBe(-1);
-        sut.Checkpoint.ShouldBe(1);
+        afterSecond.ShouldBeNull();
+        sut.Checkpoint.ShouldBe(StreamPosition.Revision.From(1));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange: one retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 1 });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 1 });
         var first = await Next(sut);
 
         // Act
@@ -102,7 +102,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         again.RetryCount.ShouldBe(1);
         again.Record.Id.ShouldBe(first.Record.Id);
         A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Sequence == 10 && parked.Revision == 0 && parked.Ordinal == null && parked.Attempts == 1 && parked.Reason == "still not"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        sut.Checkpoint.ShouldBe(0);
+        sut.Checkpoint.ShouldBe(StreamPosition.Revision.Start);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange: no retry allowed.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 0 });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start, MaxRetryCount = 0 });
         var first = await Next(sut);
 
         // Act
@@ -119,7 +119,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
 
         // Assert
         A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Sequence == 10 && parked.Attempts == 0 && parked.Reason == "not yet"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        sut.Checkpoint.ShouldBe(0);
+        sut.Checkpoint.ShouldBe(StreamPosition.Revision.Start);
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange: room for two; the third event waits for it.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
-        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 2, settings => settings with { Start = StreamPosition.Start });
         var held = new[] { await Next(sut), await Next(sut) };
 
         // Act: the refusal gives the room back and queues the two in one step, so the dispatcher,
@@ -150,7 +150,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
 
         // Act
@@ -158,7 +158,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
 
         // Assert
         A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.EventId == first.Record.Id && parked.Reason == "poison"), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        sut.Checkpoint.ShouldBe(0);
+        sut.Checkpoint.ShouldBe(StreamPosition.Revision.Start);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, MessageTimeout = TimeSpan.FromSeconds(30) });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start, MessageTimeout = TimeSpan.FromSeconds(30) });
         var first = await Next(sut);
 
         // Act
@@ -203,7 +203,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         first.RetryCount.ShouldBe(3);
         second.Record.Revision.ShouldBe(9);
         A.CallTo(() => _subscriptions.DequeueAsync(A<Guid>._, 50, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        sut.Checkpoint.ShouldBe(8, "acknowledging a replayed message below the checkpoint must not move it back");
+        sut.Checkpoint.ShouldBe(StreamPosition.Revision.From(8), "acknowledging a replayed message below the checkpoint must not move it back");
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         _tail.Advance(7);
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 8, 9, A<int>._, A<CancellationToken>._))
             .Returns([Record("orders-3", 0, 9)]);
-        await using var sut = CreateRuntime("$all", -1, 1);
+        await using var sut = CreateRuntime("$all", null, 1);
 
         // Act
         _tail.Advance(9);
@@ -311,7 +311,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
             .Returns(new ScannedSlice([Record("orders-1", 0, 40)], 40));
         A.CallTo(() => _store.ScanAllAsync(A<EventFilter>.That.Matches(f => f.Target == EventFilterTarget.EventType), Direction.Forwards, 41, 100, CatchUpSubscription.ScanWindow, 500, A<CancellationToken>._))
             .ReturnsLazily(call => rest.Task.WaitAsync(call.GetArgument<CancellationToken>(6)));
-        await using var sut = CreateRuntime("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("$all", null, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -327,11 +327,11 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // stretch, with nothing undone below it, moves it to 100 and is the second, which makes a
         // write due with no acknowledgement to prompt it, at a position the filter kept nothing at.
         first.Record.Sequence.ShouldBe(40);
-        beforeAcknowledging.ShouldBe(-1);
-        afterTheEvent.ShouldBe(40);
-        sut.Checkpoint.ShouldBe(100);
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<long>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 100, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        beforeAcknowledging.ShouldBeNull();
+        afterTheEvent.ShouldBe(StreamPosition.Sequence.From(40));
+        sut.Checkpoint.ShouldBe(StreamPosition.Sequence.From(100));
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<StreamPosition>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Sequence.From(100), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -348,7 +348,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
             .Returns(new ScannedSlice([Record("orders-1", 0, 40)], 100));
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 101, 102, A<int>._, A<CancellationToken>._))
             .Returns([Shipment("shipments-1", 0, 101), Record("orders-2", 0, 102)]);
-        await using var sut = CreateRuntime("$all", -1, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("$all", null, 2, settings => settings with { Start = StreamPosition.Start, Filter = filter, CheckpointUpperBound = 2, CheckpointLowerBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -365,11 +365,11 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // the one write due, at 102.
         first.Record.Sequence.ShouldBe(40);
         second.Record.Sequence.ShouldBe(102);
-        whileBothAreInFlight.ShouldBe(-1);
-        afterTheFirst.ShouldBe(101);
-        afterTheSecond.ShouldBe(102);
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<long>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 102, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        whileBothAreInFlight.ShouldBeNull();
+        afterTheFirst.ShouldBe(StreamPosition.Sequence.From(101));
+        afterTheSecond.ShouldBe(StreamPosition.Sequence.From(102));
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, A<StreamPosition>._, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Sequence.From(102), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -378,7 +378,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
         var first = await Next(sut);
         await sut.AcknowledgeAsync([first.Record.Id]);
 
@@ -386,7 +386,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         await sut.DisposeAsync();
 
         // Assert
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 0, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Revision.Start, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         _tail.Number(20);
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns([Record("orders-1", 0, 5) with { Ordinal = 0 }, Record("orders-2", 0, 17) with { Ordinal = 1 }]);
-        await using var sut = CreateRuntime("$ce-orders", -1, 2, settings => settings with { Start = StreamPosition.Ordinal.Start, CheckpointUpperBound = 1 });
+        await using var sut = CreateRuntime("$ce-orders", null, 2, settings => settings with { Start = StreamPosition.Ordinal.Start, CheckpointUpperBound = 1 });
 
         // Act
         var first = await Next(sut);
@@ -410,8 +410,8 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Assert: every number the subscription keeps is an ordinal, never the position.
         first.Record.Ordinal.ShouldBe(0);
         second.Record.Ordinal.ShouldBe(1);
-        sut.Checkpoint.ShouldBe(1);
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 1, A<string>._, A<CancellationToken>._)).MustHaveHappened();
+        sut.Checkpoint.ShouldBe(StreamPosition.Ordinal.From(1));
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Ordinal.From(1), A<string>._, A<CancellationToken>._)).MustHaveHappened();
         A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>.That.Matches(parked => parked.Sequence == 17 && parked.Ordinal == 1 && parked.Revision == 0 && parked.EventId == second.Record.Id), A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
 
@@ -425,7 +425,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 4));
         A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 5, 500, A<CancellationToken>._))
             .Returns([Record("orders-9", 0, 33) with { Ordinal = 5 }]);
-        await using var sut = CreateRuntime("$ce-orders", -1, 1, settings => settings with { Start = StreamPosition.Ordinal.End });
+        await using var sut = CreateRuntime("$ce-orders", null, 1, settings => settings with { Start = StreamPosition.Ordinal.End });
 
         // Act
         var first = await Next(sut);
@@ -440,7 +440,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 3), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12), Record("orders-1", 3, 13)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
 
         // Act
@@ -470,7 +470,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         _tail.Advance(21);
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 0, 21, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnWhenAsync(joined.Task, records, call.GetArgument<CancellationToken>(4)));
-        await using var sut = CreateRuntime(StreamNames.All, -1, 12, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
+        await using var sut = CreateRuntime(StreamNames.All, null, 12, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
         var second = sut.Join(12, "two");
         var third = sut.Join(12, "three");
         var consumers = new[] { _consumer!, second, third };
@@ -498,7 +498,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         _tail.Advance(24);
         A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 0, 24, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnWhenAsync(joined.Task, records, call.GetArgument<CancellationToken>(4)));
-        await using var sut = CreateRuntime(StreamNames.All, -1, 15, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.PinnedByCorrelation });
+        await using var sut = CreateRuntime(StreamNames.All, null, 15, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.PinnedByCorrelation });
         var second = sut.Join(15, "two");
         var third = sut.Join(15, "three");
         var consumers = new[] { _consumer!, second, third };
@@ -523,7 +523,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]));
-        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.DispatchToSingle });
+        await using var sut = CreateRuntime("orders-1", null, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.DispatchToSingle });
         var second = sut.Join(2, "two");
 
         // Act
@@ -546,7 +546,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]));
-        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1 });
+        await using var sut = CreateRuntime("orders-1", null, 2, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1 });
         var first = await Next(sut);
         await Next(sut);
 
@@ -557,7 +557,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
 
         // Assert
         _consumer.Outgoing.Reader.Completion.IsCompletedSuccessfully.ShouldBeTrue();
-        sut.Checkpoint.ShouldBe(-1, "the acknowledgement arrived after the event went back to the persistent subscription, so it is not done");
+        sut.Checkpoint.ShouldBeNull("the acknowledgement arrived after the event went back to the persistent subscription, so it is not done");
         sut.Describe().AwaitingRetryCount.ShouldBe(2);
     }
 
@@ -568,9 +568,9 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // the lease is no longer this instance's, and another holds it.
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, 0, Me, A<CancellationToken>._)).Returns(false);
+        A.CallTo(() => _subscriptions.SaveCheckpointAsync(A<Guid>._, StreamPosition.Revision.Start, Me, A<CancellationToken>._)).Returns(false);
         A.CallTo(() => _subscriptions.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns(new LeaseHolder("two", new Uri("http://two:5000")));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start, CheckpointUpperBound = 1, CheckpointLowerBound = 1 });
         var first = await Next(sut);
 
         // Act
@@ -590,7 +590,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
         var cause = new InvalidOperationException("updated");
 
@@ -619,7 +619,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
         // Arrange
         var cause = new InvalidOperationException("The store is gone.");
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._)).ThrowsAsync(cause);
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
 
         // Act
         var ended = await Should.ThrowAsync<InvalidOperationException>(async () => await _consumer!.Outgoing.Reader.Completion.WaitAsync(Wait, TestContext.Current.CancellationToken));
@@ -681,11 +681,12 @@ public sealed partial class PersistentSubscriptionRuntimeTests : IAsyncDisposabl
     /// reads for. The router is made with the subscription, so it starts at the head as the test has set
     /// it, as a host's does at the first subscription.
     /// </summary>
-    private PersistentSubscriptionRuntime CreateRuntime(string stream, long checkpoint, int consumerBuffer, Func<PersistentSubscriptionSettings, PersistentSubscriptionSettings>? adjust = null)
+    private PersistentSubscriptionRuntime CreateRuntime(string stream, long? checkpoint, int consumerBuffer, Func<PersistentSubscriptionSettings, PersistentSubscriptionSettings>? adjust = null)
     {
         var settings = (adjust ?? (defaults => defaults))(PersistentSubscriptionSettings.Default);
         _router ??= new StreamRouter(_store, _tail, StringComparer.Ordinal);
-        var runtime = new PersistentSubscriptionRuntime(_store, _tail, _router, _subscriptions, Me, _time, new PersistentSubscriptionDefinition(stream, "g", settings, checkpoint));
+        var definition = new PersistentSubscriptionDefinition(stream, "g", settings);
+        var runtime = new PersistentSubscriptionRuntime(_store, _tail, _router, _subscriptions, Me, _time, definition with { Checkpoint = checkpoint is { } done ? StreamPosition.From(done, definition.GetPositionKind()) : null });
         _consumer = runtime.Join(consumerBuffer, "one");
         return runtime;
     }

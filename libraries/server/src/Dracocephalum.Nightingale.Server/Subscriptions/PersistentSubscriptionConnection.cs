@@ -33,7 +33,7 @@ internal sealed class PersistentSubscriptionConnection : IAsyncDisposable
     public StreamPositionKind PositionKind => _runtime.Definition.GetPositionKind();
 
     /// <summary>Gets the subscription's checkpoint as the consumer connected, or <see langword="null"/> when it has none yet.</summary>
-    public long? Checkpoint => _runtime.Checkpoint >= 0 ? _runtime.Checkpoint : null;
+    public StreamPosition? Checkpoint => _runtime.Checkpoint;
 
     /// <summary>
     /// Gets the events for the consumer, in delivery order. It completes when the subscription has no

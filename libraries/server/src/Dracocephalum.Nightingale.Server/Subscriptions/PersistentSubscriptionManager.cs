@@ -74,7 +74,7 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
             throw new OrdinalsNotEnabledException(described.Name);
         }
 
-        var definition = new PersistentSubscriptionDefinition(described.Name, name, settings with { Start = settings.Start.ToKind(kind) }, -1);
+        var definition = new PersistentSubscriptionDefinition(described.Name, name, settings with { Start = settings.Start.ToKind(kind) });
         await subscriptions.CreateAsync(definition, cancellationToken).ConfigureAwait(false);
         return definition;
     }
@@ -549,7 +549,7 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
     /// The last number of the subscription's stream, in the subscription's numbering: an ordinal under ordinal
     /// numbering, a position for <c>$all</c> or a virtual stream, a revision for a plain stream.
     /// </summary>
-    private async Task<long?> GetLastKnownAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
+    private async Task<StreamPosition?> GetLastKnownAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
     {
         // The stores of the subscription's own tenant; the call may be another tenant's admin.
         var tenant = TenantScope.OfStoreTenant(definition.TenantId);
@@ -561,17 +561,17 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
             var head = definition.GetPositionKind() == StreamPositionKind.Ordinal
                 ? await store.GetOrdinalRangeAsync(stream.Virtual, cancellationToken).ConfigureAwait(false)
                 : await store.GetVirtualStreamRangeAsync(stream.Virtual, tail.Head, cancellationToken).ConfigureAwait(false);
-            return head?.Last.Value;
+            return head?.Last;
         }
 
         if (stream.Shape == StreamShape.All)
         {
-            return tail.Head > 0 ? tail.Head : null;
+            return tail.Head > 0 ? StreamPosition.Sequence.From(tail.Head) : null;
         }
 
         try
         {
-            return (await store.ReadAsync(definition.Stream, Direction.Backwards, null, 1, cancellationToken).ConfigureAwait(false))?.StreamRange.Last.Value;
+            return (await store.ReadAsync(definition.Stream, Direction.Backwards, null, 1, cancellationToken).ConfigureAwait(false))?.StreamRange.Last;
         }
         catch (StreamDeletedException)
         {

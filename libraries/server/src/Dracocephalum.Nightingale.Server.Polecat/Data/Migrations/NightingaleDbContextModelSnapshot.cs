@@ -179,14 +179,14 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<int>("BufferSize")
                         .HasColumnType("int");
 
+                    b.Property<long?>("Checkpoint")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("CheckpointAfterMs")
                         .HasColumnType("bigint");
 
                     b.Property<int>("CheckpointLowerBound")
                         .HasColumnType("int");
-
-                    b.Property<long>("CheckpointPosition")
-                        .HasColumnType("bigint");
 
                     b.Property<int>("CheckpointUpperBound")
                         .HasColumnType("int");
@@ -205,7 +205,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     b.Property<int?>("LiveAwaitingRetryCount")
                         .HasColumnType("int");
 
-                    b.Property<long?>("LiveCheckpointPosition")
+                    b.Property<long?>("LiveCheckpoint")
                         .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("LiveConnectedAt")
@@ -249,7 +249,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
-                    b.Property<long?>("StartPosition")
+                    b.Property<long?>("Start")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Stream")
