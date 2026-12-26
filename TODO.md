@@ -103,20 +103,12 @@ undecided adds it here rather than mentioning it once in a conversation.
 
 A reading of the three libraries after `StreamPosition` took its kind and
 before the client for each stream is built (`PLANNED.md`). Nothing here
-changes what the gateway does. The first comes before the client's
-rebuild, which it makes a re-shaping and no more; what came before it, one
-place in the server that judges a stream's name (`StreamDescriptor`) and
-the kind of position stated on the wire, is done.
+changes what the gateway does. What the client's rebuild waited for is
+done: one place in the server that judges a stream's name
+(`StreamDescriptor`), the kind of position stated on the wire, and a
+manager that holds the rules of persistent subscriptions, a consumer's
+connection among them.
 
-- **A consumer's connection is still the gRPC service's.**
-  `PersistentSubscriptionManager` holds the rules of managing a persistent
-  subscription, for whichever transport carries the request, as the managers
-  of tenants and credentials do; a subscription's lease, its host's start
-  and stop and the lease's renewal are still worked by the gRPC service's
-  read. Close by: the manager owns those too and hands the service a
-  consumer's connection, and the service keeps the wire. Creating a
-  subscription only where there is none (`PLANNED.md`) compares settings in
-  the manager.
 - **A refusal is mapped to its status by hand at forty call sites.**
   `NightingaleErrors.TryTranslate` knows a part of Core's exceptions, and
   the rest are caught one by one, not always alike: a stream name too long
