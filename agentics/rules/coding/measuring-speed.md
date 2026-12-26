@@ -43,6 +43,9 @@ nothing that can be told apart from the run's own spread.
   numbers are concerned, beside the benchmark.
 - **A candidate that does not prove faster is deleted with its
   benchmark**, and the answer recorded where it shaped the code.
+- **The benchmarks are a tool named `benchmarks`**, and a pipeline that
+  runs them is started by hand and never by a change:
+  [`../delivery/checks-on-demand.md`](../delivery/checks-on-demand.md).
 
 ## The program
 

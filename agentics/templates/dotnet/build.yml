@@ -20,6 +20,21 @@ on:
         required: false
         type: boolean
         default: false
+      # The runner the steps are taken on. A caller names another where
+      # the code differs by processor or system, and calls this once for
+      # each: agentics/rules/delivery/github.md, "What the workflow does,
+      # and why".
+      runner:
+        required: false
+        type: string
+        default: ubuntu-latest
+      # Arguments for the test step, after the solution: what takes a part
+      # of the tests. A check that is started by hand gives them; the
+      # pipelines give none, and all the tests are taken.
+      test-arguments:
+        required: false
+        type: string
+        default: ''
     outputs:
       packed:
         description: Whether a package was made; false for a repository that packs nothing.
@@ -44,7 +59,12 @@ jobs:
   # job, so the name here only has to say what the calling job's does not.
   build-and-test:
     name: Solutions
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
+    # The steps are POSIX sh, on every runner: a Windows runner would
+    # take them for its own shell otherwise.
+    defaults:
+      run:
+        shell: bash
     outputs:
       packed: ${{ steps.pack.outputs.packed }}
     steps:
@@ -93,8 +113,16 @@ jobs:
         run: for s in $SOLUTIONS; do dotnet build "$s" -c Release --no-restore || exit 1; done
       # Unit tests only: a test project that needs a live dependency runs
       # nothing unless it is asked to.
+      # The arguments come through the environment and are never written
+      # into the script, so that nothing in them is run as a command. They
+      # are split at blanks, and with `set -f` a `*` in one is not matched
+      # against the names of files.
       - name: Test
-        run: for s in $SOLUTIONS; do dotnet test "$s" -c Release --no-build || exit 1; done
+        env:
+          TEST_ARGUMENTS: ${{ inputs.test-arguments }}
+        run: |
+          set -f
+          for s in $SOLUTIONS; do dotnet test "$s" -c Release --no-build $TEST_ARGUMENTS || exit 1; done
       - name: Pack
         id: pack
         if: inputs.pack

@@ -215,6 +215,11 @@ builds. A scrub compares each with the tree, [`../scrub.md`](../scrub.md),
 A pipeline is given no stored secret where the host can do without one, and
 the host file says how.
 
+**What is too slow for these, or asked only now and then, is a check on
+demand**: a run of benchmarks, a test suite of a standard, the unit tests
+on another machine. It is a pipeline of its own that no change starts,
+named for its kind: [`checks-on-demand.md`](checks-on-demand.md).
+
 ## What is not a package goes to the host's releases
 
 A program that stands alone, an archive of programs, a file a user

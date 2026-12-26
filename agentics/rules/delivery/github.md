@@ -33,7 +33,9 @@ One part of `dev.yml` and of `ci.yml` is the repository's: the list under
 below. Each comes as a standalone repository's; a monorepo puts its
 category folders where `src/**` and `test/**` stand, and an entry for a
 file the repository does not have, `NOTICE` where there is no licence, is
-taken out. The rest is used as it is, and builds every solution git tracks.
+taken out. A repository whose code differs by processor or system adds to
+`dev.yml` a job for each other runner, *What the workflow does, and why*
+below. The rest is used as it is, and builds every solution git tracks.
 `ci.yml` deploys from `main`, and a repository whose default branch has
 another name changes that one line, under `on:`. Open a pull request with
 them; `dev` runs on that pull request, and `ci` first runs when it is
@@ -41,7 +43,8 @@ merged. Never push `ci.yml` to the default branch directly, a new
 repository's first push included: that push deploys at once.
 
 A repository may have any number of workflows, one file each, and each
-with a list of its own. These are the ones the toolkit ships.
+with a list of its own. These are the ones the toolkit ships, with one
+that no change starts: *A check that is started by hand* below.
 
 **What is the user's to do**, and to be reminded of when the pipeline is
 added:
@@ -110,6 +113,14 @@ raised again afterwards, and never added unasked.
 - **The runner is Linux.** It is the cheapest, and a build that passes on a
   developer's Windows machine and on a Linux runner has been tried on two
   platforms.
+- **A repository whose code differs by processor or system builds on each.**
+  The shared build takes the runner as an input, `runner`, and is Linux of
+  x64 where none is given. `dev.yml` calls it once more for each other
+  runner, `ubuntu-24.04-arm` for one, a job with a name that says which,
+  `Build and test on Arm`; the
+  job that packs and the job that publishes stay on the first. A second
+  runner is a second check on every change, so it is added for code that
+  is taken there alone, and not to have tried more.
 
 ## It runs for what it builds
 
@@ -147,6 +158,76 @@ A workflow starts for a change to a path on its list, `paths:` under
 
 The list is checked against the tree by
 [`../scrub.md`](../scrub.md), *A pipeline's trigger list is still true*.
+
+## A check that is started by hand
+
+A check on demand, [`checks-on-demand.md`](checks-on-demand.md), is a
+workflow whose only trigger is `workflow_dispatch`: it is started from the
+host's page or with `gh workflow run`, and by nothing else. That file is
+read first, *A suite that is another's* above all, before one is written
+that fetches anything.
+
+**Not yet verified:** the template below, on any runner; the shared
+build's steps on a Windows or a macOS runner.
+
+- **It has no `paths:` and no other trigger**, so no change starts it and
+  a pull request shows no check of it. The scrub's check of trigger
+  lists passes over it, as it does one that another workflow calls.
+- **It can be started once it is on the default branch.** The host lists
+  no workflow of another branch to start by hand.
+- **Only someone who may write to the repository can start one**, and it
+  runs the code of the branch it is started on.
+- **Its permissions are `contents: read`** and nothing more. One that
+  reads another repository's package adds what *Another repository's
+  pipeline* below says.
+- **An input that names what is fetched is a `choice`**, a list in the
+  file, never text: the file then says everything a run may fetch.
+- **An input never stands in a script.** It is given to a step as an
+  environment variable, so that nothing typed when the run is started is
+  run as a command.
+- **What it uploads is public where the repository is**, and so is its
+  log. It prints names and counts, and no source of a suite that is
+  another's.
+- **Two runs of the same thing cancel the older**; runs of different
+  suites or machines go on together. The `concurrency` group is made of
+  the branch and the inputs, so that the same run on two branches is two
+  runs.
+- **A list has a first option, and the host's page offers it.** An
+  input that is a `choice` is never empty there, whatever the file
+  says; only a run started with `gh workflow run` has to name it.
+
+**`platforms.yml`**, from `agentics/templates/dotnet/`, is the one the
+toolkit ships: the unit tests on a runner chosen when it is started.
+
+- **It calls the shared build**, `build.yml`, as `dev.yml` does, with the
+  runner and with what takes a part of the tests, `test-arguments`, which
+  the test step is given after the solution.
+- **What is typed for `only` is split at blanks and nothing more.** A
+  `*` in it is not matched against file names, as the step sets `set
+  -f`. A quote stays a quote, so an argument with a blank in it cannot
+  be given. On a Windows runner the shell is Git Bash, which rewrites an
+  argument that begins with `/` as a path: a filter written that way,
+  xUnit v3's `--filter-query /...`, arrives changed there. Not yet
+  verified: that `MSYS_NO_PATHCONV=1` in the step's environment stops
+  it.
+- **The part is asked in the test framework's own words**, since the
+  toolkit does not know which a repository has: a filter by class, by
+  name, by trait.
+- **The list of runners is the repository's.** The template names the
+  host's own, of two processors and three systems; a repository takes out
+  what it has no use for.
+- **A machine that is no hosted runner is the repository's to add**, as a
+  job of its own in the same file: one that is emulated, for another byte
+  order, or a container, for another C library. Emulation is many times
+  slower, so such a job is given a part of the tests more often than all.
+- **The shared build's steps are POSIX `sh` on every runner**: it sets
+  `bash` as the shell, which the host's Windows runners have.
+
+The other kinds have no template: what a benchmark, a suite or a corpus
+needs differs too much from one repository to the next. Each is written
+to the same shape: the inputs of
+[`checks-on-demand.md`](checks-on-demand.md), `contents: read`, and the
+rules above.
 
 ## No stored secret
 
