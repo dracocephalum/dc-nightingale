@@ -78,7 +78,7 @@ public static class Scenario
         await ReadUntil<SubscriptionMessage.CaughtUp>(allMessages, []).ConfigureAwait(false);
         await output.WriteLineAsync($"5. Once the store's mark covered position {appended.Sequence}, subscribed to $all from the end: confirmed at position {allConfirmed.StreamLast?.Value}; nothing to catch up on.").ConfigureAwait(false);
 
-        await client.AppendToStreamAsync(orders, StreamState.StreamRevision(1), [CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
+        await client.AppendToStreamAsync(orders, 1, [CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync(shipments, StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"6. Appended one event to {orders} and one to {shipments} while both subscriptions were live.").ConfigureAwait(false);
 

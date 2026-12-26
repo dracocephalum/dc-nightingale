@@ -112,7 +112,7 @@ public sealed class StreamMetadataCallsTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var result = await sut.ResetStreamAsync("orders-1", StreamState.StreamRevision(5), TestContext.Current.CancellationToken);
+        var result = await sut.ResetStreamAsync("orders-1", 5, TestContext.Current.CancellationToken);
 
         // Assert
         sent.ShouldNotBeNull().Stream.ShouldBe("orders-1");

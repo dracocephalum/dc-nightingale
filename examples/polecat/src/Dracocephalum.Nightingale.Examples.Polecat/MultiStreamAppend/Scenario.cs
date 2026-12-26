@@ -120,8 +120,8 @@ public static class Scenario
     /// </summary>
     private static StreamAppend[] CreateTransfer(int amount, long revision) =>
     [
-        new StreamAppend.OfEvents("account-alice", StreamState.StreamRevision(revision), [CreateEvent("money_sent", $"{{\"amount\":{amount},\"to\":\"bob\"}}")]),
-        new StreamAppend.OfEvents("account-bob", StreamState.StreamRevision(revision), [CreateEvent("money_received", $"{{\"amount\":{amount},\"from\":\"alice\"}}")]),
+        new StreamAppend.OfEvents("account-alice", revision, [CreateEvent("money_sent", $"{{\"amount\":{amount},\"to\":\"bob\"}}")]),
+        new StreamAppend.OfEvents("account-bob", revision, [CreateEvent("money_received", $"{{\"amount\":{amount},\"from\":\"alice\"}}")]),
     ];
 
     private static EventData CreateEvent(string type, string json) => new(Guid.NewGuid(), type, Encoding.UTF8.GetBytes(json));

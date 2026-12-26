@@ -80,7 +80,7 @@ public static class Scenario
         var confirmed = await subscription.Confirmed.ConfigureAwait(false);
         await output.WriteLineAsync($"6. Subscribed to $ce-orders from the end: confirmed at the category's last, position {confirmed.StreamLast?.Value}.").ConfigureAwait(false);
 
-        await client.AppendToStreamAsync("shipments-1", StreamState.StreamRevision(0), [CreateEvent("shipment_delivered")], cancellationToken).ConfigureAwait(false);
+        await client.AppendToStreamAsync("shipments-1", 0, [CreateEvent("shipment_delivered")], cancellationToken).ConfigureAwait(false);
         await client.AppendToStreamAsync("orders-3", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("7. Appended to shipments-1, which the subscription must not see, then to orders-3, which it must.").ConfigureAwait(false);
 

@@ -28,6 +28,25 @@ public readonly record struct StreamState
     /// <summary>Gets the revision this state names, or <see langword="null"/> when it is one of the named states.</summary>
     public long? Revision => HasRevision ? _value : null;
 
+    /// <summary>A bare number as the revision a stream is expected at: <c>AppendToStreamAsync(stream, 4, events)</c>.</summary>
+    /// <param name="revision">The zero-based revision. A named state is never written as a number: say <see cref="NoStream"/>, <see cref="Any"/> or <see cref="StreamExists"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The revision is negative.</exception>
+    public static implicit operator StreamState(long revision) => StreamRevision(revision);
+
+    /// <summary>A position in a plain stream as the revision the stream is expected at, so that where an event was read is what the next append expects.</summary>
+    /// <param name="position">A revision, or a position of no stated kind.</param>
+    /// <exception cref="ArgumentException">The position is a sequence position, an ordinal or an end.</exception>
+    public static implicit operator StreamState(StreamPosition position) => FromStreamPosition(position);
+
+    /// <summary>The stream's last event must be at exactly this position, which is a revision.</summary>
+    /// <param name="position">A revision, or a position of no stated kind.</param>
+    /// <returns>The state.</returns>
+    /// <exception cref="ArgumentException">The position is a sequence position, an ordinal or an end.</exception>
+    public static StreamState FromStreamPosition(StreamPosition position) =>
+        position.IsEnd
+            ? throw new ArgumentException("The end of a stream is not a revision a stream can be expected at.", nameof(position))
+            : new(position.ToKind(StreamPositionKind.Revision).Value);
+
     /// <summary>The stream's last event must be at exactly this revision.</summary>
     /// <param name="revision">The zero-based revision.</param>
     /// <returns>The state.</returns>

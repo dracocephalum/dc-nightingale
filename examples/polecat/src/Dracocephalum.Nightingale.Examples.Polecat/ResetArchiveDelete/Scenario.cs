@@ -75,7 +75,7 @@ public static class Scenario
         var before = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended two events to {stream} and one to orders-2; once the store's mark covered them, $ce-orders holds {before}.").ConfigureAwait(false);
 
-        await client.ResetStreamAsync(stream, StreamState.StreamRevision(1), cancellationToken).ConfigureAwait(false);
+        await client.ResetStreamAsync(stream, 1, cancellationToken).ConfigureAwait(false);
         var afterReset = await ReadStateAsync(client, stream, cancellationToken).ConfigureAwait(false);
         var categoryAfterReset = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
         var metadata = await client.GetStreamMetadataAsync(stream, cancellationToken).ConfigureAwait(false);
@@ -88,7 +88,7 @@ public static class Scenario
         long conflictActual;
         try
         {
-            await client.ArchiveStreamAsync(stream, StreamState.StreamRevision(0), cancellationToken).ConfigureAwait(false);
+            await client.ArchiveStreamAsync(stream, 0, cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException("A stale archive was accepted.");
         }
         catch (RevisionConflictException conflict)
@@ -97,7 +97,7 @@ public static class Scenario
             await output.WriteLineAsync($"6. An archive expecting revision 0 was refused; the stream is at revision {conflictActual}.").ConfigureAwait(false);
         }
 
-        await client.ArchiveStreamAsync(stream, StreamState.StreamRevision(conflictActual), cancellationToken).ConfigureAwait(false);
+        await client.ArchiveStreamAsync(stream, conflictActual, cancellationToken).ConfigureAwait(false);
         string readAfterArchive;
         await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken))
         {
