@@ -235,7 +235,8 @@ internal static class NightingaleErrors
     /// <summary>
     /// Turns a refusal the application core raised into the status the contract promises for it:
     /// a request that is not well formed, a role too low, credentials not accepted, a tenant
-    /// missing or disabled, or something this server does not do yet. Not every exception is a
+    /// missing or disabled, a persistent subscription missing, taken or run elsewhere, or
+    /// something this server does not do yet. Not every exception is a
     /// status: one this does not know passes through, to be the internal error it is.
     /// </summary>
     /// <param name="exception">What was thrown.</param>
@@ -254,10 +255,19 @@ internal static class NightingaleErrors
             TenantNotFoundException notFound => TenantNotFound(notFound.TenantId?.ToString("D") ?? string.Empty),
             TenantDisabledException disabled => TenantDisabled(disabled.TenantId),
             NotSupportedException unsupported => NotImplemented(unsupported.Message),
+            OrdinalsNotEnabledException none => OrdinalsNotEnabled(none.Stream),
             OrdinalSequencerDisabledException => SequencerDisabled(),
             OrdinalSequencerFaultedException faulted => SequencerFaulted(faulted.Cause),
 
-            // What a running persistent subscription ends its consumers with when it finds the lease gone.
+            PersistentSubscriptionExistsException exists => PersistentSubscriptionExists(exists.Stream, exists.PersistentSubscription),
+            PersistentSubscriptionNotFoundException missing => PersistentSubscriptionNotFound(missing.Stream, missing.PersistentSubscription),
+            ParkedMessageNotFoundException { Position: { } position } parked => ParkedMessageNotFound(parked.Stream, parked.PersistentSubscription, position),
+
+            // What a running persistent subscription ends its consumers with when its settings change under them.
+            PersistentSubscriptionUpdatedException updated => PersistentSubscriptionUpdated(updated.Stream, updated.PersistentSubscription),
+
+            // What a running persistent subscription ends its consumers with when it finds the lease gone, and what
+            // is asked of one where it does not run.
             PersistentSubscriptionOwnedElsewhereException elsewhere => PersistentSubscriptionOwnedElsewhere(
                 elsewhere.Stream,
                 elsewhere.PersistentSubscription,

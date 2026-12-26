@@ -280,14 +280,14 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
         A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, 7, 2, A<CancellationToken>._))
             .Returns(new List<SubscriptionParkedMessage> { new(definition.Id, 900, 3, 8, eventId, "poison", 2, Created) });
-        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, null, PersistentSubscriptionsService.DefaultPageSize, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, null, PersistentSubscriptionManager.DefaultPageSize, A<CancellationToken>._))
             .Returns(new List<SubscriptionParkedMessage>());
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
         var page = (await client.ListParkedAsync(new ListMessagesRequest { Stream = "$ce-orders", Name = "billing", After = 7, Limit = 2 }, cancellationToken: TestContext.Current.CancellationToken)).Messages;
         var byDefault = (await client.ListParkedAsync(new ListMessagesRequest { Stream = "$ce-orders", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken)).Messages;
-        var tooMany = await Should.ThrowAsync<RpcException>(async () => await client.ListParkedAsync(new ListMessagesRequest { Stream = "$ce-orders", Name = "billing", Limit = PersistentSubscriptionsService.MaxPageSize + 1 }, cancellationToken: TestContext.Current.CancellationToken));
+        var tooMany = await Should.ThrowAsync<RpcException>(async () => await client.ListParkedAsync(new ListMessagesRequest { Stream = "$ce-orders", Name = "billing", Limit = PersistentSubscriptionManager.MaxPageSize + 1 }, cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         var message = page.ShouldHaveSingleItem();

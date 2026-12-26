@@ -5,7 +5,7 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Grpc;
 
-/// <summary>The translation of the sequencer's states into the statuses and reasons the contract promises.</summary>
+/// <summary>The translation of the shared exceptions into the statuses and reasons the contract promises.</summary>
 public sealed class NightingaleErrorsTests
 {
     [Fact]
@@ -22,5 +22,44 @@ public sealed class NightingaleErrorsTests
         faulted.ShouldBeTrue();
         whenFaulted!.StatusCode.ShouldBe(StatusCode.Unavailable);
         whenFaulted.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["cause"].ShouldBe("the batch timed out");
+    }
+
+    [Fact]
+    public void TryTranslate_WhenAPersistentSubscriptionRefuses_ShouldGiveTheReasonAndNameWhatTheRefusalNames()
+    {
+        // Arrange
+        Exception[] refusals =
+        [
+            new PersistentSubscriptionExistsException("orders-1", "billing"),
+            new PersistentSubscriptionNotFoundException("orders-1", "billing"),
+            new PersistentSubscriptionUpdatedException("orders-1", "billing"),
+            new ParkedMessageNotFoundException("orders-1", "billing", 9),
+        ];
+
+        // Act
+        var statuses = refusals.Select(refusal => NightingaleErrors.TryTranslate(refusal, out var status) ? status : null).ToList();
+
+        // Assert
+        statuses.Select(status => status?.StatusCode).ShouldBe([StatusCode.AlreadyExists, StatusCode.NotFound, StatusCode.Aborted, StatusCode.NotFound]);
+        statuses.Select(status => status?.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason).ShouldBe(["PERSISTENT_SUBSCRIPTION_EXISTS", "PERSISTENT_SUBSCRIPTION_NOT_FOUND", "PERSISTENT_SUBSCRIPTION_UPDATED", "PARKED_MESSAGE_NOT_FOUND"]);
+        foreach (var info in statuses.Select(status => status!.GetRpcStatus()!.GetDetail<ErrorInfo>()))
+        {
+            info.Metadata["stream"].ShouldBe("orders-1");
+            info.Metadata["persistent_subscription"].ShouldBe("billing");
+        }
+
+        statuses[3]!.GetRpcStatus()!.GetDetail<ErrorInfo>().Metadata["position"].ShouldBe("9");
+    }
+
+    [Fact]
+    public void TryTranslate_WhenTheStoreHasNoOrdinals_ShouldGiveTheReasonAndNameTheStream()
+    {
+        // Act
+        var translated = NightingaleErrors.TryTranslate(new OrdinalsNotEnabledException("$ce-orders"), out var status);
+
+        // Assert
+        translated.ShouldBeTrue();
+        status!.StatusCode.ShouldBe(StatusCode.FailedPrecondition);
+        status.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["stream"].ShouldBe("$ce-orders");
     }
 }

@@ -326,6 +326,21 @@ public sealed class ExceptionTests
         sut.InnerException.ShouldBeSameAs(cause);
     }
 
+    [Fact]
+    public void ParkedMessageNotFound_WhenGivenThePosition_ShouldCarryItAndSayIt()
+    {
+        // Act
+        var known = new ParkedMessageNotFoundException(Stream, Name, 9);
+        var unknown = new ParkedMessageNotFoundException(Stream, Name);
+
+        // Assert
+        known.Position.ShouldBe(9);
+        known.Message.ShouldContain("position 9");
+        known.Stream.ShouldBe(Stream);
+        known.PersistentSubscription.ShouldBe(Name);
+        unknown.Position.ShouldBeNull();
+    }
+
     private static Exception Create(Type type, params object[] arguments) =>
         (Exception)Activator.CreateInstance(type, arguments)!;
 

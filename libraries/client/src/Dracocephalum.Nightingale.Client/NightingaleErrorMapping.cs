@@ -61,7 +61,9 @@ internal static class NightingaleErrorMapping
             ErrorReason.ConsumerLimitReached => new ConsumerLimitReachedException(stream, info.GetText("persistent_subscription")),
             ErrorReason.AppendSizeExceeded => new AppendSizeExceededException(stream, (int)info.GetNumber("limit", 0)),
             ErrorReason.PersistentSubscriptionUpdated => new PersistentSubscriptionUpdatedException(stream, info.GetText("persistent_subscription")),
-            ErrorReason.ParkedMessageNotFound => new ParkedMessageNotFoundException(stream, info.GetText("persistent_subscription")),
+            ErrorReason.ParkedMessageNotFound => info.Metadata.ContainsKey("position")
+                ? new ParkedMessageNotFoundException(stream, info.GetText("persistent_subscription"), info.GetNumber("position", -1))
+                : new ParkedMessageNotFoundException(stream, info.GetText("persistent_subscription")),
             ErrorReason.OrdinalsNotEnabled => new OrdinalsNotEnabledException(stream),
             ErrorReason.SequencerDisabled => new OrdinalSequencerDisabledException(),
             ErrorReason.SequencerFaulted => new OrdinalSequencerFaultedException(info.GetText("cause")),
