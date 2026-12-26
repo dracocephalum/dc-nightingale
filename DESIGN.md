@@ -793,9 +793,11 @@ service. Credentials, tenants and persistent subscriptions are managed the
 same way: `CredentialManager`, `TenantManager` and
 `PersistentSubscriptionManager` hold every rule and know no transport, each
 made for the call it serves, and the gRPC service of each parses the wire
-and writes the answer back. A consumer's connection to a persistent
-subscription is the exception for now: its lease and its host are still
-worked by the gRPC service's read (`TODO.md`). A header that is
+and writes the answer back. A consumer is connected by the manager too:
+it takes the subscription's lease, starts the subscription in the instance
+for its first consumer and stops it after its last, and hands back a
+`PersistentSubscriptionConnection`, which the gRPC read carries, events
+out and acknowledgements in. A header that is
 neither a tenant's id nor the wildcard is refused as the call is taken in,
 whatever the call goes on to ask.
 

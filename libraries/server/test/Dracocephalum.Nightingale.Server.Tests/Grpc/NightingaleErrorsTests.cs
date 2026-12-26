@@ -62,4 +62,21 @@ public sealed class NightingaleErrorsTests
         status!.StatusCode.ShouldBe(StatusCode.FailedPrecondition);
         status.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["stream"].ShouldBe("$ce-orders");
     }
+
+    [Fact]
+    public void TryTranslate_WhenAPersistentSubscriptionIsFull_ShouldGiveTheReasonAndTheLimit()
+    {
+        // Act
+        var translated = NightingaleErrors.TryTranslate(new ConsumerLimitReachedException("orders-1", "billing", 2), out var status);
+        var unknown = NightingaleErrors.TryTranslate(new ConsumerLimitReachedException("orders-1", "billing"), out _);
+
+        // Assert
+        translated.ShouldBeTrue();
+        unknown.ShouldBeFalse();
+        status!.StatusCode.ShouldBe(StatusCode.ResourceExhausted);
+        var info = status.GetRpcStatus()!.GetDetail<ErrorInfo>();
+        info.Reason.ShouldBe("CONSUMER_LIMIT_REACHED");
+        info.Metadata["persistent_subscription"].ShouldBe("billing");
+        info.Metadata["limit"].ShouldBe("2");
+    }
 }

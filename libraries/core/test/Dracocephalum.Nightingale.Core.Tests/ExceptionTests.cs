@@ -341,6 +341,21 @@ public sealed class ExceptionTests
         unknown.Position.ShouldBeNull();
     }
 
+    [Fact]
+    public void ConsumerLimitReached_WhenGivenTheLimit_ShouldCarryItAndSayIt()
+    {
+        // Act
+        var known = new ConsumerLimitReachedException(Stream, Name, 2);
+        var unknown = new ConsumerLimitReachedException(Stream, Name);
+
+        // Assert
+        known.Limit.ShouldBe(2);
+        known.Message.ShouldContain("the 2 consumer(s)");
+        known.Stream.ShouldBe(Stream);
+        known.PersistentSubscription.ShouldBe(Name);
+        unknown.Limit.ShouldBeNull();
+    }
+
     private static Exception Create(Type type, params object[] arguments) =>
         (Exception)Activator.CreateInstance(type, arguments)!;
 

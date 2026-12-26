@@ -263,6 +263,8 @@ internal static class NightingaleErrors
             PersistentSubscriptionNotFoundException missing => PersistentSubscriptionNotFound(missing.Stream, missing.PersistentSubscription),
             ParkedMessageNotFoundException { Position: { } position } parked => ParkedMessageNotFound(parked.Stream, parked.PersistentSubscription, position),
 
+            ConsumerLimitReachedException { Limit: { } limit } full => ConsumerLimitReached(full.Stream, full.PersistentSubscription, limit),
+
             // What a running persistent subscription ends its consumers with when its settings change under them.
             PersistentSubscriptionUpdatedException updated => PersistentSubscriptionUpdated(updated.Stream, updated.PersistentSubscription),
 

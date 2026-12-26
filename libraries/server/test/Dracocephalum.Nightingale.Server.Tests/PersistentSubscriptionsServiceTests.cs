@@ -549,7 +549,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         handedOver[0].Event.RetryCount.ShouldBe(0, "a consumer leaving is not the event's fault");
 
         // One lease for the two, taken when the first arrived and given back when the last left.
-        A.CallTo(() => _subscriptions.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), me, A<Uri?>._, PersistentSubscriptionsService.LeaseDuration, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), me, A<Uri?>._, PersistentSubscriptionManager.LeaseDuration, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         await released;
         A.CallTo(() => _subscriptions.ReleaseLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(definition.Id), me, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => _subscriptions.SaveLiveAsync(definition.Id, null, A<string>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
@@ -580,7 +580,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         messages[1].Event.Event.Revision.ShouldBe(0);
         messages[1].Event.RetryCount.ShouldBe(0);
         messages[2].Event.Event.Revision.ShouldBe(1);
-        A.CallTo(() => _subscriptions.AcquireLeaseAsync(A<string>.That.StartsWith("persistent-subscription:"), A<string>._, A<Uri?>._, PersistentSubscriptionsService.LeaseDuration, A<CancellationToken>._)).MustHaveHappened();
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(A<string>.That.StartsWith("persistent-subscription:"), A<string>._, A<Uri?>._, PersistentSubscriptionManager.LeaseDuration, A<CancellationToken>._)).MustHaveHappened();
     }
 
     [Fact]

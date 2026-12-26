@@ -1,6 +1,7 @@
 using Dracocephalum.Nightingale.Server.Auth;
 using Dracocephalum.Nightingale.Server.Subscriptions;
 using FakeItEasy;
+using Microsoft.AspNetCore.Hosting.Server;
 using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
@@ -23,6 +24,9 @@ public sealed class PersistentSubscriptionManagerTests
     public PersistentSubscriptionManagerTests()
     {
         A.CallTo(() => _subscriptions.LeaseHolderAsync(A<string>._, A<CancellationToken>._)).Returns((LeaseHolder?)null);
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).Returns((LeaseHolder?)null);
+        A.CallTo(() => _subscriptions.DueAsync(A<Guid>._, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(new List<SubscriptionOutboxMessage>());
+        A.CallTo(() => _subscriptions.SaveLiveAsync(A<Guid>._, A<PersistentSubscriptionLive?>._, A<string>._, A<CancellationToken>._)).Returns(true);
     }
 
     [Fact]
@@ -300,21 +304,107 @@ public sealed class PersistentSubscriptionManagerTests
         refusal.Message.ShouldContain("at most 1000");
     }
 
+    [Fact]
+    public async Task ConnectAsync_WhenThePersistentSubscriptionIsMissing_ShouldRefuseAndTakeNoLease()
+    {
+        // Arrange
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns((PersistentSubscriptionDefinition?)null);
+
+        // Act
+        var missing = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(async () => await As(Ops).ConnectAsync("orders-1", "billing", null, TestContext.Current.CancellationToken));
+
+        // Assert
+        missing.PersistentSubscription.ShouldBe("billing");
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task ConnectAsync_WhenAnotherInstanceHoldsTheLease_ShouldRefuseNamingItAndLeaveNoSeatBehind()
+    {
+        // Arrange
+        Define("orders-1");
+        var elsewhere = new LeaseHolder("another", new Uri("https://node-2.example:5001"));
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(A<string>._, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).Returns(elsewhere);
+
+        // Act: twice, so that a seat the first left behind would show as a wait that never ends.
+        var first = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(async () => await As(Ops).ConnectAsync("orders-1", "billing", null, TestContext.Current.CancellationToken));
+        var second = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(async () => await As(Ops).ConnectAsync("orders-1", "billing", null, TestContext.Current.CancellationToken));
+
+        // Assert
+        first.Owner.ShouldBe("another");
+        first.Address.ShouldBe(elsewhere.Address);
+        second.Owner.ShouldBe("another");
+        A.CallTo(() => _subscriptions.ReleaseLeaseAsync(A<string>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task ConnectAsync_ShouldRunTheSubscriptionUnderItsLeaseUntilTheLastConsumerLeaves()
+    {
+        // Arrange
+        var definition = Define("orders-1", PersistentSubscriptionSettings.Default with { MaxSubscriberCount = 1 });
+        var lease = PersistentSubscriptionDefinition.GetLeaseName(definition.Id);
+        PersistentSubscriptionLive? written = null;
+        A.CallTo(() => _subscriptions.SaveLiveAsync(definition.Id, A<PersistentSubscriptionLive?>.That.Matches(live => live != null), _registry.InstanceId, A<CancellationToken>._))
+            .Invokes((Guid _, PersistentSubscriptionLive? live, string _, CancellationToken _) => written ??= live)
+            .Returns(true);
+
+        // Act
+        var connection = await As(Ops).ConnectAsync("orders-1", "billing", null, TestContext.Current.CancellationToken);
+        var full = await Should.ThrowAsync<ConsumerLimitReachedException>(async () => await As(Ops).ConnectAsync("orders-1", "billing", null, TestContext.Current.CancellationToken));
+        var runningWhileConnected = _registry.Describe(definition.Id) is not null;
+        await connection.DisposeAsync();
+        await connection.DisposeAsync();
+
+        // Assert
+        connection.ConsumerId.ShouldNotBe(Guid.Empty);
+        connection.Checkpoint.ShouldBeNull();
+        connection.PositionKind.ShouldBe(StreamPositionKind.Revision);
+        full.Limit.ShouldBe(1);
+        runningWhileConnected.ShouldBeTrue();
+        _registry.Describe(definition.Id).ShouldBeNull();
+        written.ShouldNotBeNull().Consumers.ShouldHaveSingleItem().BufferSize.ShouldBe(PersistentSubscriptionManager.DefaultConsumerBufferSize);
+        A.CallTo(() => _subscriptions.AcquireLeaseAsync(lease, _registry.InstanceId, A<Uri?>._, PersistentSubscriptionManager.LeaseDuration, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.SaveLiveAsync(definition.Id, null, _registry.InstanceId, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.ReleaseLeaseAsync(lease, _registry.InstanceId, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task Connection_WhenGivenMoreIdsThanOneAcknowledgementCarries_ShouldRefuseTheArgument()
+    {
+        // Arrange
+        Define("orders-1");
+        var ids = Enumerable.Range(0, PersistentSubscriptionConnection.MaxIdsPerAcknowledgement + 1).Select(_ => Guid.NewGuid()).ToList();
+        await using var connection = await As(Ops).ConnectAsync("orders-1", "billing", 5, TestContext.Current.CancellationToken);
+
+        // Act
+        var acknowledged = await Should.ThrowAsync<ArgumentException>(async () => await connection.AcknowledgeAsync(ids));
+        var refused = await Should.ThrowAsync<ArgumentException>(async () => await connection.RefuseAsync(ids, NackAction.Park, "no"));
+
+        // Assert
+        acknowledged.Message.ShouldContain("At most 2000 ids");
+        refused.Message.ShouldContain("At most 2000 ids");
+    }
+
     /// <summary>The manager as one call has it: made for the call, whose caller it is asked about.</summary>
     private PersistentSubscriptionManager As(NightingalePrincipal caller)
     {
         var call = new CallContext(new Authorizer());
         call.Open(caller, TenantSelection.None);
-        return new PersistentSubscriptionManager(call, new TenantStores(_store, _subscriptions, _tail), _registry, TimeProvider.System);
+        var stores = new TenantStores(_store, _subscriptions, _tail);
+        return new PersistentSubscriptionManager(call, stores, _registry, new StreamRouters(stores), new InstanceAddress(new TestOptions(), A.Fake<IServer>()), TimeProvider.System);
     }
 
     /// <summary>A subscription named billing that the store holds on a stream.</summary>
-    private PersistentSubscriptionDefinition Define(string stream)
+    private PersistentSubscriptionDefinition Define(string stream, PersistentSubscriptionSettings? settings = null)
     {
         StreamPosition end = StreamPosition.End;
         var start = end.ToKind(StreamDescriptor.Parse(stream).PositionKind);
-        var definition = new PersistentSubscriptionDefinition(stream, "billing", PersistentSubscriptionSettings.Default with { Start = start }, -1);
+        var definition = new PersistentSubscriptionDefinition(stream, "billing", (settings ?? PersistentSubscriptionSettings.Default) with { Start = start }, -1);
         A.CallTo(() => _subscriptions.GetAsync(stream, "billing", A<CancellationToken>._)).Returns(definition);
         return definition;
+    }
+
+    private sealed class TestOptions : NightingaleOptionsBase
+    {
     }
 }

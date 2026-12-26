@@ -4,8 +4,9 @@ namespace Dracocephalum.Nightingale.Server.Subscriptions;
 
 /// <summary>
 /// Manages persistent subscriptions, for whichever transport carries the request: creating,
-/// changing and deleting one, saying how it stands, and replaying, skipping and listing what it
-/// has parked. Every call is one that manages the streams of its tenant. A refusal is one of the
+/// changing and deleting one, saying how it stands, replaying, skipping and listing what it has
+/// parked, and connecting a consumer to one. A call that manages one is allowed as managing the
+/// streams of its tenant, and a consumer as writing to them: it moves a checkpoint. A refusal is one of the
 /// shared exceptions; a request that is not well formed is an <see cref="ArgumentException"/>
 /// that says what is wrong with it. What only the instance that runs a subscription can do or
 /// say is refused elsewhere with <see cref="PersistentSubscriptionOwnedElsewhereException"/>,
@@ -14,9 +15,14 @@ namespace Dracocephalum.Nightingale.Server.Subscriptions;
 /// <param name="call">The call the manager serves, which is asked whether it may and says which tenant it works in.</param>
 /// <param name="stores">The backend's stores and tails, one per tenant.</param>
 /// <param name="registry">The subscriptions live in this instance.</param>
+/// <param name="routers">The routers a subscription on a plain stream takes its live events through, one per tenant.</param>
+/// <param name="address">Where this instance is reached, written with every lease it takes.</param>
 /// <param name="timeProvider">The clock.</param>
-internal sealed class PersistentSubscriptionManager(CallContext call, ITenantStores stores, PersistentSubscriptionRegistry registry, TimeProvider timeProvider)
+internal sealed class PersistentSubscriptionManager(CallContext call, ITenantStores stores, PersistentSubscriptionRegistry registry, StreamRouters routers, InstanceAddress address, TimeProvider timeProvider)
 {
+    /// <summary>How long a subscription's lease lasts; it is renewed at a third of this.</summary>
+    public static readonly TimeSpan LeaseDuration = TimeSpan.FromSeconds(30);
+
     /// <summary>The most characters a persistent subscription's name has.</summary>
     public const int MaxNameLength = 250;
 
@@ -25,6 +31,9 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
 
     /// <summary>The most parked or outbox messages one listing returns.</summary>
     public const int MaxPageSize = 1000;
+
+    /// <summary>How many delivered, unacknowledged events a consumer holds at once when it names no number.</summary>
+    public const int DefaultConsumerBufferSize = 10;
 
     /// <summary>Refuses a name no persistent subscription has.</summary>
     /// <param name="name">The name as given.</param>
@@ -336,6 +345,171 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
         > MaxPageSize => throw new ArgumentException($"A page holds at most {MaxPageSize} messages."),
         _ => asked,
     };
+
+    /// <summary>
+    /// Connects a consumer to a persistent subscription. The subscription runs once in this
+    /// instance, shared by its consumers here: the first to connect starts it, under its lease,
+    /// the others join it, and the last to leave stops it.
+    /// </summary>
+    /// <param name="stream">The stream, <c>$all</c>, or a virtual stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="bufferSize">How many delivered, unacknowledged events the consumer holds at once; <see langword="null"/> for <see cref="DefaultConsumerBufferSize"/>.</param>
+    /// <param name="cancellationToken">A token to cancel the connecting; the connection, once made, is ended by disposing it.</param>
+    /// <returns>The connection; dispose it when the consumer leaves.</returns>
+    /// <exception cref="PersistentSubscriptionNotFoundException">No subscription with that name is on the stream.</exception>
+    /// <exception cref="OrdinalSequencerException">The subscription counts in ordinals, and the sequence is not being numbered.</exception>
+    /// <exception cref="ConsumerLimitReachedException">The subscription has as many consumers here as it allows.</exception>
+    /// <exception cref="PersistentSubscriptionOwnedElsewhereException">Another instance runs the subscription.</exception>
+    public async Task<PersistentSubscriptionConnection> ConnectAsync(string stream, string name, int? bufferSize, CancellationToken cancellationToken)
+    {
+        var room = bufferSize ?? DefaultConsumerBufferSize;
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(room, nameof(bufferSize));
+        var subscriptions = stores.GetPersistentSubscriptions(await call.AuthorizeAsync(Permission.WriteEvents, cancellationToken).ConfigureAwait(false));
+
+        // Which names are the same subscription is the store's to say, under whatever collation it has:
+        // a case-insensitive database answers "Billing" with the subscription created as "billing". From
+        // here on the subscription is its id, which the registry, the lease, the parked rows and the
+        // outbox go by, and its names are the ones in its own row.
+        var definition = await GetDefinitionAsync(subscriptions, stream, name, cancellationToken).ConfigureAwait(false);
+
+        // A subscription numbered by ordinal delivers nothing while its sequence is not numbered: refused
+        // with the reason, as a subscription by ordinal is. One that stops later ends its
+        // consumers with the reason through the subscription's own failure.
+        if (definition.GetPositionKind() == StreamPositionKind.Ordinal && stores.GetTail(TenantScope.OfStoreTenant(definition.TenantId)).NumberingStopped is { } stopped)
+        {
+            throw stopped;
+        }
+
+        var seat = await registry.JoinAsync(definition.Id, definition.Settings.MaxSubscriberCount, cancellationToken).ConfigureAwait(false)
+            ?? throw new ConsumerLimitReachedException(definition.Stream, definition.Name, definition.Settings.MaxSubscriberCount);
+        SubscriptionConsumer? consumer = null;
+        try
+        {
+            PersistentSubscriptionHost host;
+            if (seat.First)
+            {
+                try
+                {
+                    host = await StartAsync(definition, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception cause)
+                {
+                    seat.Failed(cause);
+                    throw;
+                }
+
+                seat.Started(host);
+            }
+            else
+            {
+                host = await seat.Host.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            var runtime = host.Runtime;
+            var joined = consumer = runtime.Join(room, call.Peer);
+
+            // Written now, so a listing shows the consumer as soon as it is connected, and again
+            // with every renewal of the lease. Refused, the lease is no longer this instance's,
+            // and the keeper's next renewal ends the connection with who owns the subscription.
+            _ = await GetPersistentSubscriptions(definition).SaveLiveAsync(definition.Id, runtime.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false);
+            return new PersistentSubscriptionConnection(runtime, joined, () => LeaveAsync(seat, joined));
+        }
+        catch
+        {
+            await LeaveAsync(seat, consumer).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    /// <summary>Starts a subscription in this instance, under its lease.</summary>
+    private async Task<PersistentSubscriptionHost> StartAsync(PersistentSubscriptionDefinition definition, CancellationToken cancellationToken)
+    {
+        // Refused with the owner's address: the client goes there itself, the way the reference
+        // client follows a not-leader answer.
+        var tenant = TenantScope.OfStoreTenant(definition.TenantId);
+        var lease = PersistentSubscriptionDefinition.GetLeaseName(definition.Id);
+        var owner = await GetPersistentSubscriptions(definition).AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
+        if (owner is not null)
+        {
+            throw new PersistentSubscriptionOwnedElsewhereException(definition.Stream, definition.Name, owner.Owner, owner.Address);
+        }
+
+        // The stores of the subscription's own tenant; the call that starts it may be another tenant's admin.
+        var runtime = new PersistentSubscriptionRuntime(stores.GetStreams(tenant), stores.GetTail(tenant), routers.For(tenant), GetPersistentSubscriptions(definition), registry.InstanceId, timeProvider, definition);
+        return new PersistentSubscriptionHost(definition, runtime, (live, token) => KeepAsync(live, definition, lease, token));
+    }
+
+    /// <summary>Renews the lease, redelivers what timed out and writes how the subscription stands, on a cadence tied to the message timeout.</summary>
+    private async Task KeepAsync(PersistentSubscriptionRuntime live, PersistentSubscriptionDefinition definition, string lease, CancellationToken cancellationToken)
+    {
+        var subscriptions = GetPersistentSubscriptions(definition);
+        var interval = TimeSpan.FromTicks(Math.Min(definition.Settings.MessageTimeout.Ticks / 2, LeaseDuration.Ticks / 3));
+        while (true)
+        {
+            await Task.Delay(interval, timeProvider, cancellationToken).ConfigureAwait(false);
+            var owner = await subscriptions.AcquireLeaseAsync(lease, registry.InstanceId, address.Current, LeaseDuration, cancellationToken).ConfigureAwait(false);
+            if (owner is not null)
+            {
+                throw new PersistentSubscriptionOwnedElsewhereException(definition.Stream, definition.Name, owner.Owner, owner.Address);
+            }
+
+            await live.ExpireAsync().ConfigureAwait(false);
+            if (!await subscriptions.SaveLiveAsync(definition.Id, live.Describe(), registry.InstanceId, cancellationToken).ConfigureAwait(false))
+            {
+                // Refused between two renewals: the lease changed hands under the write.
+                throw await subscriptions.LeaseHolderAsync(lease, cancellationToken).ConfigureAwait(false) is { } holder
+                    ? new PersistentSubscriptionOwnedElsewhereException(definition.Stream, definition.Name, holder.Owner, holder.Address)
+                    : new PersistentSubscriptionOwnedElsewhereException(definition.Stream, definition.Name);
+            }
+        }
+    }
+
+    /// <summary>Gives a consumer's place back, and stops the subscription here when it was the last.</summary>
+    private async ValueTask LeaveAsync(PersistentSubscriptionSeat seat, SubscriptionConsumer? consumer)
+    {
+        if (consumer is not null && seat.Host.IsCompletedSuccessfully)
+        {
+            seat.Host.Result.Runtime.Leave(consumer);
+        }
+
+        if (!registry.Leave(seat))
+        {
+            return;
+        }
+
+        try
+        {
+            if (seat.Host.IsCompletedSuccessfully)
+            {
+                await StopAsync(seat.Host.Result).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            registry.Closed(seat);
+        }
+    }
+
+    /// <summary>Stops a subscription in this instance: its last consumer has left.</summary>
+    private async Task StopAsync(PersistentSubscriptionHost host)
+    {
+        try
+        {
+            await host.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            // Cleared before the lease goes, so the row never says a consumer is connected under
+            // no lease; an instance that dies first leaves it, and readers go by the lease.
+            var subscriptions = GetPersistentSubscriptions(host.Definition);
+            _ = await subscriptions.SaveLiveAsync(host.Definition.Id, null, registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
+            await subscriptions.ReleaseLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(host.Definition.Id), registry.InstanceId, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The subscription repository of a subscription's own tenant.</summary>
+    private IPersistentSubscriptionRepository GetPersistentSubscriptions(PersistentSubscriptionDefinition definition) =>
+        stores.GetPersistentSubscriptions(TenantScope.OfStoreTenant(definition.TenantId));
 
     private static void Validate(PersistentSubscriptionSettings settings)
     {

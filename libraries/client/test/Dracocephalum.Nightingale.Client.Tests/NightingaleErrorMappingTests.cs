@@ -84,6 +84,19 @@ public sealed class NightingaleErrorMappingTests
     }
 
     [Fact]
+    public void ToException_WhenAPersistentSubscriptionIsFull_ShouldCarryTheLimit()
+    {
+        // Arrange
+        var failure = Failure(StatusCode.ResourceExhausted, "CONSUMER_LIMIT_REACHED", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("limit", "2"));
+
+        // Act
+        var mapped = NightingaleErrorMapping.ToException(failure);
+
+        // Assert
+        mapped.ShouldBeOfType<ConsumerLimitReachedException>().Limit.ShouldBe(2);
+    }
+
+    [Fact]
     public void ToException_WhenNoMessageIsParkedAtAPosition_ShouldCarryThePosition()
     {
         // Arrange
