@@ -26,7 +26,7 @@ public sealed class StreamMetadataTests(SharedRun.Fixture fixture)
         report.FirstSet.ShouldBe(0);
         report.ReadBeforeAppend.ShouldBe(ReadState.StreamNotFound);
         report.ConflictActualRevision.ShouldBe(0);
-        report.Final.Revision.ShouldBe(1);
+        report.Final.ExpectedState.ShouldBe(StreamState.StreamRevision(1));
         report.Final.Metadata.MaxAge.ShouldBe(TimeSpan.FromDays(30));
         report.Final.Metadata.MaxCount.ShouldBe(10);
         report.Final.Metadata.Custom.ShouldNotBeNull()["owner"].ShouldNotBeNull().GetValue<string>().ShouldBe("billing");

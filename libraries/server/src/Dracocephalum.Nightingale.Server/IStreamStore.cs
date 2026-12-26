@@ -244,7 +244,7 @@ internal interface IStreamStore
     /// </summary>
     /// <param name="stream">The plain stream's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The metadata and the metadata stream's revision, revision -1 and no settings when it was never set; after a reset, whether the stream is still reset, and its truncation as the revision it continues from.</returns>
+    /// <returns>The metadata and what the next set expects of the metadata stream, no stream and no settings when it was never set; after a reset, whether the stream is still reset, and its truncation as the revision it continues from.</returns>
     Task<StreamMetadataResult> GetStreamMetadataAsync(string stream, CancellationToken cancellationToken);
 
     /// <summary>

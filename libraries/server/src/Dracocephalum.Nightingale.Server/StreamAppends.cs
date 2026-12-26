@@ -8,15 +8,15 @@ namespace Dracocephalum.Nightingale.Server;
 /// </summary>
 internal static class StreamAppends
 {
-    /// <summary>Whether an expected state holds against a stream's last revision, -1 when it has no events.</summary>
+    /// <summary>Whether an expected state holds against a stream's last revision, none when it has no events.</summary>
     /// <param name="expected">What the caller asserted.</param>
-    /// <param name="actual">The stream's last revision, or -1.</param>
+    /// <param name="actual">The stream's last revision, or <see langword="null"/>.</param>
     /// <returns>Whether it holds.</returns>
-    public static bool Holds(StreamState expected, long actual) =>
+    public static bool Holds(StreamState expected, long? actual) =>
         expected == StreamState.Any
-        || (expected == StreamState.NoStream && actual < 0)
-        || (expected == StreamState.StreamExists && actual >= 0)
-        || (expected.HasRevision && expected.ToInt64() == actual);
+        || (expected == StreamState.NoStream && actual is null)
+        || (expected == StreamState.StreamExists && actual is not null)
+        || (expected.Revision is { } revision && revision == actual);
 
     /// <summary>
     /// Every problem with a request, in the order the parts were given, each naming its part: no

@@ -109,7 +109,7 @@ public sealed class AppendToStreamsTests(SqlServerTestDatabase database)
         // Assert: the checks are numbered after the appends; the stream written is untouched by
         // the refused append, and neither checked stream was written by either.
         holding.ShouldHaveSingleItem().Revision.ShouldBe(0);
-        refused.Conflicts.ShouldBe([new StreamConflict(2, unused, StreamState.StreamExists, -1), new StreamConflict(3, ledger + "-x", StreamState.StreamRevision(4), -1)]);
+        refused.Conflicts.ShouldBe([new StreamConflict(2, unused, StreamState.StreamExists, null), new StreamConflict(3, ledger + "-x", StreamState.StreamRevision(4), null)]);
         (await sut.ReadAsync(written, Direction.Forwards, null, 10, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events.Count.ShouldBe(1);
         (await sut.ReadAsync(ledger, Direction.Forwards, null, 10, TestContext.Current.CancellationToken)).ShouldNotBeNull().Events.Count.ShouldBe(1);
     }

@@ -23,7 +23,8 @@ enum ErrorReason {
   ERROR_REASON_STREAM_DELETED = 2;
 
   // FAILED_PRECONDITION. The expected revision did not match. metadata:
-  // stream, expected, actual (actual is -1 when the stream does not exist).
+  // stream, expected, actual (actual is left out when the stream does not
+  // exist).
   ERROR_REASON_REVISION_CONFLICT = 3;
 
   // INVALID_ARGUMENT. Empty, too long, or reserved and none of the reserved
@@ -131,6 +132,6 @@ message AppendConflict {
   // What the caller asserted: a revision, or one of the ExpectedRevision
   // values.
   sint64 expected_revision = 3;
-  // The stream's revision, -1 when it does not exist.
-  sint64 actual_revision = 4;
+  // The stream's revision; unset when it does not exist.
+  optional sint64 actual_revision = 4;
 }

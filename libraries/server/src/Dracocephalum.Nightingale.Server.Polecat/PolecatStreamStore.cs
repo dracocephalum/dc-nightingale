@@ -67,7 +67,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         {
             return await AppendOnceAsync(stream, expected, events, cancellationToken).ConfigureAwait(false);
         }
-        catch (RevisionConflictException conflict) when (expected == StreamState.NoStream && conflict.ActualRevision >= 0 && _streams is not null && !StreamNames.TryParseMetadataStream(stream, out _))
+        catch (RevisionConflictException conflict) when (expected == StreamState.NoStream && conflict.ActualRevision is not null && _streams is not null && !StreamNames.TryParseMetadataStream(stream, out _))
         {
             return await RecreateAsync(stream, events, conflict, cancellationToken).ConfigureAwait(false);
         }
@@ -85,16 +85,16 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
     private async Task<AppendResult> RecreateAsync(string stream, IReadOnlyList<EventData> events, RevisionConflictException conflict, CancellationToken cancellationToken)
     {
         var state = await RequireStreams(stream).ReadMetadataStateAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (state.ContinuesFrom is not { } continuesFrom)
+        if (state.ContinuesFrom is not { } continuesFrom || conflict.ActualRevision is not { } actual)
         {
             throw conflict;
         }
 
-        if (continuesFrom == conflict.ActualRevision + 1)
+        if (continuesFrom == actual + 1)
         {
             try
             {
-                return await AppendOnceAsync(stream, StreamState.StreamRevision(conflict.ActualRevision), events, cancellationToken).ConfigureAwait(false);
+                return await AppendOnceAsync(stream, StreamState.StreamRevision(actual), events, cancellationToken).ConfigureAwait(false);
             }
             catch (RevisionConflictException retried)
             {
@@ -102,7 +102,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
             }
         }
 
-        if (continuesFrom <= conflict.ActualRevision)
+        if (continuesFrom <= actual)
         {
             try
             {
@@ -152,7 +152,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
             var state = await session.Events.FetchStreamStateAsync(stream, cancellationToken).ConfigureAwait(false);
             if (state is null || state.Version == 0)
             {
-                throw new RevisionConflictException(stream, expected, -1);
+                throw new RevisionConflictException(stream, expected, null);
             }
 
             if (state.IsArchived)
@@ -392,7 +392,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
                 throw new StreamDeletedException(stream);
             }
 
-            if (state.StreamLast < 0 && state.MetadataRevision < 0)
+            if (state.StreamLast is null && state.MetadataRevision is null)
             {
                 throw new StreamNotFoundException(stream);
             }
@@ -402,9 +402,9 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
             // The reference's reset replaces the metadata as a whole with its mark. A stream with no
             // events has nothing to hide, and its first append starts at 0 whatever the mark, so
             // what is left of the reset is the metadata cleared.
-            var body = state.StreamLast < 0
-                ? StreamMetadata.Empty.ToJsonBytes()
-                : ResetMark.ToBody(StreamMetadata.Empty, -(state.StreamLast + 1));
+            var body = state.StreamLast is { } last
+                ? ResetMark.ToBody(StreamMetadata.Empty, -(last + 1))
+                : StreamMetadata.Empty.ToJsonBytes();
             try
             {
                 return await AppendMetadataAsync(stream, ToExpected(state.MetadataRevision), [body], cancellationToken).ConfigureAwait(false);
@@ -420,14 +420,14 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
     public async Task<StreamMetadataResult> GetStreamMetadataAsync(string stream, CancellationToken cancellationToken)
     {
         var state = await RequireStreams(stream).ReadMetadataStateAsync(stream, cancellationToken).ConfigureAwait(false);
-        if (state.MetadataRevision < 0)
+        if (state.MetadataRevision is not { } revision)
         {
-            return new StreamMetadataResult(stream, -1, StreamMetadata.Empty);
+            return new StreamMetadataResult(stream, StreamState.NoStream, StreamMetadata.Empty);
         }
 
         // The stored mark never leaves as stored: the truncation and the reset are reported apart.
         var metadata = state.ContinuesFrom is { } continuesFrom ? state.Metadata with { TruncateBefore = continuesFrom } : state.Metadata;
-        return new StreamMetadataResult(stream, state.MetadataRevision, metadata, state.IsReset);
+        return new StreamMetadataResult(stream, StreamState.StreamRevision(revision), metadata, state.IsReset);
     }
 
     /// <inheritdoc/>
@@ -468,7 +468,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         }
 
         return resets
-            ? [ResetMark.ToBody(metadata, state.StreamLast < 0 ? null : -(state.StreamLast + 1))]
+            ? [ResetMark.ToBody(metadata, -(state.StreamLast + 1))]
             : [ResetMark.ToBody(metadata, metadata.TruncateBefore)];
     }
 
@@ -485,16 +485,12 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         AppendAsync(StreamNames.ToMetadataStream(stream), expected, ToMetadataEvents(bodies), cancellationToken);
 
     /// <summary>The expected state of a stream found at a revision: that revision, or no stream when none was found.</summary>
-    private static StreamState ToExpected(long revision) => revision < 0 ? StreamState.NoStream : StreamState.StreamRevision(revision);
+    private static StreamState ToExpected(long? revision) => revision is { } found ? StreamState.StreamRevision(found) : StreamState.NoStream;
 
-    /// <summary>The expected state against a stream's last revision, -1 when it has no events.</summary>
-    private static void CheckExpectedOfAny(string stream, StreamState expected, long actual)
+    /// <summary>The expected state against a stream's last revision, none when it has no events.</summary>
+    private static void CheckExpectedOfAny(string stream, StreamState expected, long? actual)
     {
-        var holds = expected == StreamState.Any
-            || (expected == StreamState.NoStream && actual < 0)
-            || (expected == StreamState.StreamExists && actual >= 0)
-            || (expected.HasRevision && expected.ToInt64() == actual);
-        if (!holds)
+        if (!StreamAppends.Holds(expected, actual))
         {
             throw new RevisionConflictException(stream, expected, actual);
         }
@@ -532,7 +528,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
     {
         await using var session = store.QuerySession(ToSessionOptions(RequireTenant(stream)));
         var state = await session.Events.FetchStreamStateAsync(stream, cancellationToken).ConfigureAwait(false);
-        var actual = state is null ? -1 : state.Version - 1;
+        var actual = state is null ? null : PlainStreamReader.ToLastRevision(state.Version);
         if (state is null || (!expected.HasRevision && expected != StreamState.NoStream))
         {
             throw new RevisionConflictException(stream, expected, actual);

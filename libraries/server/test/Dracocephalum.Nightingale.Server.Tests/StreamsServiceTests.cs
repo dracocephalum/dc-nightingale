@@ -1255,9 +1255,9 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _store.GetStreamMetadataAsync("orders-1", A<CancellationToken>._))
-            .Returns(new StreamMetadataResult("orders-1", 2, new StreamMetadata { MaxCount = 5, Custom = new JsonObject { ["owner"] = "billing" } }));
+            .Returns(new StreamMetadataResult("orders-1", StreamState.StreamRevision(2), new StreamMetadata { MaxCount = 5, Custom = new JsonObject { ["owner"] = "billing" } }));
         A.CallTo(() => _store.GetStreamMetadataAsync("orders-2", A<CancellationToken>._))
-            .Returns(new StreamMetadataResult("orders-2", -1, StreamMetadata.Empty));
+            .Returns(new StreamMetadataResult("orders-2", StreamState.NoStream, StreamMetadata.Empty));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
@@ -1269,7 +1269,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         set.Metadata.MaxCount.ShouldBe(5);
         set.Metadata.HasTruncateBefore.ShouldBeFalse();
         set.Metadata.Custom.ToStringUtf8().ShouldBe("{\"owner\":\"billing\"}");
-        never.Revision.ShouldBe(-1);
+        never.HasRevision.ShouldBeFalse();
         never.Metadata.HasMaxCount.ShouldBeFalse();
         never.Metadata.Custom.IsEmpty.ShouldBeTrue();
         set.Reset.ShouldBeFalse();
@@ -1280,7 +1280,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _store.GetStreamMetadataAsync("orders-1", A<CancellationToken>._))
-            .Returns(new StreamMetadataResult("orders-1", 3, new StreamMetadata { TruncateBefore = 6 }, Reset: true));
+            .Returns(new StreamMetadataResult("orders-1", StreamState.StreamRevision(3), new StreamMetadata { TruncateBefore = 6 }, Reset: true));
         var client = new Streams.StreamsClient(_channel);
 
         // Act

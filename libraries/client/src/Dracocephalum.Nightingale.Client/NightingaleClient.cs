@@ -331,11 +331,11 @@ public sealed class NightingaleClient : IAsyncDisposable
 
     /// <summary>
     /// Reads a stream's metadata as last set. A stream whose metadata was never set answers with
-    /// revision -1 and <see cref="StreamMetadata.Empty"/>, whether or not it has events.
+    /// <see cref="StreamState.NoStream"/> and <see cref="StreamMetadata.Empty"/>, whether or not it has events.
     /// </summary>
     /// <param name="stream">The plain stream's name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The metadata, and the revision of the metadata stream that the next set expects.</returns>
+    /// <returns>The metadata, and the state of the metadata stream that the next set expects.</returns>
     /// <exception cref="ArgumentException">The server rejected the name.</exception>
     public async Task<StreamMetadataResult> GetStreamMetadataAsync(string stream, CancellationToken cancellationToken = default)
     {
@@ -343,7 +343,7 @@ public sealed class NightingaleClient : IAsyncDisposable
         return await NightingaleErrorMapping.CallAsync(async () =>
         {
             var response = await _streams.GetStreamMetadataAsync(new GetStreamMetadataRequest { Stream = stream }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new StreamMetadataResult(stream, response.Revision, response.Metadata.ToStreamMetadata(), response.Reset);
+            return new StreamMetadataResult(stream, response.HasRevision ? StreamState.StreamRevision(response.Revision) : StreamState.NoStream, response.Metadata.ToStreamMetadata(), response.Reset);
         }).ConfigureAwait(false);
     }
 

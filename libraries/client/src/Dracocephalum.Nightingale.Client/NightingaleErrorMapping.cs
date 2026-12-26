@@ -47,11 +47,11 @@ internal static class NightingaleErrorMapping
         return ErrorReasons.Parse(info.Reason) switch
         {
             ErrorReason.StreamConflicts when status!.GetDetail<AppendConflicts>() is { Conflicts.Count: > 0 } conflicts => new StreamConflictsException(
-                conflicts.Conflicts.Select(conflict => new StreamConflict(conflict.Index, conflict.Stream, StreamState.FromInt64(conflict.ExpectedRevision), conflict.ActualRevision)).ToList()),
+                conflicts.Conflicts.Select(conflict => new StreamConflict(conflict.Index, conflict.Stream, StreamState.FromInt64(conflict.ExpectedRevision), conflict.HasActualRevision ? conflict.ActualRevision : null)).ToList()),
             ErrorReason.RevisionConflict => new RevisionConflictException(
                 stream,
                 StreamState.FromInt64(info.GetNumber("expected", (long)ExpectedRevision.Any)),
-                info.GetNumber("actual", -1)),
+                info.GetNumberOrNull("actual")),
             ErrorReason.StreamDeleted => new StreamDeletedException(stream),
             ErrorReason.StreamNotFound => new StreamNotFoundException(stream),
             ErrorReason.DeletionDisabled => new DeletionDisabledException(exception.Status.Detail),
@@ -91,8 +91,10 @@ internal static class NightingaleErrorMapping
     private static Uri? GetAddress(this ErrorInfo info) =>
         info.Metadata.TryGetValue("address", out var text) && Uri.TryCreate(text, UriKind.Absolute, out var address) ? address : null;
 
-    private static long GetNumber(this ErrorInfo info, string key, long fallback) =>
+    private static long GetNumber(this ErrorInfo info, string key, long fallback) => info.GetNumberOrNull(key) ?? fallback;
+
+    private static long? GetNumberOrNull(this ErrorInfo info, string key) =>
         info.Metadata.TryGetValue(key, out var text) && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
             ? value
-            : fallback;
+            : null;
 }
