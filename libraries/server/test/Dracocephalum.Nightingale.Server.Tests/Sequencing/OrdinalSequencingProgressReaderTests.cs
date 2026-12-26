@@ -14,15 +14,15 @@ public sealed class OrdinalSequencingProgressReaderTests
     {
         // Arrange: the store's one sequence, which has no tenant, and two tenants' own.
         await _contexts.SeedAsync(
-            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = null, Position = 9 },
-            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "7", Position = 40 },
-            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "8", Position = 3 });
+            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = null, Sequence = 9 },
+            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "7", Sequence = 40 },
+            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "8", Sequence = 3 });
         var sut = new OrdinalSequencingProgressReader(_contexts);
 
         // Act
         var rows = await sut.ReadAsync([null, "8", "9"], TestContext.Current.CancellationToken);
 
         // Assert: a sequence never numbered has no row, and gets none here.
-        rows.Select(row => (row.TenantId, row.Position)).ShouldBe([(null, 9L), ("8", 3L)], ignoreOrder: true);
+        rows.Select(row => (row.TenantId, row.Sequence)).ShouldBe([(null, 9L), ("8", 3L)], ignoreOrder: true);
     }
 }

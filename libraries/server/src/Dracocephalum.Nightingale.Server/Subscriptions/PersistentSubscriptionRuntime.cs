@@ -272,9 +272,9 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
             }
         }
 
-        foreach (var position in toDequeue)
+        foreach (var sequence in toDequeue)
         {
-            await DequeueAsync(position).ConfigureAwait(false);
+            await DequeueAsync(sequence).ConfigureAwait(false);
         }
 
         await WriteCheckpointIfDueAsync(false, CancellationToken.None).ConfigureAwait(false);
@@ -328,9 +328,9 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
 
         arrived?.TrySetResult();
         await ParkAllAsync(toPark, reason).ConfigureAwait(false);
-        foreach (var position in toDequeue)
+        foreach (var sequence in toDequeue)
         {
-            await DequeueAsync(position).ConfigureAwait(false);
+            await DequeueAsync(sequence).ConfigureAwait(false);
         }
 
         await WriteCheckpointIfDueAsync(false, CancellationToken.None).ConfigureAwait(false);
@@ -504,8 +504,8 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     }
 
     /// <summary>Takes a message off the outbox, as a fenced write.</summary>
-    private async Task DequeueAsync(long position) =>
-        await RequireOwnedAsync(await _subscriptions.DequeueAsync(_definition.Id, position, _owner, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
+    private async Task DequeueAsync(long sequence) =>
+        await RequireOwnedAsync(await _subscriptions.DequeueAsync(_definition.Id, sequence, _owner, CancellationToken.None).ConfigureAwait(false)).ConfigureAwait(false);
 
     /// <summary>
     /// What a fenced write's answer means: refused, the lease is no longer this instance's, and
@@ -883,7 +883,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
                 var record = await ReadOneAsync(message, cancellationToken).ConfigureAwait(false);
                 if (record is null)
                 {
-                    await DequeueAsync(message.Position).ConfigureAwait(false);
+                    await DequeueAsync(message.Sequence).ConfigureAwait(false);
                     continue;
                 }
 
@@ -949,13 +949,13 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
 
         if (_stream.Shape == StreamShape.All)
         {
-            var page = await _store.ReadAllAsync(Direction.Forwards, message.Position, message.Position, 1, cancellationToken).ConfigureAwait(false);
+            var page = await _store.ReadAllAsync(Direction.Forwards, message.Sequence, message.Sequence, 1, cancellationToken).ConfigureAwait(false);
             return page.Count == 1 ? page[0] : null;
         }
 
         if (_stream.Shape == StreamShape.Virtual)
         {
-            var page = await _store.ReadVirtualAsync(_stream.Virtual, Direction.Forwards, message.Position, message.Position, 1, cancellationToken).ConfigureAwait(false);
+            var page = await _store.ReadVirtualAsync(_stream.Virtual, Direction.Forwards, message.Sequence, message.Sequence, 1, cancellationToken).ConfigureAwait(false);
             return page.Count == 1 ? page[0] : null;
         }
 

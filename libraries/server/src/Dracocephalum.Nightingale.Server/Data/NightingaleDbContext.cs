@@ -83,7 +83,7 @@ internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext
             parked.ToTable(nameof(SubscriptionParkedEvent));
             parked.HasKey(row => row.Id);
             parked.Property(row => row.Reason).HasMaxLength(1000);
-            parked.HasIndex(row => new { row.PersistentSubscriptionId, row.Position }).IsUnique();
+            parked.HasIndex(row => new { row.PersistentSubscriptionId, row.Sequence }).IsUnique();
             parked.HasOne<PersistentSubscription>().WithMany().HasForeignKey(row => row.PersistentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -92,7 +92,7 @@ internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext
             outbox.ToTable(nameof(SubscriptionOutboxEntry));
             outbox.HasKey(row => row.Id);
             outbox.Property(row => row.Reason).HasMaxLength(1000);
-            outbox.HasIndex(row => new { row.PersistentSubscriptionId, row.Position }).IsUnique();
+            outbox.HasIndex(row => new { row.PersistentSubscriptionId, row.Sequence }).IsUnique();
             outbox.HasOne<PersistentSubscription>().WithMany().HasForeignKey(row => row.PersistentSubscriptionId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -128,7 +128,7 @@ internal sealed class NightingaleDbContext(DbContextOptions<NightingaleDbContext
             // Raised by every instance and lowered by none: the position is the row's concurrency
             // token, so a write over one another instance has raised since it was read is refused
             // and taken again from what is there.
-            head.Property(row => row.Position).IsConcurrencyToken();
+            head.Property(row => row.Sequence).IsConcurrencyToken();
 
             // Unique with no filter, as the sequencer's progress: one null, the shared sequence's.
             head.HasIndex(row => row.TenantId).IsUnique().HasFilter(null);

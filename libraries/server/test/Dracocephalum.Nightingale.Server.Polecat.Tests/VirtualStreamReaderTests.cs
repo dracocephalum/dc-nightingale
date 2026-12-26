@@ -53,7 +53,7 @@ public sealed class VirtualStreamReaderTests
             Link(OrdinalLinkType.EventType, "order_placed", 1, 4),
             Link(OrdinalLinkType.EventType, "order_placed", 2, 6),
             Link(OrdinalLinkType.EventType, "order_placed", 0, 5, "tenant-b"));
-        context.Set<SequenceHead>().AddRange(new SequenceHead { Id = Guid.NewGuid(), Position = 6 }, new SequenceHead { Id = Guid.NewGuid(), TenantId = Tenant, Position = 2 });
+        context.Set<SequenceHead>().AddRange(new SequenceHead { Id = Guid.NewGuid(), Sequence = 6 }, new SequenceHead { Id = Guid.NewGuid(), TenantId = Tenant, Sequence = 2 });
         context.SaveChanges();
     }
 

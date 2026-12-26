@@ -12,8 +12,8 @@ internal sealed class SubscriptionOutboxEntry
     /// <summary>Gets or sets the id of the persistent subscription the event is due to.</summary>
     public Guid PersistentSubscriptionId { get; set; }
 
-    /// <summary>Gets or sets the event's global position, unique within the persistent subscription.</summary>
-    public long Position { get; set; }
+    /// <summary>Gets or sets the event's sequence, unique within the persistent subscription.</summary>
+    public long Sequence { get; set; }
 
     /// <summary>Gets or sets the event's revision within its own stream.</summary>
     public long Revision { get; set; }

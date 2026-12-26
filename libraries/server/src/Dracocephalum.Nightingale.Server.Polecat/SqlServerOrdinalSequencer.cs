@@ -35,7 +35,7 @@ internal sealed partial class SqlServerOrdinalSequencer(string connectionString,
         await using (var progress = connection.CreateCommand())
         {
             progress.Transaction = transaction;
-            progress.CommandText = string.Format(CultureInfo.InvariantCulture, "SELECT [Position] FROM {0} WITH (UPDLOCK, HOLDLOCK) WHERE {1}", ProgressTable, row);
+            progress.CommandText = string.Format(CultureInfo.InvariantCulture, "SELECT [Sequence] FROM {0} WITH (UPDLOCK, HOLDLOCK) WHERE {1}", ProgressTable, row);
             AddTenant(progress, tenantId);
             var value = await progress.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
             if (value is long known)
@@ -47,7 +47,7 @@ internal sealed partial class SqlServerOrdinalSequencer(string connectionString,
                 from = 0;
                 await using var insert = connection.CreateCommand();
                 insert.Transaction = transaction;
-                insert.CommandText = string.Format(CultureInfo.InvariantCulture, "INSERT INTO {0} ([Id], [TenantId], [Position]) VALUES (@id, {1}, 0)", ProgressTable, tenantId is null ? "NULL" : "@tenant");
+                insert.CommandText = string.Format(CultureInfo.InvariantCulture, "INSERT INTO {0} ([Id], [TenantId], [Sequence]) VALUES (@id, {1}, 0)", ProgressTable, tenantId is null ? "NULL" : "@tenant");
                 insert.Parameters.AddWithValue("@id", Guid.NewGuid());
                 AddTenant(insert, tenantId);
                 await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -97,7 +97,7 @@ internal sealed partial class SqlServerOrdinalSequencer(string connectionString,
                 + "{1}"
                 + " SELECT @numbered;",
                 EventsTable,
-                to > from ? string.Format(CultureInfo.InvariantCulture, " UPDATE {0} SET [Position] = @to WHERE {1};", ProgressTable, row) : string.Empty,
+                to > from ? string.Format(CultureInfo.InvariantCulture, " UPDATE {0} SET [Sequence] = @to WHERE {1};", ProgressTable, row) : string.Empty,
                 tenantId is null ? string.Empty : string.Format(CultureInfo.InvariantCulture, " DECLARE @partition int = (SELECT [ordinal] FROM {0} WHERE [tenant_id] = @tenant);", PartitionsTable),
                 tenantId is null ? string.Empty : " AND tenant_ordinal = @partition AND tenant_id = @tenant",
                 (int)OrdinalLinkType.EventType,

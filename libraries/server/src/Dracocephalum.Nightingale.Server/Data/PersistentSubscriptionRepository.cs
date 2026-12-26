@@ -341,14 +341,14 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
         return WriteFencedAsync(message.PersistentSubscriptionId, owner, async (context, token) =>
         {
             var row = await context.SubscriptionParkedEvents
-                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == message.PersistentSubscriptionId && row.Position == message.Position, token)
+                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == message.PersistentSubscriptionId && row.Sequence == message.Sequence, token)
                 .ConfigureAwait(false);
             if (row is null)
             {
                 row = new SubscriptionParkedEvent
                 {
                     PersistentSubscriptionId = message.PersistentSubscriptionId,
-                    Position = message.Position,
+                    Sequence = message.Sequence,
                     Revision = message.Revision,
                     Ordinal = message.Ordinal,
                     EventId = message.EventId,
@@ -363,7 +363,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
 
             // Moved back: a message that was on the outbox is parked again, not in both places.
             var queued = await context.SubscriptionOutboxEntries
-                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == message.PersistentSubscriptionId && row.Position == message.Position, token)
+                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == message.PersistentSubscriptionId && row.Sequence == message.Sequence, token)
                 .ConfigureAwait(false);
             if (queued is not null)
             {
@@ -413,10 +413,10 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
         {
             StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
             StreamPositionKind.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
-            _ => rows.Where(row => after == null || row.Position > after).OrderBy(row => row.Position),
+            _ => rows.Where(row => after == null || row.Sequence > after).OrderBy(row => row.Sequence),
         };
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return page.Select(row => new SubscriptionParkedMessage(subscriptionId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.ParkedAt)).ToList();
+        return page.Select(row => new SubscriptionParkedMessage(subscriptionId, row.Sequence, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.ParkedAt)).ToList();
     }
 
     /// <inheritdoc/>
@@ -428,10 +428,10 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
         {
             StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
             StreamPositionKind.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
-            _ => rows.Where(row => after == null || row.Position > after).OrderBy(row => row.Position),
+            _ => rows.Where(row => after == null || row.Sequence > after).OrderBy(row => row.Sequence),
         };
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
-        return page.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
+        return page.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Sequence, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
     }
 
     private async Task<int> MoveToOutboxAsync(Guid subscriptionId, long? number, long? before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken)
@@ -448,7 +448,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             context.SubscriptionOutboxEntries.Add(new SubscriptionOutboxEntry
             {
                 PersistentSubscriptionId = row.PersistentSubscriptionId,
-                Position = row.Position,
+                Sequence = row.Sequence,
                 Revision = row.Revision,
                 Ordinal = row.Ordinal,
                 EventId = row.EventId,
@@ -470,18 +470,18 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = await context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).AsNoTracking()
             .Where(row => row.DueAt <= now)
-            .OrderBy(row => row.DueAt).ThenBy(row => row.Position)
+            .OrderBy(row => row.DueAt).ThenBy(row => row.Sequence)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return rows.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Position, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
+        return rows.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Sequence, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
     }
 
     /// <inheritdoc/>
-    public Task<bool> DequeueAsync(Guid subscriptionId, long position, string owner, CancellationToken cancellationToken) =>
+    public Task<bool> DequeueAsync(Guid subscriptionId, long sequence, string owner, CancellationToken cancellationToken) =>
         WriteFencedAsync(subscriptionId, owner, async (context, token) =>
         {
             var row = await context.SubscriptionOutboxEntries
-                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == subscriptionId && row.Position == position, token)
+                .SingleOrDefaultAsync(row => row.PersistentSubscriptionId == subscriptionId && row.Sequence == sequence, token)
                 .ConfigureAwait(false);
             if (row is not null)
             {

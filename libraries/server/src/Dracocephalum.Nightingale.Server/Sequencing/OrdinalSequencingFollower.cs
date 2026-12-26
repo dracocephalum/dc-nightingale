@@ -82,7 +82,7 @@ internal sealed partial class OrdinalSequencingFollower(INumberedSequences seque
                 continue;
             }
 
-            sequence.Numbering.Publish(row.Position);
+            sequence.Numbering.Publish(row.Sequence);
 
             // The fault the numbering instance recorded, and its end, as this instance's answer
             // too; a disabled sequencer's stop is this instance's own and is left as it is.

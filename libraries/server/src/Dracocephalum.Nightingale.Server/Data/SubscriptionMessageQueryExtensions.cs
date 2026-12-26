@@ -20,7 +20,7 @@ internal static class SubscriptionMessageQueryExtensions
             {
                 StreamPositionKind.Revision => parked.Where(row => row.Revision == wanted),
                 StreamPositionKind.Ordinal => parked.Where(row => row.Ordinal == wanted),
-                _ => parked.Where(row => row.Position == wanted),
+                _ => parked.Where(row => row.Sequence == wanted),
             };
         }
 
@@ -30,7 +30,7 @@ internal static class SubscriptionMessageQueryExtensions
             {
                 StreamPositionKind.Revision => parked.Where(row => row.Revision < below),
                 StreamPositionKind.Ordinal => parked.Where(row => row.Ordinal < below),
-                _ => parked.Where(row => row.Position < below),
+                _ => parked.Where(row => row.Sequence < below),
             };
         }
 
@@ -46,7 +46,7 @@ internal static class SubscriptionMessageQueryExtensions
             {
                 StreamPositionKind.Revision => queued.Where(row => row.Revision == wanted),
                 StreamPositionKind.Ordinal => queued.Where(row => row.Ordinal == wanted),
-                _ => queued.Where(row => row.Position == wanted),
+                _ => queued.Where(row => row.Sequence == wanted),
             };
         }
 
@@ -56,7 +56,7 @@ internal static class SubscriptionMessageQueryExtensions
             {
                 StreamPositionKind.Revision => queued.Where(row => row.Revision < below),
                 StreamPositionKind.Ordinal => queued.Where(row => row.Ordinal < below),
-                _ => queued.Where(row => row.Position < below),
+                _ => queued.Where(row => row.Sequence < below),
             };
         }
 

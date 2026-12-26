@@ -23,21 +23,21 @@ public sealed class OrdinalSequencingFaultsTests
 
         // Assert
         var row = (await ReadRowsAsync()).ShouldHaveSingleItem();
-        (row.TenantId, row.Position, row.Fault, row.FaultedAt).ShouldBe(("7", 0, "the batch timed out", At));
+        (row.TenantId, row.Sequence, row.Fault, row.FaultedAt).ShouldBe(("7", 0, "the batch timed out", At));
     }
 
     [Fact]
     public async Task WriteAsync_WhenTheSequenceHasARow_ShouldWriteTheFaultAndLeaveThePosition()
     {
         // Arrange
-        await _contexts.SeedAsync(new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "7", Position = 40 });
+        await _contexts.SeedAsync(new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "7", Sequence = 40 });
 
         // Act
         await _sut.WriteAsync("7", "the batch timed out", At, TestContext.Current.CancellationToken);
 
         // Assert
         var row = (await ReadRowsAsync()).ShouldHaveSingleItem();
-        (row.Position, row.Fault, row.FaultedAt).ShouldBe((40, "the batch timed out", At));
+        (row.Sequence, row.Fault, row.FaultedAt).ShouldBe((40, "the batch timed out", At));
     }
 
     [Fact]
@@ -54,14 +54,14 @@ public sealed class OrdinalSequencingFaultsTests
     public async Task WriteAsync_WhenTheFaultIsCleared_ShouldClearItsTimeAndLeaveThePosition()
     {
         // Arrange
-        await _contexts.SeedAsync(new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = null, Position = 40, Fault = "the batch timed out", FaultedAt = At });
+        await _contexts.SeedAsync(new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = null, Sequence = 40, Fault = "the batch timed out", FaultedAt = At });
 
         // Act
         await _sut.WriteAsync(null, null, At.AddMinutes(1), TestContext.Current.CancellationToken);
 
         // Assert
         var row = (await ReadRowsAsync()).ShouldHaveSingleItem();
-        (row.Position, row.Fault, row.FaultedAt).ShouldBe((40, null, null));
+        (row.Sequence, row.Fault, row.FaultedAt).ShouldBe((40, null, null));
     }
 
     [Fact]
@@ -79,9 +79,9 @@ public sealed class OrdinalSequencingFaultsTests
     {
         // Arrange: the store's one sequence, which has no tenant, and two tenants' own.
         await _contexts.SeedAsync(
-            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = null, Position = 9, Fault = "the batch timed out", FaultedAt = At },
-            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "7", Position = 40 },
-            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "8", Position = 3, Fault = "a deadlock", FaultedAt = At });
+            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = null, Sequence = 9, Fault = "the batch timed out", FaultedAt = At },
+            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "7", Sequence = 40 },
+            new OrdinalSequencingProgress { Id = Guid.NewGuid(), TenantId = "8", Sequence = 3, Fault = "a deadlock", FaultedAt = At });
 
         // Act
         var faulted = await _sut.ReadFaultedAsync(TestContext.Current.CancellationToken);

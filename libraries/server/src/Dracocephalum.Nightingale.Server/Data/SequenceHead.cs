@@ -17,8 +17,8 @@ internal sealed class SequenceHead
     /// <summary>Gets or sets the id the store keeps for the tenant whose sequence it is, or <see langword="null"/> for the shared sequence; unique, the shared sequence's included.</summary>
     public string? TenantId { get; set; }
 
-    /// <summary>Gets or sets the position up to which every event of the sequence is final.</summary>
-    public long Position { get; set; }
+    /// <summary>Gets or sets the sequence up to which every event is final.</summary>
+    public long Sequence { get; set; }
 
     /// <summary>Gets or sets when a tail last looked at the sequence.</summary>
     public DateTimeOffset CheckedAt { get; set; }

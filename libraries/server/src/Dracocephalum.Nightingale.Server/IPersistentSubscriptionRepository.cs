@@ -141,11 +141,11 @@ internal interface IPersistentSubscriptionRepository
 
     /// <summary>Removes a message from the outbox: it was delivered and is done, or its event is gone.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="position">The event's global position, the row's key.</param>
+    /// <param name="sequence">The event's sequence, the row's key.</param>
     /// <param name="owner">The instance writing, which must hold the subscription's lease.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when the row is gone; false when the lease is not the owner's.</returns>
-    Task<bool> DequeueAsync(Guid subscriptionId, long position, string owner, CancellationToken cancellationToken);
+    Task<bool> DequeueAsync(Guid subscriptionId, long sequence, string owner, CancellationToken cancellationToken);
 
     /// <summary>
     /// Takes or renews a lease. A lease that is free, expired, or already the owner's is granted;

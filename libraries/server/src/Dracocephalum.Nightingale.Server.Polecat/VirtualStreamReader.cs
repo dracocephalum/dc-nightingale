@@ -164,7 +164,7 @@ internal sealed class VirtualStreamReader(Func<EventsDbContext> contexts, string
             ? 0
             : await context.SequenceHeads.AsNoTracking()
                 .Where(row => row.TenantId == sequence)
-                .Select(row => (long?)row.Position)
+                .Select(row => (long?)row.Sequence)
                 .FirstOrDefaultAsync(cancellationToken)
                 .ConfigureAwait(false) ?? 0;
         var bound = Math.Min(mark, head);

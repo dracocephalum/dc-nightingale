@@ -161,7 +161,7 @@ public sealed class EventsDbContextTests
     {
         // Arrange: the mirror reads a table the store owns; a write through it is always a mistake.
         using var context = new EventsDbContext(new DbContextOptionsBuilder<EventsDbContext>().UseInMemoryDatabase("mirror-" + Guid.NewGuid().ToString("N")).Options, new EventStoreSchema("dbo"));
-        context.SequenceHeads.Add(new SequenceHead { Id = Guid.NewGuid(), Position = 1 });
+        context.SequenceHeads.Add(new SequenceHead { Id = Guid.NewGuid(), Sequence = 1 });
 
         // Act & Assert
         Should.Throw<InvalidOperationException>(() => context.SaveChanges());
@@ -191,7 +191,7 @@ public sealed class EventsDbContextTests
         // Act
         var byCategory = context.EventRows.Where(row => row.TenantId == tenant && row.Category == key).Select(row => row.SeqId).ToQueryString();
         var byType = context.EventRows.Where(row => row.TenantId == tenant && row.Type == key).Select(row => row.SeqId).ToQueryString();
-        var mark = context.SequenceHeads.Where(row => row.TenantId == tenant).Select(row => row.Position).ToQueryString();
+        var mark = context.SequenceHeads.Where(row => row.TenantId == tenant).Select(row => row.Sequence).ToQueryString();
         var reader = new PlainStreamReader(() => context, tenant, partitionedByTenant: false, NullLogger.Instance);
         var stream = reader.FindWithMetadata(context, "orders-1", "$$orders-1").ToQueryString();
         var page = reader.QueryRows(context, "orders-1").Select(row => row.SeqId).ToQueryString();

@@ -116,13 +116,13 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         missing.ShouldBe(0);
         sameAgain.ShouldBe(1, "replaying a message already on the outbox is a no-op, not a not-found");
         afterOne.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            message => message.Position.ShouldBe(12),
+            message => message.Sequence.ShouldBe(12),
             message => message.Reason.ShouldBe("b"),
             message => message.Attempts.ShouldBe(1),
             message => message.DueAt.ShouldBe(Now));
         rest.ShouldBe(2, "one moved now, one already there");
-        afterAll.Select(message => message.Position).ShouldBe([10, 12]);
-        afterDequeue.ShouldHaveSingleItem().Position.ShouldBe(12);
+        afterAll.Select(message => message.Sequence).ShouldBe([10, 12]);
+        afterDequeue.ShouldHaveSingleItem().Sequence.ShouldBe(12);
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 400, 1, null, Guid.NewGuid(), "d", 4, Now), Owner, TestContext.Current.CancellationToken);
 
         // Act
-        var byPosition = await sut.ListParkedAsync(Billing, StreamPositionKind.Sequence, null, 10, TestContext.Current.CancellationToken);
+        var bySequence = await sut.ListParkedAsync(Billing, StreamPositionKind.Sequence, null, 10, TestContext.Current.CancellationToken);
         var firstPage = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, null, 3, TestContext.Current.CancellationToken);
         var secondPage = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, 3, 3, TestContext.Current.CancellationToken);
         var replayed = await sut.ReplayBeforeAsync(Billing, 3, StreamPositionKind.Revision, Now, TestContext.Current.CancellationToken);
@@ -154,10 +154,10 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         var none = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken);
 
         // Assert: skipping takes parked messages only; what a replay put on the outbox stays there.
-        byPosition.Select(message => message.Position).ShouldBe([100, 200, 300, 400]);
+        bySequence.Select(message => message.Sequence).ShouldBe([100, 200, 300, 400]);
         firstPage.Select(message => message.Revision).ShouldBe([1, 2, 3]);
         firstPage[0].ShouldSatisfyAllConditions(
-            message => message.Position.ShouldBe(400),
+            message => message.Sequence.ShouldBe(400),
             message => message.Reason.ShouldBe("d"),
             message => message.Attempts.ShouldBe(4),
             message => message.ParkedAt.ShouldBe(Now));
@@ -213,7 +213,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
 
         // Assert
         now.ShouldBeEmpty();
-        later.ShouldHaveSingleItem().Position.ShouldBe(10);
+        later.ShouldHaveSingleItem().Sequence.ShouldBe(10);
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         byWrongNumber.ShouldBe(0);
         byOrdinal.ShouldBe(1);
         due.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            message => message.Position.ShouldBe(40),
+            message => message.Sequence.ShouldBe(40),
             message => message.Revision.ShouldBe(2),
             message => message.Ordinal.ShouldBe(7));
         backOnParked.ShouldBeEmpty("parking a message on the outbox moves it back");

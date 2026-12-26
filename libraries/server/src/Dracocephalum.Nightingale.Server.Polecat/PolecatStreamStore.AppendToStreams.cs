@@ -296,7 +296,7 @@ internal sealed partial class PolecatStreamStore
                 return null;
             }
 
-            results[write.Index] = new StreamAppendResult(write.Stream, stored[^1].Revision, stored[^1].Position);
+            results[write.Index] = new StreamAppendResult(write.Stream, stored[^1].Revision, stored[^1].Sequence);
         }
 
         return results;

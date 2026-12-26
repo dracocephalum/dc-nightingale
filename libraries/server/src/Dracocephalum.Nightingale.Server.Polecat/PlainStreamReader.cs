@@ -245,8 +245,8 @@ internal sealed partial class PlainStreamReader(Func<EventsDbContext> contexts, 
     /// <summary>An event of a run as <see cref="ReadIdsAsync"/> found it.</summary>
     /// <param name="Id">The event's id.</param>
     /// <param name="Revision">Its revision.</param>
-    /// <param name="Position">Its global position.</param>
-    internal sealed record StoredId(Guid Id, long Revision, long Position);
+    /// <param name="Sequence">Its sequence in the store.</param>
+    internal sealed record StoredId(Guid Id, long Revision, long Sequence);
 
     /// <summary>What the first statement finds: the stream's row, and the body of its metadata when that was asked for and set.</summary>
     internal sealed record Found(long Version, bool IsArchived, long CompactedVersion, string? Metadata);

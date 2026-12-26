@@ -21,7 +21,7 @@ internal sealed class SequenceHeadRepository(IDbContextFactory<NightingaleDbCont
         ArgumentNullException.ThrowIfNull(sequences);
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         var rows = await Query(context, sequences).AsNoTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.ToDictionary(row => new SequenceKey(row.TenantId), row => row.Position);
+        return rows.ToDictionary(row => new SequenceKey(row.TenantId), row => row.Sequence);
     }
 
     /// <inheritdoc/>
@@ -63,12 +63,12 @@ internal sealed class SequenceHeadRepository(IDbContextFactory<NightingaleDbCont
         {
             if (rows.TryGetValue(key, out var row))
             {
-                row.Position = Math.Max(row.Position, position);
+                row.Sequence = Math.Max(row.Sequence, position);
                 row.CheckedAt = checkedAt;
             }
             else
             {
-                context.SequenceHeads.Add(new SequenceHead { Id = Guid.NewGuid(), TenantId = key.TenantId, Position = position, CheckedAt = checkedAt });
+                context.SequenceHeads.Add(new SequenceHead { Id = Guid.NewGuid(), TenantId = key.TenantId, Sequence = position, CheckedAt = checkedAt });
             }
         }
 

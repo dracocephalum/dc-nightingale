@@ -151,7 +151,7 @@ internal class EventsDbContext : DbContext, ISchemaScoped
             head.ToTable(nameof(SequenceHead), GatewaySchema);
             head.HasKey(h => h.Id);
             head.Property(h => h.TenantId).HasColumnType("varchar(250)");
-            head.Property(h => h.Position).HasColumnType("bigint");
+            head.Property(h => h.Sequence).HasColumnType("bigint");
             head.Property(h => h.CheckedAt).HasColumnType("datetimeoffset");
         });
     }

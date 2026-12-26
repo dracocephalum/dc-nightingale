@@ -43,14 +43,14 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.ReplayAsync(Billing, null, StreamPositionKind.Ordinal, Now, TestContext.Current.CancellationToken);
         var outbox = await sut.ListOutboxAsync(Billing, StreamPositionKind.Ordinal, null, 10, TestContext.Current.CancellationToken);
         var outboxAfterOne = await sut.ListOutboxAsync(Billing, StreamPositionKind.Ordinal, 1, 1, TestContext.Current.CancellationToken);
-        var outboxByPosition = await sut.ListOutboxAsync(Billing, StreamPositionKind.Sequence, 100, 10, TestContext.Current.CancellationToken);
+        var outboxBySequence = await sut.ListOutboxAsync(Billing, StreamPositionKind.Sequence, 100, 10, TestContext.Current.CancellationToken);
 
         // Assert
         parked.Select(message => message.Ordinal).ShouldBe([1, 2, 3]);
         parkedAfterOne.Select(message => message.Ordinal).ShouldBe([2]);
         outbox.Select(message => message.Ordinal).ShouldBe([1, 2, 3]);
         outboxAfterOne.Select(message => message.Ordinal).ShouldBe([2]);
-        outboxByPosition.Select(message => message.Position).ShouldBe([200, 300]);
+        outboxBySequence.Select(message => message.Sequence).ShouldBe([200, 300]);
     }
 
     [Fact]
