@@ -24,6 +24,6 @@ internal abstract record CatchUpSubscriptionMessage
     /// with the events, so that whoever reads it knows every event before it has been handed over
     /// already.
     /// </summary>
-    /// <param name="Position">The last sequence position examined.</param>
-    public sealed record Checkpoint(long Position) : CatchUpSubscriptionMessage;
+    /// <param name="Position">The last position examined, a sequence position.</param>
+    public sealed record Checkpoint(StreamPosition Position) : CatchUpSubscriptionMessage;
 }

@@ -24,14 +24,14 @@ internal static class PersistentSubscriptionsWireExtensions
             OwnerAddress = summary.Holder?.Address?.ToString() ?? string.Empty,
             Live = summary.Live is null ? null : summary.Live.ToLiveInfo(described.IsLiveFromOwner),
         };
-        if (definition.Checkpoint >= 0)
+        if (definition.Checkpoint is { } checkpoint)
         {
-            info.Checkpoint = definition.Checkpoint;
+            info.Checkpoint = checkpoint.Value;
         }
 
         if (described.LastKnownPosition is { } last)
         {
-            info.LastKnownPosition = last;
+            info.LastKnownPosition = last.Value;
         }
 
         return info;
@@ -64,7 +64,7 @@ internal static class PersistentSubscriptionsWireExtensions
 
         if (live.Checkpoint is { } checkpoint)
         {
-            info.Checkpoint = checkpoint;
+            info.Checkpoint = checkpoint.Value;
         }
 
         if (live.OldestInFlightAt is { } oldest)

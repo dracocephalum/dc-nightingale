@@ -23,7 +23,8 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     private readonly string _owner;
     private readonly TimeProvider _time;
     private readonly PersistentSubscriptionDefinition _definition;
-    private readonly bool _byPosition;
+    private readonly bool _bySequence;
+    private readonly StreamPositionKind _positionKind;
     private readonly bool _byOrdinal;
     private readonly StreamDescriptor _stream;
     private readonly long? _from;
@@ -47,9 +48,9 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     private int _roundRobin;
     private int _membership;
     private Exception? _failure;
-    private long _checkpoint;
-    private long _written;
-    private long _scannedThrough = -1;
+    private long? _checkpoint;
+    private long? _written;
+    private long? _scannedThrough;
     private int _doneSinceWrite;
     private DateTimeOffset _lastWrite;
 
@@ -67,23 +68,24 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         _owner = owner;
         _time = time;
         _definition = definition;
-        _checkpoint = definition.Checkpoint;
-        _written = definition.Checkpoint;
+        _checkpoint = definition.Checkpoint?.Value;
+        _written = _checkpoint;
         _lastWrite = time.GetUtcNow();
         _startedAt = _lastWrite;
         _stream = StreamDescriptor.Parse(definition.Stream);
-        _byOrdinal = definition.GetPositionKind() == StreamPositionKind.Ordinal;
-        _byPosition = definition.GetPositionKind() == StreamPositionKind.Sequence;
+        _positionKind = definition.GetPositionKind();
+        _byOrdinal = _positionKind == StreamPositionKind.Ordinal;
+        _bySequence = _positionKind == StreamPositionKind.Sequence;
 
         // Where the feed starts is settled now, not on the reader's thread: from the end of $all or
         // a virtual stream by position means after the head as it is at this moment. A plain stream
         // from its end needs the stream's own head, and a virtual stream by ordinal its last
         // ordinal, which are reads the reader does.
-        _from = definition.Checkpoint >= 0
-            ? definition.Checkpoint + 1
+        _from = _checkpoint is { } checkpoint
+            ? checkpoint + 1
             : !definition.Settings.Start.IsEnd
                 ? definition.Settings.Start.Value
-                : _byPosition
+                : _bySequence
                     ? tail.Head + 1
                     : null;
 
@@ -93,14 +95,14 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         Delivery = WatchAsync();
     }
 
-    /// <summary>Gets the subscription's checkpoint as it stands.</summary>
-    public long Checkpoint
+    /// <summary>Gets the subscription's checkpoint as it stands, or <see langword="null"/> when it has none yet.</summary>
+    public StreamPosition? Checkpoint
     {
         get
         {
             lock (_gate)
             {
-                return _checkpoint;
+                return ToPosition(_checkpoint);
             }
         }
     }
@@ -214,7 +216,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
                 _inFlight.Count,
                 _retries.Count,
                 consumers.Sum(consumer => consumer.BufferSize),
-                _checkpoint >= 0 ? _checkpoint : null,
+                ToPosition(_checkpoint),
                 oldest - _definition.Settings.MessageTimeout,
                 consumers.Count > 0 ? consumers[0].Address : null,
                 _time.GetUtcNow(),
@@ -407,10 +409,14 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         return (int)(hash & 0x7FFFFFFF);
     }
 
+    private static long Later(long? known, long reached) => known is { } value ? Math.Max(value, reached) : reached;
+
+    private StreamPosition? ToPosition(long? number) => number is { } value ? StreamPosition.From(value, _positionKind) : null;
+
     private long GetKey(EventRecord record) =>
         _byOrdinal
             ? record.RequireOrdinal()
-            : _byPosition
+            : _bySequence
                 ? record.Sequence
                 : record.Revision;
 
@@ -429,7 +435,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
             // A replayed message is done for the second time, below a checkpoint it once moved;
             // the checkpoint only ever advances.
             _delivered.Remove(first.Key);
-            _checkpoint = Math.Max(_checkpoint, first.Key);
+            _checkpoint = Later(_checkpoint, first.Key);
         }
 
         AdvanceOverScanned();
@@ -441,7 +447,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     /// </summary>
     private void MarkScanned(long through)
     {
-        _scannedThrough = Math.Max(_scannedThrough, through);
+        _scannedThrough = Later(_scannedThrough, through);
         if (AdvanceOverScanned())
         {
             _doneSinceWrite++;
@@ -452,12 +458,14 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     /// <returns>Whether the checkpoint moved.</returns>
     private bool AdvanceOverScanned()
     {
-        if (_scannedThrough <= _checkpoint || (_delivered.Count > 0 && _delivered.First().Key <= _scannedThrough))
+        if (_scannedThrough is not { } scanned
+            || (_checkpoint is { } checkpoint && scanned <= checkpoint)
+            || (_delivered.Count > 0 && _delivered.First().Key <= scanned))
         {
             return false;
         }
 
-        _checkpoint = _scannedThrough;
+        _checkpoint = scanned;
         return true;
     }
 
@@ -544,18 +552,18 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
             var due = force
                 || _doneSinceWrite >= settings.CheckpointUpperBound
                 || (elapsed >= settings.CheckpointAfter && _doneSinceWrite >= settings.CheckpointLowerBound);
-            if (!due || _checkpoint <= _written)
+            if (!due || _checkpoint is not { } current || (_written is { } written && current <= written))
             {
                 return;
             }
 
-            checkpoint = _checkpoint;
+            checkpoint = current;
             _written = checkpoint;
             _doneSinceWrite = 0;
             _lastWrite = _time.GetUtcNow();
         }
 
-        await RequireOwnedAsync(await _subscriptions.SaveCheckpointAsync(_definition.Id, checkpoint, _owner, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+        await RequireOwnedAsync(await _subscriptions.SaveCheckpointAsync(_definition.Id, StreamPosition.From(checkpoint, _positionKind), _owner, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     /// <summary>Ends every consumer's deliveries when the reader or the dispatcher fails, with the cause.</summary>
@@ -583,7 +591,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         try
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
-            var from = _from ?? await GetStreamLastAsync(cancellationToken).ConfigureAwait(false) + 1;
+            var from = _from ?? await GetStreamNextAsync(cancellationToken).ConfigureAwait(false);
             await foreach (var item in new CatchUpSubscription(_store, _tail, _router, _stream, from, _definition.Settings.BufferSize, _definition.GetPositionKind(), _definition.Settings.Filter).ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
@@ -714,7 +722,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
                     // for a long time.
                     if (item is CatchUpSubscriptionMessage.Checkpoint checkpoint)
                     {
-                        MarkScanned(checkpoint.Position);
+                        MarkScanned(checkpoint.Position.Value);
                         scanned = true;
                     }
                 }
@@ -921,17 +929,17 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Where the stream ends, which a subscription from the end starts after: a plain stream's last revision, or a virtual stream's last ordinal.</summary>
-    private async Task<long> GetStreamLastAsync(CancellationToken cancellationToken)
+    /// <summary>Where a subscription from the end starts: after a plain stream's last revision or a virtual stream's last ordinal, and at the beginning of a stream that has none.</summary>
+    private async Task<long> GetStreamNextAsync(CancellationToken cancellationToken)
     {
         if (_byOrdinal)
         {
             var range = await _store.GetOrdinalRangeAsync(_stream.Virtual, cancellationToken).ConfigureAwait(false);
-            return range?.Last.Value ?? -1;
+            return range is null ? 0 : range.Last.Value + 1;
         }
 
         var page = await _store.ReadAsync(_definition.Stream, Direction.Forwards, long.MaxValue, 1, cancellationToken).ConfigureAwait(false);
-        return page?.StreamRange.Last.Value ?? -1;
+        return page is null ? 0 : page.StreamRange.Last.Value + 1;
     }
 
     private async Task<EventRecord?> ReadOneAsync(SubscriptionOutboxMessage message, CancellationToken cancellationToken)

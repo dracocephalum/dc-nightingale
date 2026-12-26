@@ -7,7 +7,7 @@ internal static class PersistentSubscriptionRowExtensions
     public static PersistentSubscriptionDefinition ToDefinition(this PersistentSubscription row)
     {
         // The start is of the kind the row keeps; a row that states none leaves it to the stream.
-        StreamPosition from = row.StartPosition is { } start ? StreamPosition.From(start) : StreamPosition.End;
+        StreamPosition from = row.Start is { } start ? StreamPosition.From(start) : StreamPosition.End;
         var settings = new PersistentSubscriptionSettings(
             row.PositionKind == StreamPositionKind.Any ? from : from.ToKind(row.PositionKind),
             TimeSpan.FromMilliseconds(row.MessageTimeoutMs),
@@ -22,7 +22,7 @@ internal static class PersistentSubscriptionRowExtensions
 
         // The names are the row's own: a case-insensitive database finds the row under another
         // spelling, and the subscription still goes by the names it was created with.
-        return new PersistentSubscriptionDefinition(row.Stream, row.Name, settings, row.CheckpointPosition) { Id = row.Id, TenantId = row.TenantId };
+        return new PersistentSubscriptionDefinition(row.Stream, row.Name, settings, row.Checkpoint.ToPosition(row)) { Id = row.Id, TenantId = row.TenantId };
     }
 
     /// <summary>
@@ -37,11 +37,15 @@ internal static class PersistentSubscriptionRowExtensions
                 row.LiveInFlightCount ?? 0,
                 row.LiveAwaitingRetryCount ?? 0,
                 row.LiveConsumerBufferSize ?? 0,
-                row.LiveCheckpointPosition,
+                row.LiveCheckpoint.ToPosition(row),
                 row.LiveOldestInFlightAt,
                 row.LiveConsumerAddress,
                 asOf,
                 row.LiveConsumerCount ?? 1);
+
+    /// <summary>A number of the row's as a position, in the kind the row's subscription counts in.</summary>
+    private static StreamPosition? ToPosition(this long? number, PersistentSubscription row) =>
+        number is { } value ? StreamPosition.From(value, PersistentSubscriptionDefinition.GetPositionKind(row.Stream, row.PositionKind)) : null;
 
     /// <summary>Who holds the lease, and where that instance is reached when it said.</summary>
     public static LeaseHolder ToHolder(this Lease lease) =>

@@ -71,7 +71,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     TenantId = table.Column<string>(type: "varchar(250)", unicode: false, maxLength: 250, nullable: false),
                     Stream = table.Column<string>(type: "varchar(250)", unicode: false, maxLength: 250, nullable: false),
                     Name = table.Column<string>(type: "nvarchar(250)", maxLength: 250, nullable: false),
-                    StartPosition = table.Column<long>(type: "bigint", nullable: true),
+                    Start = table.Column<long>(type: "bigint", nullable: true),
                     MessageTimeoutMs = table.Column<long>(type: "bigint", nullable: false),
                     MaxRetryCount = table.Column<int>(type: "int", nullable: false),
                     CheckpointUpperBound = table.Column<int>(type: "int", nullable: false),
@@ -82,7 +82,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     PositionKind = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
                     ConsumerStrategy = table.Column<string>(type: "nvarchar(20)", maxLength: 20, nullable: false),
                     Filter = table.Column<string>(type: "nvarchar(max)", nullable: true),
-                    CheckpointPosition = table.Column<long>(type: "bigint", nullable: false),
+                    Checkpoint = table.Column<long>(type: "bigint", nullable: true),
                     CreatedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: false),
                     LiveSnapshotAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
                     LiveConnectedAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true),
@@ -91,7 +91,7 @@ namespace Dracocephalum.Nightingale.Server.Polecat.Data.Migrations
                     LiveConsumerBufferSize = table.Column<int>(type: "int", nullable: true),
                     LiveInFlightCount = table.Column<int>(type: "int", nullable: true),
                     LiveAwaitingRetryCount = table.Column<int>(type: "int", nullable: true),
-                    LiveCheckpointPosition = table.Column<long>(type: "bigint", nullable: true),
+                    LiveCheckpoint = table.Column<long>(type: "bigint", nullable: true),
                     LiveOldestInFlightAt = table.Column<DateTimeOffset>(type: "datetimeoffset", nullable: true)
                 },
                 constraints: table =>

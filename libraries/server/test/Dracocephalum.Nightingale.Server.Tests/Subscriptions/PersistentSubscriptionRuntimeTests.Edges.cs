@@ -17,7 +17,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
         var second = sut.Join(1, "two");
         var before = sut.ConsumerCount;
         sut.Leave(_consumer!);
@@ -39,14 +39,14 @@ public sealed partial class PersistentSubscriptionRuntimeTests
         // Arrange
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record("orders-1", 0, 10)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start });
         await Next(sut);
 
         // Act
         await sut.RefuseAsync([Guid.NewGuid()], NackAction.Park, "unknown");
 
         // Assert
-        sut.Checkpoint.ShouldBe(-1);
+        sut.Checkpoint.ShouldBeNull();
         sut.Describe().InFlightCount.ShouldBe(1);
         A.CallTo(() => _subscriptions.ParkAsync(A<SubscriptionParkedMessage>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
@@ -170,7 +170,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 4), []));
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 5, 500, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 5), [Record("orders-1", 5, 50)]));
-        await using var sut = CreateRuntime("orders-1", -1, 1);
+        await using var sut = CreateRuntime("orders-1", null, 1);
 
         // Act
         var first = await Next(sut);
@@ -189,7 +189,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests
         var slice = new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Record("orders-1", 0, 10), Record("orders-1", 1, 11)]);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnSliceWhenAsync(joined.Task, slice, call.GetArgument<CancellationToken>(4)));
-        await using var sut = CreateRuntime("orders-1", -1, 1, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
+        await using var sut = CreateRuntime("orders-1", null, 1, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
         var consumers = new List<SubscriptionConsumer> { _consumer!, sut.Join(1, "two") };
         joined.SetResult();
         var held = new List<PersistentSubscriptionMessage.Recorded>();
@@ -230,7 +230,7 @@ public sealed partial class PersistentSubscriptionRuntimeTests
         var slice = new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 2), [Record("orders-1", 0, 10), Record("orders-1", 1, 11), Record("orders-1", 2, 12)]);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, 500, A<CancellationToken>._))
             .ReturnsLazily(call => ReturnSliceWhenAsync(joined.Task, slice, call.GetArgument<CancellationToken>(4)));
-        await using var sut = CreateRuntime("orders-1", -1, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
+        await using var sut = CreateRuntime("orders-1", null, 2, settings => settings with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned });
         var consumers = new List<SubscriptionConsumer> { _consumer!, sut.Join(2, "two") };
         joined.SetResult();
         var held = new List<PersistentSubscriptionMessage.Recorded>();

@@ -68,11 +68,11 @@ internal interface IPersistentSubscriptionRepository
 
     /// <summary>Writes the subscription's checkpoint: the last position every event up to which is done. A checkpoint only ever advances; one behind the row's is left unwritten.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="checkpoint">The position.</param>
+    /// <param name="checkpoint">The position, in the kind the subscription counts in.</param>
     /// <param name="owner">The instance writing, which must hold the subscription's lease.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when the checkpoint is written, or needed no writing; false when the lease is not the owner's.</returns>
-    Task<bool> SaveCheckpointAsync(Guid subscriptionId, long checkpoint, string owner, CancellationToken cancellationToken);
+    Task<bool> SaveCheckpointAsync(Guid subscriptionId, StreamPosition checkpoint, string owner, CancellationToken cancellationToken);
 
     /// <summary>
     /// Parks a message: it is done for the subscription's checkpoint and kept until a replay. A message

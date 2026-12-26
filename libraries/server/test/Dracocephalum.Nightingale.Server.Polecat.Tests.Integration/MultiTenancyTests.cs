@@ -78,8 +78,8 @@ public sealed class MultiTenancyTests(SqlServerTestDatabase database)
         var name = "billing-" + Guid.NewGuid().ToString("N");
 
         // Act
-        await stores.GetPersistentSubscriptions(acme).CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        await stores.GetPersistentSubscriptions(globex).CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await stores.GetPersistentSubscriptions(acme).CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default), TestContext.Current.CancellationToken);
+        await stores.GetPersistentSubscriptions(globex).CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default), TestContext.Current.CancellationToken);
         var acmeSubscription = await stores.GetPersistentSubscriptions(acme).GetAsync(stream, name, TestContext.Current.CancellationToken);
         var globexSubscription = await stores.GetPersistentSubscriptions(globex).GetAsync(stream, name, TestContext.Current.CancellationToken);
         var defaultSubscription = await stores.GetPersistentSubscriptions(TenantScope.Default).GetAsync(stream, name, TestContext.Current.CancellationToken);

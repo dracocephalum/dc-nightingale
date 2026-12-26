@@ -6,8 +6,8 @@ namespace Dracocephalum.Nightingale.Server;
 /// <param name="Stream">The stream, <c>$all</c>, or a virtual stream.</param>
 /// <param name="Name">The persistent subscription's name, unique per stream.</param>
 /// <param name="Settings">The settings.</param>
-/// <param name="Checkpoint">The last position every event up to which is done, or -1 when none is yet.</param>
-internal sealed record PersistentSubscriptionDefinition(string Stream, string Name, PersistentSubscriptionSettings Settings, long Checkpoint)
+/// <param name="Checkpoint">The last position every event up to which is done, in the kind the subscription counts in; <see langword="null"/> when none is yet.</param>
+internal sealed record PersistentSubscriptionDefinition(string Stream, string Name, PersistentSubscriptionSettings Settings, StreamPosition? Checkpoint = null)
 {
     /// <summary>
     /// Gets the subscription's id: made when the definition is, written with the row, and what the subscription
@@ -34,6 +34,12 @@ internal sealed record PersistentSubscriptionDefinition(string Stream, string Na
     /// stream is read in, which the stream's name says as it does for a read.
     /// </summary>
     /// <returns>The kind; never <see cref="StreamPositionKind.Any"/>.</returns>
-    public StreamPositionKind GetPositionKind() =>
-        Settings.Start.Kind == StreamPositionKind.Ordinal ? StreamPositionKind.Ordinal : StreamDescriptor.Parse(Stream).PositionKind;
+    public StreamPositionKind GetPositionKind() => GetPositionKind(Stream, Settings.Start.Kind);
+
+    /// <summary>Says the kind of position a subscription goes by, from what its row keeps.</summary>
+    /// <param name="stream">The subscription's stream.</param>
+    /// <param name="startKind">The kind its start was given in.</param>
+    /// <returns>The kind; never <see cref="StreamPositionKind.Any"/>.</returns>
+    public static StreamPositionKind GetPositionKind(string stream, StreamPositionKind startKind) =>
+        startKind == StreamPositionKind.Ordinal ? StreamPositionKind.Ordinal : StreamDescriptor.Parse(stream).PositionKind;
 }

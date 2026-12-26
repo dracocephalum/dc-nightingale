@@ -9,7 +9,7 @@ namespace Dracocephalum.Nightingale.Server;
 /// <param name="InFlightCount">How many events are delivered and neither acknowledged nor refused yet.</param>
 /// <param name="AwaitingRetryCount">How many events are queued to be delivered again.</param>
 /// <param name="ConsumerBufferSize">How many delivered, unacknowledged events the consumer holds at once.</param>
-/// <param name="Checkpoint">The checkpoint as the running subscription has it, or <see langword="null"/> when there is none yet.</param>
+/// <param name="Checkpoint">The checkpoint as the running subscription has it, in the kind the subscription counts in, or <see langword="null"/> when there is none yet.</param>
 /// <param name="OldestInFlightAt">When the oldest event still in flight was delivered, or <see langword="null"/> when nothing is.</param>
 /// <param name="ConsumerAddress">Where the first consumer connected from, or <see langword="null"/> when it is not known.</param>
 /// <param name="AsOf">When these numbers were taken.</param>
@@ -20,7 +20,7 @@ internal sealed record PersistentSubscriptionLive(
     int InFlightCount,
     int AwaitingRetryCount,
     int ConsumerBufferSize,
-    long? Checkpoint,
+    StreamPosition? Checkpoint,
     DateTimeOffset? OldestInFlightAt,
     string? ConsumerAddress,
     DateTimeOffset AsOf,

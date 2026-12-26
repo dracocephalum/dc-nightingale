@@ -31,9 +31,9 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3), MaxRetryCount = 4, MessageTimeout = TimeSpan.FromSeconds(7) };
 
         // Act
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
-        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings, -1) { Id = id }, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, settings) { Id = id }, TestContext.Current.CancellationToken));
         await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -44,7 +44,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
 
         // Assert
         read.ShouldNotBeNull().Settings.ShouldBe(settings);
-        read.Checkpoint.ShouldBe(41);
+        read.Checkpoint.ShouldBe(StreamPosition.Ordinal.From(41));
         deleted.ShouldBeTrue();
         again.ShouldBeFalse();
         (await sut.GetAsync(stream, name, TestContext.Current.CancellationToken)).ShouldBeNull();
@@ -60,15 +60,15 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var (stream, name) = Names();
         var first = Guid.CreateVersion7();
         var second = Guid.CreateVersion7();
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = first }, TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name + "-2", PersistentSubscriptionSettings.Default, -1) { Id = second }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default) { Id = first }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name + "-2", PersistentSubscriptionSettings.Default) { Id = second }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, first);
         await sut.SaveCheckpointAsync(first, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(first, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ReplayAsync(first, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
         await sut.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(first), Owner, new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        var live = new PersistentSubscriptionLive(Now.AddMinutes(-5), 4, 1, 10, 41, Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now);
+        var live = new PersistentSubscriptionLive(Now.AddMinutes(-5), 4, 1, 10, StreamPosition.Revision.From(41), Now.AddSeconds(-20), "ipv4:10.0.0.7:51234", Now);
         var written = await sut.SaveLiveAsync(first, live, Owner, TestContext.Current.CancellationToken);
         var unleased = await sut.SaveLiveAsync(second, live, Owner, TestContext.Current.CancellationToken);
 
@@ -81,7 +81,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
 
         // Assert
         var summary = described.ShouldNotBeNull();
-        summary.Definition.Checkpoint.ShouldBe(41);
+        summary.Definition.Checkpoint.ShouldBe(StreamPosition.Revision.From(41));
         summary.ParkedCount.ShouldBe(1);
         summary.OutboxCount.ShouldBe(1);
         summary.Holder.ShouldBe(new LeaseHolder("one", new Uri("http://one:5000")));
@@ -112,7 +112,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var sut = Store();
         var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 100, 4, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 200, 3, null, Guid.NewGuid(), "b", 2, Now), Owner, TestContext.Current.CancellationToken);
@@ -166,7 +166,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var id = Guid.CreateVersion7();
         var created = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.From(3) };
         var changed = created with { MessageTimeout = TimeSpan.FromSeconds(7), MaxRetryCount = 4, CheckpointUpperBound = 50, CheckpointAfter = TimeSpan.FromSeconds(1), CheckpointLowerBound = 5, BufferSize = 20, MaxSubscriberCount = 1 };
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, created, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, created) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
 
@@ -179,7 +179,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         updated.ShouldBeTrue();
         missing.ShouldBeFalse();
         read.ShouldNotBeNull().Settings.ShouldBe(changed);
-        read.Checkpoint.ShouldBe(41);
+        read.Checkpoint.ShouldBe(StreamPosition.Ordinal.From(41));
         await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
     }
 
@@ -190,7 +190,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var sut = Store();
         var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 10, 10, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 12, 12, null, Guid.NewGuid(), "b", 1, Now.AddSeconds(1)), Owner, TestContext.Current.CancellationToken);
@@ -254,7 +254,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var sut = Store();
         var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         await sut.ParkAsync(new SubscriptionParkedMessage(id, 10, 10, null, Guid.NewGuid(), "poison", 1, Now), Owner, TestContext.Current.CancellationToken);
         await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
@@ -279,8 +279,8 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         const string ledger = "账单";
 
         // Act
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, billing, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, ledger, PersistentSubscriptionSettings.Default, -1), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, billing, PersistentSubscriptionSettings.Default), TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, ledger, PersistentSubscriptionSettings.Default), TestContext.Current.CancellationToken);
         var first = await sut.GetAsync(stream, billing, TestContext.Current.CancellationToken);
         var second = await sut.GetAsync(stream, ledger, TestContext.Current.CancellationToken);
 
@@ -297,7 +297,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var sut = Store();
         var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         var collation = await TestDatabases.ScalarAsync<string>(database.Name, "SELECT CONVERT(varchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation'))");
 
@@ -326,7 +326,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         var rival = Store();
         var (stream, name) = Names();
         var id = Guid.CreateVersion7();
-        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default, -1) { Id = id }, TestContext.Current.CancellationToken);
+        await sut.CreateAsync(new PersistentSubscriptionDefinition(stream, name, PersistentSubscriptionSettings.Default) { Id = id }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, id);
         var held = await sut.SaveCheckpointAsync(id, 41, Owner, TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromSeconds(31));
@@ -341,7 +341,7 @@ public sealed class PersistentSubscriptionRepositoryTests(SqlServerTestDatabase 
         checkpoint.ShouldBeFalse();
         parked.ShouldBeFalse();
         var read = await sut.DescribeAsync(stream, name, TestContext.Current.CancellationToken);
-        read.ShouldNotBeNull().Definition.Checkpoint.ShouldBe(41);
+        read.ShouldNotBeNull().Definition.Checkpoint.ShouldBe(StreamPosition.Revision.From(41));
         read.ParkedCount.ShouldBe(0);
         await sut.DeleteAsync(stream, name, TestContext.Current.CancellationToken);
     }

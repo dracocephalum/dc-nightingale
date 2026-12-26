@@ -181,7 +181,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
                 if (slice.Events.Count == 0 || slice.Through > slice.Events[^1].Sequence)
                 {
-                    yield return new CatchUpSubscriptionMessage.Checkpoint(slice.Through);
+                    yield return new CatchUpSubscriptionMessage.Checkpoint(StreamPosition.Sequence.From(slice.Through));
                 }
 
                 next = slice.Through + 1;
@@ -189,7 +189,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
             while (await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                var skippedThrough = -1L;
+                long? skippedThrough = null;
                 while (following.Events.TryRead(out var record))
                 {
                     if (record.Sequence < next)
@@ -206,18 +206,18 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
                     // What was skipped before this event is reported first, so a checkpoint can
                     // stand there while the event is in flight.
-                    if (skippedThrough >= 0)
+                    if (skippedThrough is { } skipped)
                     {
-                        yield return new CatchUpSubscriptionMessage.Checkpoint(skippedThrough);
-                        skippedThrough = -1;
+                        yield return new CatchUpSubscriptionMessage.Checkpoint(StreamPosition.Sequence.From(skipped));
+                        skippedThrough = null;
                     }
 
                     yield return new CatchUpSubscriptionMessage.Recorded(record);
                 }
 
-                if (skippedThrough >= 0)
+                if (skippedThrough is { } left)
                 {
-                    yield return new CatchUpSubscriptionMessage.Checkpoint(skippedThrough);
+                    yield return new CatchUpSubscriptionMessage.Checkpoint(StreamPosition.Sequence.From(left));
                 }
             }
         }

@@ -21,7 +21,7 @@ internal sealed class PersistentSubscription
     public required string Name { get; set; }
 
     /// <summary>Gets or sets where the subscription starts, inclusive, in its numbering; <see langword="null"/> for the end of its stream.</summary>
-    public long? StartPosition { get; set; }
+    public long? Start { get; set; }
 
     /// <summary>Gets or sets how long a delivered event may stay unacknowledged before it is redelivered, in milliseconds.</summary>
     public long MessageTimeoutMs { get; set; }
@@ -53,8 +53,8 @@ internal sealed class PersistentSubscription
     /// <summary>Gets or sets what the subscription keeps of <c>$all</c>, as <see cref="FilterColumn"/> writes it; <see langword="null"/> for everything.</summary>
     public string? Filter { get; set; }
 
-    /// <summary>Gets or sets the checkpoint: the last number every event up to which is done, or -1.</summary>
-    public long CheckpointPosition { get; set; }
+    /// <summary>Gets or sets the checkpoint: the last number every event up to which is done, in the subscription's numbering; <see langword="null"/> when none is yet.</summary>
+    public long? Checkpoint { get; set; }
 
     /// <summary>Gets or sets when the subscription was created.</summary>
     public DateTimeOffset CreatedAt { get; set; }
@@ -86,8 +86,8 @@ internal sealed class PersistentSubscription
     /// <summary>Gets or sets how many events are queued to be delivered again.</summary>
     public int? LiveAwaitingRetryCount { get; set; }
 
-    /// <summary>Gets or sets the checkpoint as the running subscription has it, which may be ahead of <see cref="CheckpointPosition"/>.</summary>
-    public long? LiveCheckpointPosition { get; set; }
+    /// <summary>Gets or sets the checkpoint as the running subscription has it, which may be ahead of <see cref="Checkpoint"/>.</summary>
+    public long? LiveCheckpoint { get; set; }
 
     /// <summary>Gets or sets when the oldest event still in flight was delivered.</summary>
     public DateTimeOffset? LiveOldestInFlightAt { get; set; }

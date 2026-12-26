@@ -943,9 +943,11 @@ number, which the server refuses where it is not the subscription's.
 
 **Left.**
 
-- The server's own types and columns under the same rule: a parked message's
-  and a pointer's `Position`, a sequence head's, a persistent subscription's
-  `CheckpointPosition`.
+- The server's own types under the same rule, where they still pass a
+  number and its kind apart: what a parked or an outbox message is
+  replayed, skipped or listed by, in the repository and the manager; and
+  the streams service's loops, whose head and start are bare numbers of a
+  kind the loop knows.
 - What is not decided, above.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on

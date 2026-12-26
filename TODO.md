@@ -156,14 +156,14 @@ connection among them.
   those reads begin (`VirtualStreamReader.QueryLive`) and in
   `SqlServerSequencePositions`, held by a test that forces the seek, as the
   stream's read is.
-- **Small things, left of a first pass.** `-1` for "none" in the persistent
-  subscription's definition, the runtime and a conflict's revision, which goes
-  with the server's own types under the rule for a number's name
-  (`PLANNED.md`); the parked and the outbox queries written once, if the
-  mapping takes an interface in a query; and "head" and "numbering" in the
-  server's own comments and in the subscriptions' wire comments, where the
-  client's, Core's and the shared wire glossary are done. Close by: each with
-  the change it sits beside.
+- **Small things, left of a first pass.** `-1` for "none" in a conflict's
+  revision and a metadata stream's, on the wire too, and in the head of the
+  streams service's loops, which goes with the server's own types under the
+  rule for a number's name (`PLANNED.md`); the parked and the outbox queries
+  written once, if the mapping takes an interface in a query; and "head" and
+  "numbering" in the server's own comments and in the subscriptions' wire
+  comments, where the client's, Core's and the shared wire glossary are done.
+  Close by: each with the change it sits beside.
 - **Every event read has its body parsed and written again.** The reason
   given is a read path that is gone. Close by: decide whether the bytes a
   client reads have to be the gateway's own spelling, by the tests that hold

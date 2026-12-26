@@ -52,7 +52,7 @@ public sealed class PersistentSubscriptionManagerTests
         // Assert
         created.Stream.ShouldBe("$all");
         created.Name.ShouldBe("billing");
-        created.Checkpoint.ShouldBe(-1);
+        created.Checkpoint.ShouldBeNull();
         created.Settings.Start.Kind.ShouldBe(StreamPositionKind.Sequence);
         A.CallTo(() => _subscriptions.CreateAsync(created, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
     }
@@ -178,7 +178,7 @@ public sealed class PersistentSubscriptionManagerTests
         // Assert
         described.Summary.ShouldBeSameAs(summary);
         described.IsLiveFromOwner.ShouldBeFalse();
-        described.LastKnownPosition.ShouldBe(40);
+        described.LastKnownPosition.ShouldBe(StreamPosition.Sequence.From(40));
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed class PersistentSubscriptionManagerTests
     {
         StreamPosition end = StreamPosition.End;
         var start = end.ToKind(StreamDescriptor.Parse(stream).PositionKind);
-        var definition = new PersistentSubscriptionDefinition(stream, "billing", (settings ?? PersistentSubscriptionSettings.Default) with { Start = start }, -1);
+        var definition = new PersistentSubscriptionDefinition(stream, "billing", (settings ?? PersistentSubscriptionSettings.Default) with { Start = start });
         A.CallTo(() => _subscriptions.GetAsync(stream, "billing", A<CancellationToken>._)).Returns(definition);
         return definition;
     }
