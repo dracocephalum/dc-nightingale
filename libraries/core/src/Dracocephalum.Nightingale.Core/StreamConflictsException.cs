@@ -28,9 +28,9 @@ public sealed class StreamConflictsException : Exception
             "; ",
             conflicts.Select(conflict => string.Format(
                 CultureInfo.InvariantCulture,
-                "stream '{0}' was expected at {1} but is at revision {2}",
+                "stream '{0}' was expected at {1} but {2}",
                 conflict.Stream,
                 conflict.Expected,
-                conflict.ActualRevision))) + ".";
+                StreamConflict.Describe(conflict.ActualRevision)))) + ".";
     }
 }

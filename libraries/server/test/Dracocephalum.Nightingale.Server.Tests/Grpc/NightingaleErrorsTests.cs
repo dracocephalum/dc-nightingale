@@ -79,4 +79,38 @@ public sealed class NightingaleErrorsTests
         info.Metadata["persistent_subscription"].ShouldBe("billing");
         info.Metadata["limit"].ShouldBe("2");
     }
+
+    [Fact]
+    public void RevisionConflict_ShouldSayTheActualRevisionOnlyWhenTheStreamExists()
+    {
+        // Act
+        var found = NightingaleErrors.RevisionConflict(new RevisionConflictException("orders-1", StreamState.StreamRevision(3), 5));
+        var missing = NightingaleErrors.RevisionConflict(new RevisionConflictException("orders-1", StreamState.StreamRevision(3), null));
+
+        // Assert
+        var whenFound = found.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
+        var whenMissing = missing.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
+        (whenFound.Metadata["stream"], whenFound.Metadata["expected"], whenFound.Metadata["actual"]).ShouldBe(("orders-1", "3", "5"));
+        (whenMissing.Metadata["stream"], whenMissing.Metadata["expected"]).ShouldBe(("orders-1", "3"));
+        whenMissing.Metadata.ContainsKey("actual").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void StreamConflicts_ShouldLeaveTheActualRevisionUnsetForAStreamThatDoesNotExist()
+    {
+        // Arrange
+        var conflicts = new StreamConflictsException(
+        [
+            new StreamConflict(0, "orders-1", StreamState.StreamRevision(3), 5),
+            new StreamConflict(1, "ledger-1", StreamState.StreamExists, null),
+        ]);
+
+        // Act
+        var status = NightingaleErrors.StreamConflicts(conflicts);
+
+        // Assert
+        var said = status.GetRpcStatus().ShouldNotBeNull().GetDetail<Protocols.Grpc.V1.AppendConflicts>().ShouldNotBeNull().Conflicts;
+        said.Select(conflict => (conflict.Index, conflict.Stream, conflict.HasActualRevision)).ShouldBe([(0, "orders-1", true), (1, "ledger-1", false)]);
+        said[0].ActualRevision.ShouldBe(5);
+    }
 }

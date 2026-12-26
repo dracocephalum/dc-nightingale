@@ -60,7 +60,7 @@ public sealed class ResetTests(SqlServerTestDatabase database)
         // Assert: the reference's reset replaces the metadata with its mark alone.
         reset.Revision.ShouldBe(1);
         read.Reset.ShouldBeTrue();
-        read.Revision.ShouldBe(1);
+        read.ExpectedState.ShouldBe(StreamState.StreamRevision(1));
         read.Metadata.TruncateBefore.ShouldBe(2);
         read.Metadata.MaxCount.ShouldBeNull();
         read.Metadata.Custom.ShouldBeNull();
@@ -151,7 +151,7 @@ public sealed class ResetTests(SqlServerTestDatabase database)
         var first = await sut.AppendAsync(stream, StreamState.NoStream, [TestEvents.Event()], TestContext.Current.CancellationToken);
 
         // Assert: nothing to hide, so the reset clears the metadata, and the first append is 0.
-        metadata.Revision.ShouldBe(1);
+        metadata.ExpectedState.ShouldBe(StreamState.StreamRevision(1));
         metadata.Reset.ShouldBeFalse();
         metadata.Metadata.ShouldBe(StreamMetadata.Empty);
         first.Revision.ShouldBe(0);

@@ -81,13 +81,13 @@ public static class Scenario
         }
         catch (RevisionConflictException conflict)
         {
-            conflictActual = conflict.ActualRevision;
+            conflictActual = conflict.ActualRevision ?? throw new InvalidOperationException("The stream exists, so the conflict says its revision.");
             await output.WriteLineAsync($"4. A set expecting no metadata was refused: {conflict.Stream} is at revision {conflictActual}.").ConfigureAwait(false);
         }
 
         var second = await client.SetStreamMetadataAsync(stream, StreamState.StreamRevision(first.Revision), retention with { MaxCount = 10 }, cancellationToken).ConfigureAwait(false);
         var final = await client.GetStreamMetadataAsync(stream, cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"5. Set it again expecting revision {first.Revision}, adding a $maxCount of 10; read back at revision {final.Revision}: $maxAge {final.Metadata.MaxAge?.TotalDays} days, $maxCount {final.Metadata.MaxCount}, owner {final.Metadata.Custom?["owner"]}.").ConfigureAwait(false);
+        await output.WriteLineAsync($"5. Set it again expecting revision {first.Revision}, adding a $maxCount of 10; read back at revision {final.ExpectedState}: $maxAge {final.Metadata.MaxAge?.TotalDays} days, $maxCount {final.Metadata.MaxCount}, owner {final.Metadata.Custom?["owner"]}.").ConfigureAwait(false);
 
         var history = new List<string>();
         await using (var read = client.ReadStreamAsync(Direction.Forwards, StreamNames.ToMetadataStream(stream), StreamPosition.Start, cancellationToken: cancellationToken))

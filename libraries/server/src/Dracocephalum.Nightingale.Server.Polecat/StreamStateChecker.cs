@@ -31,7 +31,7 @@ internal sealed class StreamStateChecker(string schema, string tenantId, bool pa
     /// <inheritdoc/>
     public async Task BeforeCommitAsync(SqlConnection connection, SqlTransaction transaction, CancellationToken token)
     {
-        var found = new Dictionary<string, long>(StringComparer.Ordinal);
+        var found = new Dictionary<string, long?>(StringComparer.Ordinal);
         for (var first = 0; first < checks.Count; first += ChecksPerCommand)
         {
             var count = Math.Min(ChecksPerCommand, checks.Count - first);
@@ -45,14 +45,14 @@ internal sealed class StreamStateChecker(string schema, string tenantId, bool pa
             await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
-                found[reader.GetString(0)] = reader.GetInt64(1) - 1;
+                found[reader.GetString(0)] = PlainStreamReader.ToLastRevision(reader.GetInt64(1));
             }
         }
 
         var conflicts = new List<StreamConflict>();
         for (var i = 0; i < checks.Count; i++)
         {
-            var actual = found.TryGetValue(checks[i].Stream, out var last) ? last : -1;
+            var actual = found.GetValueOrDefault(checks[i].Stream);
             if (!StreamAppends.Holds(checks[i].Expected, actual))
             {
                 conflicts.Add(new StreamConflict(firstIndex + i, checks[i].Stream, checks[i].Expected, actual));

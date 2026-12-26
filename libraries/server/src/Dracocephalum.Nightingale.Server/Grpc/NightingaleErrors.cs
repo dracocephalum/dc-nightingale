@@ -26,13 +26,18 @@ internal static class NightingaleErrors
     public static RpcException RevisionConflict(RevisionConflictException conflict)
     {
         ArgumentNullException.ThrowIfNull(conflict);
+        (string Key, string Value)[] metadata =
+        [
+            ("stream", conflict.Stream),
+            ("expected", conflict.Expected.ToInt64().ToString(CultureInfo.InvariantCulture)),
+        ];
+
+        // A stream that does not exist has no revision to say.
         return Build(
             StatusCode.FailedPrecondition,
             ErrorReason.RevisionConflict,
             conflict.Message,
-            ("stream", conflict.Stream),
-            ("expected", conflict.Expected.ToInt64().ToString(CultureInfo.InvariantCulture)),
-            ("actual", conflict.ActualRevision.ToString(CultureInfo.InvariantCulture)));
+            conflict.ActualRevision is { } actual ? [.. metadata, ("actual", actual.ToString(CultureInfo.InvariantCulture))] : metadata);
     }
 
     /// <summary>Streams of an append to several streams were not in their expected states: every one, as a typed detail beside the reason.</summary>
@@ -42,13 +47,17 @@ internal static class NightingaleErrors
     {
         ArgumentNullException.ThrowIfNull(conflicts);
         var detail = new AppendConflicts();
-        detail.Conflicts.AddRange(conflicts.Conflicts.Select(conflict => new AppendConflict
+        foreach (var conflict in conflicts.Conflicts)
         {
-            Index = conflict.Index,
-            Stream = conflict.Stream,
-            ExpectedRevision = conflict.Expected.ToInt64(),
-            ActualRevision = conflict.ActualRevision,
-        }));
+            var said = new AppendConflict { Index = conflict.Index, Stream = conflict.Stream, ExpectedRevision = conflict.Expected.ToInt64() };
+            if (conflict.ActualRevision is { } actual)
+            {
+                said.ActualRevision = actual;
+            }
+
+            detail.Conflicts.Add(said);
+        }
+
         return Build(
             StatusCode.FailedPrecondition,
             ErrorReason.StreamConflicts,
