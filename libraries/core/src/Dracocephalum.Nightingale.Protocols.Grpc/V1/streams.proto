@@ -97,6 +97,16 @@ service Streams {
   // of range, a reserved key among the custom ones, or $acl, which this
   // server does not support).
   rpc SetStreamMetadata (SetStreamMetadataRequest) returns (SetStreamMetadataResponse);
+
+  // Says what a stream supports for this caller at this moment: the kinds of
+  // position it is read in, and whether the caller can append to it, archive
+  // it and delete it. The answer takes in what only the server knows, the
+  // stream's shape, the store's ordinals, the deletion level and the caller's
+  // role, and is a snapshot and no promise: a call made after it can still be
+  // refused. It reads nothing of the stream, which need not exist. Any stream
+  // name is taken: a plain stream's, $all, a virtual stream's or a metadata
+  // stream's. Errors: INVALID_STREAM_NAME.
+  rpc GetStreamCapabilities (GetStreamCapabilitiesRequest) returns (GetStreamCapabilitiesResponse);
 }
 
 message ReadRequest {
@@ -372,6 +382,28 @@ message GetStreamMetadataResponse {
   // The stream is reset and not yet back: it reads as not found until its
   // next append, or the next set of its metadata.
   bool reset = 3;
+}
+
+message GetStreamCapabilitiesRequest {
+  string stream = 1;
+}
+
+message GetStreamCapabilitiesResponse {
+  // The kind a position of no stated kind is taken as on this stream. See
+  // "Kinds of position" in shared.proto.
+  StreamPositionKind default_position_kind = 1;
+  // Every kind the stream can be read in, the default among them: ORDINAL
+  // beside it for a virtual stream that has ordinals on a store initialized
+  // with them.
+  repeated StreamPositionKind supported_position_kinds = 2;
+  // Events can be appended to the stream, and the caller may write in the
+  // tenant the call names.
+  bool can_append = 3;
+  // The stream is one that is archived, the server's deletion level allows
+  // it, and the caller's role does.
+  bool can_archive = 4;
+  // As can_archive, for a delete.
+  bool can_delete = 5;
 }
 
 message SetStreamMetadataRequest {
