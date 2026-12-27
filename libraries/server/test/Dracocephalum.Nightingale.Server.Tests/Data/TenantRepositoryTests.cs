@@ -19,18 +19,18 @@ public sealed class TenantRepositoryTests
     }
 
     [Fact]
-    public async Task IsNameTakenAsync_ShouldSayWhetherATenantHasTheName()
+    public async Task FindByNameAsync_ShouldGiveTheTenantThatHasTheNameOrNone()
     {
         // Arrange
         await _contexts.SeedAsync(new Tenant { Id = Guid.NewGuid(), Name = "billing", StoreTenantId = "1" });
 
         // Act
-        var taken = await _sut.IsNameTakenAsync("billing", TestContext.Current.CancellationToken);
-        var free = await _sut.IsNameTakenAsync("shipping", TestContext.Current.CancellationToken);
+        var taken = await _sut.FindByNameAsync("billing", TestContext.Current.CancellationToken);
+        var free = await _sut.FindByNameAsync("shipping", TestContext.Current.CancellationToken);
 
         // Assert
-        taken.ShouldBeTrue();
-        free.ShouldBeFalse();
+        taken.ShouldNotBeNull().StoreTenantId.ShouldBe("1");
+        free.ShouldBeNull();
     }
 
     [Fact]

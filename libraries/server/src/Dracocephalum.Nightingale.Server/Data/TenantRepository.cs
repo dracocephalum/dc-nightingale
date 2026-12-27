@@ -11,10 +11,10 @@ namespace Dracocephalum.Nightingale.Server.Data;
 internal sealed class TenantRepository(IDbContextFactory<NightingaleDbContext> contexts, TimeProvider time) : ITenantRepository
 {
     /// <inheritdoc/>
-    public async Task<bool> IsNameTakenAsync(string name, CancellationToken cancellationToken)
+    public async Task<Tenant?> FindByNameAsync(string name, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        return await context.Tenants.AnyAsync(row => row.Name == name, cancellationToken).ConfigureAwait(false);
+        return await context.Tenants.AsNoTracking().FirstOrDefaultAsync(row => row.Name == name, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

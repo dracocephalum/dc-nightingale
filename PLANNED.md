@@ -1154,8 +1154,14 @@ the reference's protocol is not touched by any of it.
   and `PersistentSubscriptionClient`, with create, update, delete, its
   description, a consumer's connection, and its parked messages and outbox.
   The flat calls are gone, and the examples and the tests use the new shape
-  (`VARIANCES.md`, *The client has a client for each stream*). Left to build
-  of this entry: a tenant's `IfNotExists`.
+  (`VARIANCES.md`, *The client has a client for each stream*). Nothing is
+  left to build of this entry but a tenant's `DeleteIfExists`, which comes
+  with its delete (*Deleting a tenant*, above).
+- **A tenant's create is `CreateTenantIfNotExistsAsync`**, on the client's
+  management calls, and gives the tenant with whether this call created it,
+  since a script needs the id either way. A tenant has no setting but its
+  name, so there is nothing to differ: the one found is given as it is, and
+  one that was disabled stays disabled. Built.
 - **`DeleteIfExistsAsync` is built for a persistent subscription**, and gives
   whether there was one to delete.
 - **`CreateIfNotExistsAsync` is built for a persistent subscription.** A

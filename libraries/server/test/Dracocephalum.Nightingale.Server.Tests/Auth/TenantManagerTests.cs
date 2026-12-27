@@ -22,6 +22,7 @@ public sealed class TenantManagerTests
 
     public TenantManagerTests()
     {
+        A.CallTo(() => _tenants.FindByNameAsync(A<string>._, A<CancellationToken>._)).Returns((Tenant?)null);
         A.CallTo(() => _tenants.GetNextStoreTenantIdAsync(A<CancellationToken>._)).Returns("2");
         A.CallTo(() => _tenants.TryAddAsync(A<string>._, A<string>._, A<CancellationToken>._))
             .ReturnsLazily((string name, string storeTenantId, CancellationToken _) => Row(name, storeTenantId));
@@ -66,7 +67,7 @@ public sealed class TenantManagerTests
     public async Task CreateAsync_WhenTheNameIsTaken_ShouldThrowThatItExistsAndReadyNothing()
     {
         // Arrange
-        A.CallTo(() => _tenants.IsNameTakenAsync("billing", A<CancellationToken>._)).Returns(true);
+        A.CallTo(() => _tenants.FindByNameAsync("billing", A<CancellationToken>._)).Returns(Row("billing", "7"));
 
         // Act
         var exists = await Should.ThrowAsync<TenantExistsException>(async () => await As(GlobalAdmin).CreateAsync("billing", TestContext.Current.CancellationToken));
@@ -75,6 +76,64 @@ public sealed class TenantManagerTests
         exists.Message.ShouldContain("billing");
         A.CallTo(_provisioner).MustNotHaveHappened();
         A.CallTo(() => _tenants.TryAddAsync(A<string>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_WhenNoTenantHasTheName_ShouldMakeItAndSaySo()
+    {
+        // Act
+        var (tenant, created) = await As(GlobalAdmin).CreateIfNotExistsAsync("acme", TestContext.Current.CancellationToken);
+
+        // Assert
+        created.ShouldBeTrue();
+        (tenant.Name, tenant.StoreTenantId).ShouldBe(("acme", "2"));
+        A.CallTo(() => _provisioner.ProvisionAsync("2", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateIfNotExistsAsync_WhenATenantHasTheName_ShouldGiveItAsItIsAndReadyNothing(bool disabled)
+    {
+        // Arrange: a tenant someone disabled stays disabled; the call changes nothing.
+        var existing = Row("billing", "7");
+        existing.IsDisabled = disabled;
+        A.CallTo(() => _tenants.FindByNameAsync("billing", A<CancellationToken>._)).Returns(existing);
+
+        // Act
+        var (tenant, created) = await As(GlobalAdmin).CreateIfNotExistsAsync("billing", TestContext.Current.CancellationToken);
+
+        // Assert
+        created.ShouldBeFalse();
+        tenant.ShouldBeSameAs(existing);
+        tenant.IsDisabled.ShouldBe(disabled);
+        A.CallTo(_provisioner).MustNotHaveHappened();
+        A.CallTo(() => _tenants.TryAddAsync(A<string>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _tenants.UpdateAsync(A<Guid>._, A<string?>._, A<bool?>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_WhenAnotherCreateTookTheNameMeanwhile_ShouldGiveThatTenant()
+    {
+        // Arrange: free at first, refused at the row, and taken by the time it is looked for again.
+        var theirs = Row("acme", "9");
+        A.CallTo(() => _tenants.FindByNameAsync("acme", A<CancellationToken>._)).ReturnsNextFromSequence(null, theirs);
+        A.CallTo(() => _tenants.TryAddAsync("acme", "2", A<CancellationToken>._)).Returns((Tenant?)null);
+
+        // Act
+        var (tenant, created) = await As(GlobalAdmin).CreateIfNotExistsAsync("acme", TestContext.Current.CancellationToken);
+
+        // Assert
+        created.ShouldBeFalse();
+        tenant.ShouldBeSameAs(theirs);
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_ShouldNeedAGlobalAdmin()
+    {
+        // Act & Assert
+        await Should.ThrowAsync<AccessDeniedException>(async () => await As(new NightingalePrincipal("ops", CredentialRole.Ops, null, "Basic")).CreateIfNotExistsAsync("acme", TestContext.Current.CancellationToken));
+        A.CallTo(() => _tenants.FindByNameAsync(A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -91,7 +150,7 @@ public sealed class TenantManagerTests
         made.StoreTenantId.ShouldBe("3");
         A.CallTo(() => _provisioner.ProvisionAsync("2", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
         A.CallTo(() => _provisioner.ProvisionAsync("3", A<CancellationToken>._)).MustHaveHappenedOnceExactly();
-        A.CallTo(() => _tenants.IsNameTakenAsync("acme", A<CancellationToken>._)).MustHaveHappenedTwiceExactly();
+        A.CallTo(() => _tenants.FindByNameAsync("acme", A<CancellationToken>._)).MustHaveHappenedTwiceExactly();
     }
 
     [Fact]

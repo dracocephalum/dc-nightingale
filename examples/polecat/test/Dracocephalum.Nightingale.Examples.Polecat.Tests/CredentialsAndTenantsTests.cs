@@ -32,6 +32,9 @@ public sealed class CredentialsAndTenantsTests(SharedRun.Fixture fixture)
         report.TenantEvents.ShouldBe(2);
         report.ReaderEvents.ShouldBe(0);
         report.DisabledRefusal.ShouldBe("TenantDisabledException");
+        report.TenantSetUpAgain.Created.ShouldBeFalse();
+        report.TenantSetUpAgain.Tenant.Id.ShouldBe(report.Tenant.Id);
+        report.TenantSetUpAgain.Tenant.IsDisabled.ShouldBeTrue();
         report.Remaining.ShouldBeEmpty();
     }
 }

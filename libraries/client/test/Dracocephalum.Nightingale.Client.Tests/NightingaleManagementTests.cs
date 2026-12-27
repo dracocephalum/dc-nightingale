@@ -218,7 +218,7 @@ public sealed class NightingaleManagementTests
         // Arrange
         var asked = new List<CreateTenantRequest>();
         var answer = new Protocols.Grpc.V1.TenantInfo { Id = Tenant.ToString("D"), Name = "billing", CreatedAt = Timestamp.FromDateTimeOffset(At) };
-        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new TenantResponse { Tenant = answer }));
+        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new CreateTenantResponse { Tenant = answer, Created = true }));
         var sut = client.Management;
 
         // Act
@@ -233,11 +233,40 @@ public sealed class NightingaleManagementTests
     public async Task CreateTenantAsync_WhenTheNameIsTaken_ShouldThrowThatTheTenantExists()
     {
         // Arrange
-        await using var client = new NightingaleClient(FakeUnaryCall.Failing<CreateTenantRequest, TenantResponse>(FakeUnaryCall.Failure(StatusCode.AlreadyExists, "TENANT_EXISTS")));
+        await using var client = new NightingaleClient(FakeUnaryCall.Failing<CreateTenantRequest, CreateTenantResponse>(FakeUnaryCall.Failure(StatusCode.AlreadyExists, "TENANT_EXISTS")));
         var sut = client.Management;
 
         // Act & Assert
         await Should.ThrowAsync<TenantExistsException>(() => sut.CreateTenantAsync("billing", TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateTenantIfNotExistsAsync_ShouldAskForACreateThatToleratesOneAndGiveTheTenantAndWhetherItCreated(bool created)
+    {
+        // Arrange
+        var asked = new List<CreateTenantRequest>();
+        var answer = new Protocols.Grpc.V1.TenantInfo { Id = Tenant.ToString("D"), Name = "billing", Disabled = !created, CreatedAt = Timestamp.FromDateTimeOffset(At) };
+        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new CreateTenantResponse { Tenant = answer, Created = created }));
+        var sut = client.Management;
+
+        // Act
+        var result = await sut.CreateTenantIfNotExistsAsync("billing", TestContext.Current.CancellationToken);
+
+        // Assert: a tenant found disabled is given as it is.
+        asked.ShouldHaveSingleItem().ShouldBe(new CreateTenantRequest { Name = "billing", IfNotExists = true });
+        result.ShouldBe(new TenantCreationResult(new TenantInfo(Tenant, "billing", !created, At), created));
+    }
+
+    [Fact]
+    public async Task CreateTenantIfNotExistsAsync_WhenTheNameIsEmpty_ShouldThrowBeforeCalling()
+    {
+        // Arrange
+        await using var client = new NightingaleClient(A.Fake<CallInvoker>(options => options.Strict()));
+
+        // Act & Assert
+        Should.Throw<ArgumentException>(() => client.Management.CreateTenantIfNotExistsAsync(string.Empty, TestContext.Current.CancellationToken));
     }
 
     [Fact]

@@ -14,8 +14,9 @@ allowed it, have the user change its own password and read under the new
 one, create a second tenant and a credential bound to it, see that credential
 refused when it names the first tenant, have it append to `orders-1` in its
 own tenant and read the events back while the first tenant's user sees none
-under the same name, disable the tenant and see its credential refused, and
-delete what was made.
+under the same name, disable the tenant and see its credential refused, set
+the tenant up again by its name and be given it as it is, still disabled,
+and delete what was made.
 The scenario's test runs exactly the same code and asserts the report it
 returns.
 

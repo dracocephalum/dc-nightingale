@@ -148,6 +148,8 @@ public sealed class ManagementTests : IAsyncLifetime
         // Act
         var made = (await tenants.CreateAsync(new CreateTenantRequest { Name = "shipping" }, admin, cancellationToken: TestContext.Current.CancellationToken)).Tenant;
         var duplicate = await Refusal(async () => await tenants.CreateAsync(new CreateTenantRequest { Name = "shipping" }, admin, cancellationToken: TestContext.Current.CancellationToken));
+        var found = await tenants.CreateAsync(new CreateTenantRequest { Name = "shipping", IfNotExists = true }, admin, cancellationToken: TestContext.Current.CancellationToken);
+        var fresh = await tenants.CreateAsync(new CreateTenantRequest { Name = "returns", IfNotExists = true }, admin, cancellationToken: TestContext.Current.CancellationToken);
         var renamed = (await tenants.UpdateAsync(new UpdateTenantRequest { Id = made.Id, Name = "shipping-eu" }, admin, cancellationToken: TestContext.Current.CancellationToken)).Tenant;
         var listed = (await tenants.ListAsync(new ListTenantsRequest(), admin, cancellationToken: TestContext.Current.CancellationToken)).Tenants;
 
@@ -163,7 +165,9 @@ public sealed class ManagementTests : IAsyncLifetime
         Guid.TryParseExact(made.Id, "D", out _).ShouldBeTrue();
         Reason(duplicate).ShouldBe("TENANT_EXISTS");
         renamed.Name.ShouldBe("shipping-eu");
-        listed.Select(tenant => tenant.Name).ShouldBe(["default", "shipping-eu"]);
+        (found.Created, found.Tenant.Id).ShouldBe((false, made.Id));
+        (fresh.Created, fresh.Tenant.Name).ShouldBe((true, "returns"));
+        listed.Select(tenant => tenant.Name).ShouldBe(["default", "returns", "shipping-eu"]);
         before.ShouldNotBeNull();
         Reason(whileDisabled).ShouldBe("TENANT_DISABLED");
         after.ShouldNotBeNull();

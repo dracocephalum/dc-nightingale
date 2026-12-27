@@ -14,13 +14,19 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 internal sealed class TenantsService(TenantManager manager) : Protocols.Grpc.V1.Tenants.TenantsBase
 {
     /// <inheritdoc/>
-    public override Task<TenantResponse> Create(CreateTenantRequest request, ServerCallContext context)
+    public override Task<CreateTenantResponse> Create(CreateTenantRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(request.Name, async () => new TenantResponse
+        return ServeAsync(request.Name, async () =>
         {
-            Tenant = ToInfo(await manager.CreateAsync(request.Name, context.CancellationToken).ConfigureAwait(false)),
+            if (request.IfNotExists)
+            {
+                var (tenant, created) = await manager.CreateIfNotExistsAsync(request.Name, context.CancellationToken).ConfigureAwait(false);
+                return new CreateTenantResponse { Tenant = ToInfo(tenant), Created = created };
+            }
+
+            return new CreateTenantResponse { Tenant = ToInfo(await manager.CreateAsync(request.Name, context.CancellationToken).ConfigureAwait(false)), Created = true };
         });
     }
 

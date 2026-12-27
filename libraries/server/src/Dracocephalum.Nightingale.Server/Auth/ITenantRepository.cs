@@ -9,11 +9,11 @@ namespace Dracocephalum.Nightingale.Server.Auth;
 /// </summary>
 internal interface ITenantRepository
 {
-    /// <summary>Tells whether a tenant has the name.</summary>
+    /// <summary>Finds the tenant that has a name; which names are the same is the database's collation to say.</summary>
     /// <param name="name">The name.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns><see langword="true"/> when a tenant has it.</returns>
-    Task<bool> IsNameTakenAsync(string name, CancellationToken cancellationToken);
+    /// <returns>The row, or <see langword="null"/> when no tenant has the name.</returns>
+    Task<Tenant?> FindByNameAsync(string name, CancellationToken cancellationToken);
 
     /// <summary>
     /// Gets the store id the next tenant takes: the number after the highest in use, as invariant

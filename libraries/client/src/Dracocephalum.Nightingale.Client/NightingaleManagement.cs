@@ -111,6 +111,25 @@ public sealed class NightingaleManagement
         return NightingaleErrorMapping.CallAsync(async () => (await _tenants.CreateAsync(new CreateTenantRequest { Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false)).Tenant.ToTenantInfo());
     }
 
+    /// <summary>
+    /// Creates a tenant under a name where none has it, and gives the one that has it where one
+    /// does: what a provisioning script run more than once calls. The server decides in the one
+    /// call. A tenant found is given as it is, disabled or not, and is not changed;
+    /// <see cref="UpdateTenantAsync"/> enables one. Global admin only.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The tenant, with the id every call and credential names it by, and whether this call created it.</returns>
+    public Task<TenantCreationResult> CreateTenantIfNotExistsAsync(string name, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return NightingaleErrorMapping.CallAsync(async () =>
+        {
+            var response = await _tenants.CreateAsync(new CreateTenantRequest { Name = name, IfNotExists = true }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return new TenantCreationResult(response.Tenant.ToTenantInfo(), response.Created);
+        });
+    }
+
     /// <summary>Renames a tenant, or disables or enables it; an argument left <see langword="null"/> keeps the value. Global admin only.</summary>
     /// <param name="id">The tenant's id.</param>
     /// <param name="name">The new name, or <see langword="null"/>.</param>
