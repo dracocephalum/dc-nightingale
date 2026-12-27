@@ -101,6 +101,22 @@ public sealed class PersistentSubscriptionClient
         NightingaleErrorMapping.CallAsync(async () => await _client.Persistent.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = Stream, Name = Name }, cancellationToken: cancellationToken).ConfigureAwait(false));
 
     /// <summary>
+    /// Deletes the persistent subscription where there is one, with its checkpoint and its parked
+    /// messages: what code that tears its subscription down, and may run more than once, calls.
+    /// The server decides in the one call.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when this call deleted the persistent subscription; <see langword="false"/> when there was none.</returns>
+    public async Task<bool> DeleteIfExistsAsync(CancellationToken cancellationToken = default)
+    {
+        return await NightingaleErrorMapping.CallAsync(async () =>
+        {
+            var response = await _client.Persistent.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = Stream, Name = Name, IfExists = true }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return response.Deleted;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Describes the persistent subscription: its settings, its checkpoint, what is parked and on
     /// its outbox, the last number of its stream, and where it runs. While a consumer is
     /// connected, the instance that runs it answers and adds what only it knows.

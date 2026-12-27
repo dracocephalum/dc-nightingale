@@ -203,12 +203,26 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
     /// <exception cref="PersistentSubscriptionNotFoundException">No such subscription.</exception>
     public async Task DeleteAsync(string stream, string name, CancellationToken cancellationToken)
     {
+        if (!await DeleteIfExistsAsync(stream, name, cancellationToken).ConfigureAwait(false))
+        {
+            throw new PersistentSubscriptionNotFoundException(StreamDescriptor.Parse(stream).Name, name);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a persistent subscription where there is one, with its checkpoint, its parked
+    /// messages and its outbox: what code that tears its subscription down, and may run more
+    /// than once, calls.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when this call deleted the subscription; <see langword="false"/> when there was none.</returns>
+    public async Task<bool> DeleteIfExistsAsync(string stream, string name, CancellationToken cancellationToken)
+    {
         var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
         var described = StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription);
-        if (!await subscriptions.DeleteAsync(described.Name, RequireName(name), cancellationToken).ConfigureAwait(false))
-        {
-            throw new PersistentSubscriptionNotFoundException(described.Name, name);
-        }
+        return await subscriptions.DeleteAsync(described.Name, RequireName(name), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Says how a persistent subscription stands: what the store holds, where its stream ends, and what the running subscription adds when it runs here.</summary>
