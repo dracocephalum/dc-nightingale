@@ -156,9 +156,7 @@ connection among them.
   those reads begin (`VirtualStreamReader.QueryLive`) and in
   `SqlServerSequencePositions`, held by a test that forces the seek, as the
   stream's read is.
-- **Small things, left of a first pass.** `-1` for "none" in the head of
-  the streams service's loops, which goes with the server's own types under
-  the rule for a number's name (`PLANNED.md`); the parked and the outbox
+- **Small things, left of a first pass.** The parked and the outbox
   queries written once, if the mapping takes an interface in a query; and
   "head" and "numbering" in the server's own comments and in the
   subscriptions' wire comments, where the client's, Core's and the shared wire

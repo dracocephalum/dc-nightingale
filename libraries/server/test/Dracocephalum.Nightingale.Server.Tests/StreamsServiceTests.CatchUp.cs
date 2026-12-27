@@ -93,6 +93,32 @@ public sealed partial class StreamsServiceTests
         messages[^1].CaughtUp.StreamLast.ShouldBe(head);
     }
 
+    [Fact]
+    public async Task Read_WhenACategoryConfirmedWithNoEventsFallsBehind_ShouldNameWhereItEndsAsReadAgain()
+    {
+        // Arrange: the category has no range when the subscription is confirmed and has one when
+        // the catch-up finds a full page with more behind it, as after a lapse.
+        var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
+        _tail.Advance(700);
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 700, A<CancellationToken>._))
+            .ReturnsNextFromSequence(null, StreamRange.From(StreamPositionKind.Sequence, 1, 552));
+        A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Forwards, 0, 700, StreamsService.PageSize, A<CancellationToken>._))
+            .Returns(Records("orders-1", 1, 512));
+        A.CallTo(() => _store.CountVirtualAsync(orders, 512, 700, A<CancellationToken>._)).Returns(40);
+        A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Forwards, 513, 700, StreamsService.PageSize, A<CancellationToken>._))
+            .Returns(Records("orders-2", 513, 40));
+        var client = new Streams.StreamsClient(_channel);
+        using var call = client.Read(new ReadRequest { Stream = "$ce-orders", Start = new(), Subscription = new SubscriptionOptions() }, cancellationToken: TestContext.Current.CancellationToken);
+
+        // Act
+        var messages = await ReadThroughCaughtUpAsync(call);
+
+        // Assert
+        messages[0].Confirmed.HasStreamLast.ShouldBeFalse();
+        messages[1].FellBehind.StreamLast.ShouldBe(552);
+        messages[^1].CaughtUp.StreamLast.ShouldBe(552);
+    }
+
     [Theory]
     [InlineData(40, true)]
     [InlineData(0, false)]
