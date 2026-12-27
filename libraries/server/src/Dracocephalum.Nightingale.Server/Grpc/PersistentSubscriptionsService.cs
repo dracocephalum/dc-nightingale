@@ -16,173 +16,156 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManager manager) : PersistentSubscriptions.PersistentSubscriptionsBase
 {
     /// <inheritdoc/>
-    public override Task<CreateResponse> Create(CreateRequest request, ServerCallContext context)
+    public override async Task<CreateResponse> Create(CreateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () =>
+        var settings = request.Settings is null ? PersistentSubscriptionSettings.Default : request.Settings.ToPersistentSubscriptionSettings();
+        if (request.IfNotExists)
         {
-            var settings = request.Settings is null ? PersistentSubscriptionSettings.Default : request.Settings.ToPersistentSubscriptionSettings();
-            if (request.IfNotExists)
-            {
-                return new CreateResponse { Created = await manager.CreateIfNotExistsAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false) };
-            }
+            return new CreateResponse { Created = await manager.CreateIfNotExistsAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false) };
+        }
 
-            await manager.CreateAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false);
-            return new CreateResponse { Created = true };
-        });
+        await manager.CreateAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false);
+        return new CreateResponse { Created = true };
     }
 
     /// <inheritdoc/>
-    public override Task<UpdateResponse> Update(UpdateRequest request, ServerCallContext context)
+    public override async Task<UpdateResponse> Update(UpdateRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () =>
+
+        // A field the caller left unset keeps its value.
+        var asked = request.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings();
+        var change = new PersistentSubscriptionSettingsChange
         {
-            // A field the caller left unset keeps its value.
-            var asked = request.Settings ?? new Protocols.Grpc.V1.PersistentSubscriptionSettings();
-            var change = new PersistentSubscriptionSettingsChange
+            Start = asked.StartCase switch
             {
-                Start = asked.StartCase switch
-                {
-                    Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart => StreamPosition.Start,
-                    Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromEnd => StreamPosition.End,
-                    Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
-                    _ => null,
-                },
-                PositionKind = asked.StreamPositionKind.ToStreamPositionKind(),
-                HasFilter = asked.Filter is not null,
-                MessageTimeout = asked.MessageTimeout?.ToTimeSpan(),
-                MaxRetryCount = asked.HasMaxRetryCount ? asked.MaxRetryCount : null,
-                CheckpointUpperBound = asked.CheckpointUpperBound > 0 ? asked.CheckpointUpperBound : null,
-                CheckpointAfter = asked.CheckpointAfter?.ToTimeSpan(),
-                CheckpointLowerBound = asked.CheckpointLowerBound > 0 ? asked.CheckpointLowerBound : null,
-                BufferSize = asked.BufferSize > 0 ? asked.BufferSize : null,
-                MaxSubscriberCount = asked.HasMaxSubscriberCount ? asked.MaxSubscriberCount : null,
-                ConsumerStrategy = asked.ConsumerStrategy == Protocols.Grpc.V1.ConsumerStrategy.Unspecified ? null : asked.ConsumerStrategy.ToConsumerStrategy(),
-            };
-            var settings = await manager.UpdateAsync(request.Stream, request.Name, change, context.CancellationToken).ConfigureAwait(false);
-            return new UpdateResponse { Settings = settings.ToWire() };
-        });
+                Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromStart => StreamPosition.Start,
+                Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromEnd => StreamPosition.End,
+                Protocols.Grpc.V1.PersistentSubscriptionSettings.StartOneofCase.FromPosition => StreamPosition.From(asked.FromPosition),
+                _ => null,
+            },
+            PositionKind = asked.StreamPositionKind.ToStreamPositionKind(),
+            HasFilter = asked.Filter is not null,
+            MessageTimeout = asked.MessageTimeout?.ToTimeSpan(),
+            MaxRetryCount = asked.HasMaxRetryCount ? asked.MaxRetryCount : null,
+            CheckpointUpperBound = asked.CheckpointUpperBound > 0 ? asked.CheckpointUpperBound : null,
+            CheckpointAfter = asked.CheckpointAfter?.ToTimeSpan(),
+            CheckpointLowerBound = asked.CheckpointLowerBound > 0 ? asked.CheckpointLowerBound : null,
+            BufferSize = asked.BufferSize > 0 ? asked.BufferSize : null,
+            MaxSubscriberCount = asked.HasMaxSubscriberCount ? asked.MaxSubscriberCount : null,
+            ConsumerStrategy = asked.ConsumerStrategy == Protocols.Grpc.V1.ConsumerStrategy.Unspecified ? null : asked.ConsumerStrategy.ToConsumerStrategy(),
+        };
+        var settings = await manager.UpdateAsync(request.Stream, request.Name, change, context.CancellationToken).ConfigureAwait(false);
+        return new UpdateResponse { Settings = settings.ToWire() };
     }
 
     /// <inheritdoc/>
-    public override Task<DeletePersistentSubscriptionResponse> Delete(DeletePersistentSubscriptionRequest request, ServerCallContext context)
+    public override async Task<DeletePersistentSubscriptionResponse> Delete(DeletePersistentSubscriptionRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () =>
+        if (request.IfExists)
         {
-            if (request.IfExists)
-            {
-                return new DeletePersistentSubscriptionResponse { Deleted = await manager.DeleteIfExistsAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false) };
-            }
+            return new DeletePersistentSubscriptionResponse { Deleted = await manager.DeleteIfExistsAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false) };
+        }
 
-            await manager.DeleteAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-            return new DeletePersistentSubscriptionResponse { Deleted = true };
-        });
+        await manager.DeleteAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
+        return new DeletePersistentSubscriptionResponse { Deleted = true };
     }
 
     /// <inheritdoc/>
-    public override Task<GetInfoResponse> GetInfo(GetInfoRequest request, ServerCallContext context)
+    public override async Task<GetInfoResponse> GetInfo(GetInfoRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () => new GetInfoResponse
+        return new GetInfoResponse
         {
             Info = (await manager.DescribeAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false)).ToInfo(),
-        });
+        };
     }
 
     /// <inheritdoc/>
-    public override Task<ListResponse> List(ListRequest request, ServerCallContext context)
+    public override async Task<ListResponse> List(ListRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () =>
-        {
-            var response = new ListResponse();
-            var stream = request.Stream.Length == 0 ? null : request.Stream;
-            response.PersistentSubscriptions.AddRange((await manager.ListAsync(stream, context.CancellationToken).ConfigureAwait(false)).Select(described => described.ToInfo()));
-            return response;
-        });
+        var response = new ListResponse();
+        var stream = request.Stream.Length == 0 ? null : request.Stream;
+        response.PersistentSubscriptions.AddRange((await manager.ListAsync(stream, context.CancellationToken).ConfigureAwait(false)).Select(described => described.ToInfo()));
+        return response;
     }
 
     /// <inheritdoc/>
-    public override Task<ReplayParkedResponse> ReplayParked(ParkedMessagesRequest request, ServerCallContext context)
+    public override async Task<ReplayParkedResponse> ReplayParked(ParkedMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () => new ReplayParkedResponse
+        return new ReplayParkedResponse
         {
             Replayed = await manager.ReplayParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), context.CancellationToken).ConfigureAwait(false),
-        });
+        };
     }
 
     /// <inheritdoc/>
-    public override Task<ListParkedResponse> ListParked(ListMessagesRequest request, ServerCallContext context)
+    public override async Task<ListParkedResponse> ListParked(ListMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () =>
+        var page = await manager.ListParkedAsync(request.Stream, request.Name, GetAfter(request), request.Limit, context.CancellationToken).ConfigureAwait(false);
+        var response = new ListParkedResponse { StreamPositionKind = page.PositionKind.ToWire() };
+        foreach (var message in page.Messages)
         {
-            var page = await manager.ListParkedAsync(request.Stream, request.Name, GetAfter(request), request.Limit, context.CancellationToken).ConfigureAwait(false);
-            var response = new ListParkedResponse { StreamPositionKind = page.PositionKind.ToWire() };
-            foreach (var message in page.Messages)
+            response.Messages.Add(new ParkedMessage
             {
-                response.Messages.Add(new ParkedMessage
-                {
-                    Position = message.GetPosition(page.PositionKind).Value,
-                    EventId = message.EventId.ToString("D"),
-                    Reason = message.Reason,
-                    RetryCount = message.Attempts,
-                    ParkedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.ParkedAt),
-                    Sequence = message.Sequence,
-                    Revision = message.Revision,
-                });
-            }
+                Position = message.GetPosition(page.PositionKind).Value,
+                EventId = message.EventId.ToString("D"),
+                Reason = message.Reason,
+                RetryCount = message.Attempts,
+                ParkedAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.ParkedAt),
+                Sequence = message.Sequence,
+                Revision = message.Revision,
+            });
+        }
 
-            return response;
-        });
+        return response;
     }
 
     /// <inheritdoc/>
-    public override Task<ListOutboxResponse> ListOutbox(ListMessagesRequest request, ServerCallContext context)
+    public override async Task<ListOutboxResponse> ListOutbox(ListMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () =>
+        var page = await manager.ListOutboxAsync(request.Stream, request.Name, GetAfter(request), request.Limit, context.CancellationToken).ConfigureAwait(false);
+        var response = new ListOutboxResponse { StreamPositionKind = page.PositionKind.ToWire() };
+        foreach (var message in page.Messages)
         {
-            var page = await manager.ListOutboxAsync(request.Stream, request.Name, GetAfter(request), request.Limit, context.CancellationToken).ConfigureAwait(false);
-            var response = new ListOutboxResponse { StreamPositionKind = page.PositionKind.ToWire() };
-            foreach (var message in page.Messages)
+            response.Messages.Add(new OutboxMessage
             {
-                response.Messages.Add(new OutboxMessage
-                {
-                    Position = message.GetPosition(page.PositionKind).Value,
-                    EventId = message.EventId.ToString("D"),
-                    Reason = message.Reason,
-                    RetryCount = message.Attempts,
-                    DueAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.DueAt),
-                    Sequence = message.Sequence,
-                    Revision = message.Revision,
-                });
-            }
+                Position = message.GetPosition(page.PositionKind).Value,
+                EventId = message.EventId.ToString("D"),
+                Reason = message.Reason,
+                RetryCount = message.Attempts,
+                DueAt = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(message.DueAt),
+                Sequence = message.Sequence,
+                Revision = message.Revision,
+            });
+        }
 
-            return response;
-        });
+        return response;
     }
 
     /// <inheritdoc/>
-    public override Task<SkipParkedResponse> SkipParked(ParkedMessagesRequest request, ServerCallContext context)
+    public override async Task<SkipParkedResponse> SkipParked(ParkedMessagesRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(async () => new SkipParkedResponse
+        return new SkipParkedResponse
         {
             Skipped = await manager.SkipParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), context.CancellationToken).ConfigureAwait(false),
-        });
+        };
     }
 
     /// <inheritdoc/>
@@ -199,7 +182,7 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         }
 
         var options = requestStream.Current.Options;
-        var connection = await ServeAsync(() => manager.ConnectAsync(options.Stream, options.Name, options.BufferSize > 0 ? options.BufferSize : null, cancellationToken)).ConfigureAwait(false);
+        var connection = await manager.ConnectAsync(options.Stream, options.Name, options.BufferSize > 0 ? options.BufferSize : null, cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
         {
             // The confirmation goes out even where the lease was lost as the consumer connected:
@@ -236,32 +219,6 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
 
     private static StreamPosition? GetAfter(ListMessagesRequest request) =>
         request.HasAfter ? StreamPosition.From(request.After, request.StreamPositionKind.ToStreamPositionKind()) : null;
-
-    /// <summary>Runs a call and turns what the manager refused into the status the contract promises.</summary>
-    private static async Task<TResponse> ServeAsync<TResponse>(Func<Task<TResponse>> serve)
-    {
-        try
-        {
-            return await serve().ConfigureAwait(false);
-        }
-        catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
-        {
-            throw status;
-        }
-    }
-
-    /// <summary>Runs what a consumer says of its events and turns what the connection refused into the status the contract promises.</summary>
-    private static async Task ServeAsync(Func<Task> serve)
-    {
-        try
-        {
-            await serve().ConfigureAwait(false);
-        }
-        catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
-        {
-            throw status;
-        }
-    }
 
     private static List<Guid> ParseIds(IEnumerable<string> ids)
     {
@@ -310,10 +267,10 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
             switch (request.ContentCase)
             {
                 case PersistentReadRequest.ContentOneofCase.Ack:
-                    await ServeAsync(() => connection.AcknowledgeAsync(ParseIds(request.Ack.Ids))).ConfigureAwait(false);
+                    await connection.AcknowledgeAsync(ParseIds(request.Ack.Ids)).ConfigureAwait(false);
                     break;
                 case PersistentReadRequest.ContentOneofCase.Nack:
-                    await ServeAsync(() => connection.RefuseAsync(ParseIds(request.Nack.Ids), request.Nack.Action.ToNackAction(), request.Nack.Reason)).ConfigureAwait(false);
+                    await connection.RefuseAsync(ParseIds(request.Nack.Ids), request.Nack.Action.ToNackAction(), request.Nack.Reason).ConfigureAwait(false);
                     break;
                 default:
                     throw NightingaleErrors.InvalidArgument("After the options, every message of a persistent read acknowledges or refuses events.");

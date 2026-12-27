@@ -71,10 +71,6 @@ internal sealed class TenantsService(TenantManager manager) : Protocols.Grpc.V1.
         {
             throw NightingaleErrors.TenantExists(name);
         }
-        catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
-        {
-            throw status;
-        }
     }
 
     private static Protocols.Grpc.V1.TenantInfo ToInfo(Tenant row) => new()

@@ -5,19 +5,25 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>
-/// The gRPC transport: the services over the application core, the interceptor that
-/// authenticates every call, and what a host mounts. A second transport is a sibling with the
+/// The gRPC transport: the services over the application core, the interceptors that
+/// authenticate every call and give a refusal its status, and what a host mounts. A second transport is a sibling with the
 /// same two methods, over the same core.
 /// </summary>
 public static class NightingaleGrpcExtensions
 {
-    /// <summary>Registers gRPC with the interceptor every call goes through.</summary>
+    /// <summary>Registers gRPC with the interceptors every call goes through.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same collection, for chaining.</returns>
     public static IServiceCollection AddNightingaleGrpc(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddGrpc(grpc => grpc.Interceptors.Add<AuthenticationInterceptor>());
+        services.AddGrpc(grpc =>
+        {
+            // In the order a call goes through them: a refusal thrown while authenticating is
+            // translated like any other.
+            grpc.Interceptors.Add<ErrorInterceptor>();
+            grpc.Interceptors.Add<AuthenticationInterceptor>();
+        });
         return services;
     }
 
