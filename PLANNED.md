@@ -5,7 +5,8 @@ with the approach already decided so it can be picked up cold. An entry moves
 to a ticket when work starts and is deleted when it ships. Items owed soon are
 in [`TODO.md`](TODO.md); deliberate behavioural differences from the reference event store are
 in [`VARIANCES.md`](VARIANCES.md); what was weighed and set aside is in
-[`UNSUPPORTED.md`](UNSUPPORTED.md).
+[`UNSUPPORTED.md`](UNSUPPORTED.md); what is only an idea is in
+[`IDEAS.md`](IDEAS.md).
 
 ## Authentication: what is left
 
@@ -21,8 +22,10 @@ is left, in order:
   credential that is there.
 - **A pepper that never leaves a key vault**, an implementation of the pepper
   step that asks the vault to HMAC, behind the same seam.
-- **Stream ACLs**, the `$acl` key of stream metadata, which is refused until
-  then (*Stream metadata* below).
+- **Access control finer than a role.** It comes first at a grain coarser
+  than a stream, which grain is not decided; **stream ACLs**, the `$acl` key
+  of stream metadata, come after that if at all, and the key is refused
+  until then (*Stream metadata* below).
 
 ## Protocols beyond gRPC
 
@@ -765,6 +768,53 @@ ships:
 - **Its own types.** Marten's "stream already exists" is not the shared
   JasperFx exception, and an append to an archived stream throws its own; it
   has no hard delete or un-archive, so `Delete` is the gateway's statement.
+
+## Data from KurrentDB
+
+An application that moves from KurrentDB brings its streams. An import reads
+them from a running KurrentDB and appends them here. It waits for *KurrentDB's own protocol, as a second gRPC adapter*
+above: the adapter maps a KurrentDB record onto an event and back, and the
+import is that mapping run over a whole store. Nothing more is decided.
+
+## Load testing
+
+Nothing measures the gateway under load yet: appends, reads and
+subscriptions at a rate, over a store of a size, for long enough to show
+what grows. Hosted CI runners can hold a small run that catches a path
+getting much slower between two commits, and little else: their hardware is
+shared and changes from run to run, so a figure from one is not a figure of
+the product. It waits for a first workload worth sizing, or for hardware of
+our own to run it on; the measuring rules are
+`agentics/rules/coding/measuring-speed.md`.
+
+## Tracing and metrics
+
+The server emits logs and nothing else. Wanted: a trace that follows a call
+from the client through the service and the manager into the store, and
+counters and timings of what the gateway does, appends, reads, events
+delivered, a subscription's lag, a sequencer's distance behind the head.
+OpenTelemetry is the candidate for both, through .NET's own `ActivitySource`
+and `Meter`, so that a host exports to whatever it runs and the libraries
+take no exporter. It waits its turn.
+
+## Health
+
+A host cannot ask the server whether it is fit to serve. Wanted: the two
+answers an orchestrator asks for, alive and ready, over ASP.NET's health
+checks, ready meaning the store answers, the schema is the one the server
+expects and the tails follow; and, per store, why it is not, which *Schema
+work off the start path* above already counts on. It is its own piece and
+not part of tracing and metrics. It waits its turn.
+
+## A web client, over REST
+
+An operator's view of the gateway in a browser, streams, persistent
+subscriptions with their parked messages, tenants and credentials, needs
+calls a browser makes. The first rung of *Protocols beyond gRPC* above gives
+them: JSON transcoding of the same proto and the same services, as REST with
+an OpenAPI document. The client itself is not designed. It waits for the
+client for each stream, whose shape the REST paths would follow, and is of
+lower priority than what the gateway serves.
 
 ## A position that carries its kind
 
