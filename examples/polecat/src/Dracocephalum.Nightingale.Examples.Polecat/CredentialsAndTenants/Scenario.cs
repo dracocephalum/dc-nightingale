@@ -25,6 +25,7 @@ public static class Scenario
     /// <param name="TenantEvents">How many events the bound credential read back from its tenant's stream.</param>
     /// <param name="ReaderEvents">How many events the first tenant's user saw under the same stream name.</param>
     /// <param name="DisabledRefusal">How the bound credential's call ended once its tenant was disabled.</param>
+    /// <param name="TenantSetUpAgain">What setting the second tenant up again by its name gave, once it was disabled.</param>
     /// <param name="Remaining">The credentials left when the run is done.</param>
     public sealed record Report(
         IReadOnlyList<string> Made,
@@ -37,6 +38,7 @@ public static class Scenario
         int TenantEvents,
         int ReaderEvents,
         string DisabledRefusal,
+        TenantCreationResult TenantSetUpAgain,
         IReadOnlyList<string> Remaining);
 
     /// <summary>Runs the scenario.</summary>
@@ -156,7 +158,10 @@ public static class Scenario
             }
         }
 
-        await output.WriteLineAsync($"8. Disabled the tenant: its credential's call ended with {disabledRefusal}.").ConfigureAwait(false);
+        // A provisioning script run again finds the tenant by its name and is given it as it is:
+        // nothing is made, and a tenant someone disabled stays disabled.
+        var setUpAgain = await admin.CreateTenantIfNotExistsAsync(acme.Name, cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"8. Disabled the tenant: its credential's call ended with {disabledRefusal}. Setting the tenant up again by its name made nothing (created: {setUpAgain.Created}) and gave it as it is (disabled: {setUpAgain.Tenant.IsDisabled}).").ConfigureAwait(false);
 
         foreach (var name in new[] { "operator", "reader", "acme-reader" })
         {
@@ -166,7 +171,7 @@ public static class Scenario
         var remaining = (await admin.ListCredentialsAsync(cancellationToken).ConfigureAwait(false)).Select(credential => credential.Name).ToList();
         await output.WriteLineAsync($"9. Deleted the credentials; {remaining.Count} remain.").ConfigureAwait(false);
 
-        return new Report(made, readerRefusal, operatorCreated, readerReadAfterChange, acme, boundRefusal, tenantRevision, tenantEvents, readerEvents, disabledRefusal, remaining);
+        return new Report(made, readerRefusal, operatorCreated, readerReadAfterChange, acme, boundRefusal, tenantRevision, tenantEvents, readerEvents, disabledRefusal, setUpAgain, remaining);
     }
 
     /// <summary>How many events <c>orders-1</c> holds in the caller's tenant: none when the name is not a stream there.</summary>

@@ -30,15 +30,30 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
     /// <exception cref="InvalidOperationException">Every attempt found its store id taken by another create.</exception>
     public async Task<Tenant> CreateAsync(string name, CancellationToken cancellationToken)
     {
+        var (tenant, created) = await CreateIfNotExistsAsync(name, cancellationToken).ConfigureAwait(false);
+        return created ? tenant : throw new TenantExistsException($"A tenant named '{name}' exists.");
+    }
+
+    /// <summary>
+    /// Creates a tenant where none has the name, and gives the one that has it where one does:
+    /// what a provisioning script run more than once calls. The tenant found is given as it is,
+    /// disabled or not; enabling it is <see cref="UpdateAsync"/>'s.
+    /// </summary>
+    /// <param name="name">The name.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The row, and whether this call created it.</returns>
+    /// <exception cref="InvalidOperationException">Every attempt found its store id taken by another create.</exception>
+    public async Task<(Tenant Tenant, bool Created)> CreateIfNotExistsAsync(string name, CancellationToken cancellationToken)
+    {
         await call.AuthorizeAsync(Permission.ManageTenants, cancellationToken).ConfigureAwait(false);
         var named = RequireName(name);
         for (var attempt = 1; attempt <= CreateAttempts; attempt++)
         {
-            // The name is checked before the store is readied, and again after a refusal, when
+            // The name is looked for before the store is readied, and again after a refusal, when
             // it may be the name another create took.
-            if (await tenants.IsNameTakenAsync(named, cancellationToken).ConfigureAwait(false))
+            if (await tenants.FindByNameAsync(named, cancellationToken).ConfigureAwait(false) is { } existing)
             {
-                throw new TenantExistsException($"A tenant named '{name}' exists.");
+                return (existing, false);
             }
 
             var storeTenantId = await tenants.GetNextStoreTenantIdAsync(cancellationToken).ConfigureAwait(false);
@@ -46,7 +61,7 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
             if (await tenants.TryAddAsync(named, storeTenantId, cancellationToken).ConfigureAwait(false) is { } tenant)
             {
                 directory.Apply(tenant);
-                return tenant;
+                return (tenant, true);
             }
         }
 

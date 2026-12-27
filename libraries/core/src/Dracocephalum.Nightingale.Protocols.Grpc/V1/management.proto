@@ -34,8 +34,10 @@ service Credentials {
 
 service Tenants {
   // Creates a tenant under a name; global admin only. Refused with
-  // TENANT_EXISTS when the name is taken.
-  rpc Create (CreateTenantRequest) returns (TenantResponse);
+  // TENANT_EXISTS when the name is taken, unless the request has
+  // if_not_exists: the tenant of that name is then the answer, as it is,
+  // disabled or not, and the answer says it was there.
+  rpc Create (CreateTenantRequest) returns (CreateTenantResponse);
   // Renames a tenant, or disables or enables it; a field left unset keeps
   // its value. Disabled, the tenant's calls are refused and its consumers
   // disconnected on every instance within the refresh interval. Global
@@ -120,6 +122,15 @@ message TenantInfo {
 
 message CreateTenantRequest {
   string name = 1;
+  // A tenant of this name there already is no error: it is the answer.
+  bool if_not_exists = 2;
+}
+
+message CreateTenantResponse {
+  TenantInfo tenant = 1;
+  // This call created the tenant; false only under if_not_exists, where it
+  // was there already.
+  bool created = 2;
 }
 
 message UpdateTenantRequest {
