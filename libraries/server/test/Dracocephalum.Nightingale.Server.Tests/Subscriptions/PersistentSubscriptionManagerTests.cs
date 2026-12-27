@@ -128,6 +128,21 @@ public sealed class PersistentSubscriptionManagerTests
         A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteIfExistsAsync_ShouldSayWhetherThereWasOneToDelete(bool existed)
+    {
+        // Arrange
+        A.CallTo(() => _subscriptions.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).Returns(existed);
+
+        // Act
+        var deleted = await As(Ops).DeleteIfExistsAsync("orders-1", "billing", TestContext.Current.CancellationToken);
+
+        // Assert
+        deleted.ShouldBe(existed);
+    }
+
     [Fact]
     public async Task CreateAsync_ByOrdinalOnAStoreWithoutOrdinals_ShouldRefuseNamingTheStream()
     {

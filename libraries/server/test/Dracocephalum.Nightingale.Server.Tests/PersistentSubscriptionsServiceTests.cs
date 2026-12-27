@@ -139,6 +139,23 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         info.Metadata["differing_settings"].ShouldBe("Start,BufferSize");
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Delete_ShouldAnswerWhetherItDeletedThePersistentSubscription(bool ifExists, bool existed)
+    {
+        // Arrange
+        A.CallTo(() => _subscriptions.DeleteAsync("orders-1", "billing", A<CancellationToken>._)).Returns(existed);
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+
+        // Act
+        var response = await client.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "billing", IfExists = ifExists }, cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        response.Deleted.ShouldBe(existed);
+    }
+
     [Fact]
     public async Task Create_UnderOrdinalNumbering_ShouldStoreTheNumberingWithThePersistentSubscription()
     {

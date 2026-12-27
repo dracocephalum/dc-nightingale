@@ -25,6 +25,8 @@ public static class Scenario
     /// <param name="CreatedAtFirst">Whether setting the persistent subscription up the first time created it.</param>
     /// <param name="CreatedAgain">Whether setting it up a second time, under the same settings, created it.</param>
     /// <param name="DifferingSettings">The settings a third setting-up, under another retry count, was refused for.</param>
+    /// <param name="DeletedAtLast">Whether tearing the persistent subscription down deleted it.</param>
+    /// <param name="DeletedAgain">Whether tearing it down a second time found one to delete.</param>
     public sealed record Report(
         IReadOnlyList<string> Delivered,
         int RetryCountOnRedelivery,
@@ -36,7 +38,9 @@ public static class Scenario
         IReadOnlyList<ParkedMessageInfo> Parked,
         bool CreatedAtFirst,
         bool CreatedAgain,
-        IReadOnlyList<string> DifferingSettings);
+        IReadOnlyList<string> DifferingSettings,
+        bool DeletedAtLast,
+        bool DeletedAgain);
 
     /// <summary>Runs the scenario.</summary>
     /// <param name="run">The run the scenario is part of: its database, its server, and a tenant for the scenario.</param>
@@ -145,10 +149,11 @@ public static class Scenario
             await output.WriteLineAsync($"9. Replayed the one parked message at revision 1 while the consumer was connected: {replayed} moved to the persistent subscription's outbox, and the consumer received the {replayedType} at once and acknowledged it.").ConfigureAwait(false);
         }
 
-        await billing.DeleteAsync(cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync("10. Deleted the persistent subscription.").ConfigureAwait(false);
+        var deletedAtLast = await billing.DeleteIfExistsAsync(cancellationToken).ConfigureAwait(false);
+        var deletedAgain = await billing.DeleteIfExistsAsync(cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"10. Deleted the persistent subscription ({deletedAtLast}); a second delete that takes there being none for no error found none ({deletedAgain}).").ConfigureAwait(false);
 
-        return new Report(delivered, retryOnRedelivery, replayed, replayedType, checkpointOnReturn, info, listed, parked, createdAtFirst, createdAgain, differingSettings);
+        return new Report(delivered, retryOnRedelivery, replayed, replayedType, checkpointOnReturn, info, listed, parked, createdAtFirst, createdAgain, differingSettings, deletedAtLast, deletedAgain);
     }
 
     private static EventData CreateEvent(string type) =>

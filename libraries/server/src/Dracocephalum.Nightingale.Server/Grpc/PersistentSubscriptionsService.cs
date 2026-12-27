@@ -74,8 +74,13 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(async () =>
         {
+            if (request.IfExists)
+            {
+                return new DeletePersistentSubscriptionResponse { Deleted = await manager.DeleteIfExistsAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false) };
+            }
+
             await manager.DeleteAsync(request.Stream, request.Name, context.CancellationToken).ConfigureAwait(false);
-            return new DeletePersistentSubscriptionResponse();
+            return new DeletePersistentSubscriptionResponse { Deleted = true };
         });
     }
 

@@ -84,6 +84,24 @@ public sealed class PersistentSubscriptionClientTests
         exception.DifferingSettings.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeleteIfExistsAsync_ShouldAskForADeleteThatToleratesNoneAndGiveWhetherItDeleted(bool deleted)
+    {
+        // Arrange
+        var asked = new List<DeletePersistentSubscriptionRequest>();
+        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new DeletePersistentSubscriptionResponse { Deleted = deleted }));
+        var sut = client.GetStream("orders-1").GetPersistentSubscription("billing");
+
+        // Act
+        var result = await sut.DeleteIfExistsAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        result.ShouldBe(deleted);
+        asked.ShouldHaveSingleItem().ShouldBe(new DeletePersistentSubscriptionRequest { Stream = "orders-1", Name = "billing", IfExists = true });
+    }
+
     [Fact]
     public async Task ReplayParkedBeforeAsync_ShouldSendThePositionWithTheKindItStates()
     {

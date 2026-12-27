@@ -18,7 +18,8 @@ three revisions, ask the server about the persistent subscription and see where 
 checkpoint against the stream's last revision and the one parked message,
 list that parked message with its reason and its retry count,
 replay that one parked message by itself while connected and
-receive it at once, acknowledge it, and delete the persistent subscription.
+receive it at once, acknowledge it, and delete the persistent subscription,
+twice, the second delete finding none and saying so.
 The scenario's test runs exactly the same code and asserts the report it
 returns.
 

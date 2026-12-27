@@ -1155,8 +1155,9 @@ the reference's protocol is not touched by any of it.
   description, a consumer's connection, and its parked messages and outbox.
   The flat calls are gone, and the examples and the tests use the new shape
   (`VARIANCES.md`, *The client has a client for each stream*). Left to build
-  of this entry: `DeleteIfExistsAsync` for a persistent subscription, and a
-  tenant's `IfNotExists`.
+  of this entry: a tenant's `IfNotExists`.
+- **`DeleteIfExistsAsync` is built for a persistent subscription**, and gives
+  whether there was one to delete.
 - **`CreateIfNotExistsAsync` is built for a persistent subscription.** A
   refusal for other settings names them: `DifferingSettings` on
   `PersistentSubscriptionExistsException`, `differing_settings` in the

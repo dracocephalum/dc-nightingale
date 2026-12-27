@@ -29,6 +29,8 @@ public sealed class PersistentSubscriptionTests(SharedRun.Fixture fixture)
         report.CreatedAtFirst.ShouldBeTrue();
         report.CreatedAgain.ShouldBeFalse();
         report.DifferingSettings.ShouldBe([nameof(PersistentSubscriptionSettings.MaxRetryCount)]);
+        report.DeletedAtLast.ShouldBeTrue();
+        report.DeletedAgain.ShouldBeFalse();
 
         report.Delivered.ShouldBe(["order_placed", "order_paid", "order_shipped", "order_paid"]);
         report.RetryCountOnRedelivery.ShouldBe(1);

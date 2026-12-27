@@ -49,7 +49,8 @@ service PersistentSubscriptions {
   rpc Update (UpdateRequest) returns (UpdateResponse);
 
   // Deletes a subscription: its checkpoint and its parked messages go with it,
-  // and a connected consumer's call ends. Errors:
+  // and a connected consumer's call ends. With if_exists, there being no such
+  // subscription is no error, and the answer says which it was. Errors:
   // PERSISTENT_SUBSCRIPTION_NOT_FOUND.
   rpc Delete (DeletePersistentSubscriptionRequest) returns (DeletePersistentSubscriptionResponse);
 
@@ -210,9 +211,15 @@ message UpdateResponse {
 message DeletePersistentSubscriptionRequest {
   string stream = 1;
   string name = 2;
+  // There being no subscription of this name on the stream is no error.
+  bool if_exists = 3;
 }
 
-message DeletePersistentSubscriptionResponse {}
+message DeletePersistentSubscriptionResponse {
+  // This call deleted the subscription; false only under if_exists, where
+  // there was none.
+  bool deleted = 1;
+}
 
 message GetInfoRequest {
   string stream = 1;
