@@ -790,8 +790,11 @@ named, resolved through `TenantDirectory`. Who may do what is that one list.
 and refuses with the shared exceptions; `NightingaleErrors.TryTranslate`
 turns those into the statuses the contract promises, once, for every
 service, and `ErrorInterceptor`, outside the one that authenticates, is
-what applies it: a call that throws a refusal the table knows ends with its
-status, and no service catches one only to translate it. Credentials, tenants and persistent subscriptions are managed the
+what applies it: a call that throws a refusal ends with its status, and no
+service catches one to translate it. What the managers and the store refuse
+is in the table, each exception carrying what its status says; the catches a service
+still has give a parser's failure, a malformed id or JSON that is no
+object, the message its caller reads. Credentials, tenants and persistent subscriptions are managed the
 same way: `CredentialManager`, `TenantManager` and
 `PersistentSubscriptionManager` hold every rule and know no transport, each
 made for the call it serves, and the gRPC service of each parses the wire

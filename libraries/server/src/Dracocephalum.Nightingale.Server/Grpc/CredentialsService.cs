@@ -12,23 +12,23 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// refusal as the status the contract promises, back.
 /// </summary>
 /// <param name="manager">The credentials, for any transport.</param>
-internal sealed class CredentialsService(CredentialManager manager, CallContext call) : Credentials.CredentialsBase
+internal sealed class CredentialsService(CredentialManager manager) : Credentials.CredentialsBase
 {
     /// <inheritdoc/>
-    public override Task<CredentialResponse> Create(CreateCredentialRequest request, ServerCallContext context)
+    public override async Task<CredentialResponse> Create(CreateCredentialRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
         var tenant = ParseTenant(request.Tenant, allowGlobal: true);
         var credential = new NewCredential(request.Name, request.Password, request.Role.ToCredentialRole() ?? CredentialRole.User, tenant);
-        return ServeAsync(request.Name, async () => new CredentialResponse
+        return new CredentialResponse
         {
             Credential = ToInfo(await manager.CreateAsync(credential, context.CancellationToken).ConfigureAwait(false)),
-        });
+        };
     }
 
     /// <inheritdoc/>
-    public override Task<CredentialResponse> Update(UpdateCredentialRequest request, ServerCallContext context)
+    public override async Task<CredentialResponse> Update(UpdateCredentialRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
@@ -36,75 +36,49 @@ internal sealed class CredentialsService(CredentialManager manager, CallContext 
             ? null
             : request.Tenant == "-" ? TenantBinding.Global : new TenantBinding(ParseTenant(request.Tenant, allowGlobal: false));
         var changes = new CredentialChanges(request.Role.ToCredentialRole(), binding, request.HasDisabled ? request.Disabled : null);
-        return ServeAsync(request.Name, async () => new CredentialResponse
+        return new CredentialResponse
         {
             Credential = ToInfo(await manager.UpdateAsync(request.Name, changes, context.CancellationToken).ConfigureAwait(false)),
-        });
+        };
     }
 
     /// <inheritdoc/>
-    public override Task<CredentialResponse> SetPassword(SetPasswordRequest request, ServerCallContext context)
+    public override async Task<CredentialResponse> SetPassword(SetPasswordRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(request.Name, async () => new CredentialResponse
+        return new CredentialResponse
         {
             Credential = ToInfo(await manager.SetPasswordAsync(request.Name, request.Password, context.CancellationToken).ConfigureAwait(false)),
-        });
+        };
     }
 
     /// <inheritdoc/>
-    public override Task<DeleteCredentialResponse> Delete(DeleteCredentialRequest request, ServerCallContext context)
+    public override async Task<DeleteCredentialResponse> Delete(DeleteCredentialRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(request.Name, async () =>
-        {
-            await manager.DeleteAsync(request.Name, context.CancellationToken).ConfigureAwait(false);
-            return new DeleteCredentialResponse();
-        });
+        await manager.DeleteAsync(request.Name, context.CancellationToken).ConfigureAwait(false);
+        return new DeleteCredentialResponse();
     }
 
     /// <inheritdoc/>
-    public override Task<ListCredentialsResponse> List(ListCredentialsRequest request, ServerCallContext context)
+    public override async Task<ListCredentialsResponse> List(ListCredentialsRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(string.Empty, async () =>
-        {
-            var response = new ListCredentialsResponse();
-            response.Credentials.AddRange((await manager.ListAsync(context.CancellationToken).ConfigureAwait(false)).Select(ToInfo));
-            return response;
-        });
+        var response = new ListCredentialsResponse();
+        response.Credentials.AddRange((await manager.ListAsync(context.CancellationToken).ConfigureAwait(false)).Select(ToInfo));
+        return response;
     }
 
     /// <inheritdoc/>
-    public override Task<ChangeOwnPasswordResponse> ChangeOwnPassword(ChangeOwnPasswordRequest request, ServerCallContext context)
+    public override async Task<ChangeOwnPasswordResponse> ChangeOwnPassword(ChangeOwnPasswordRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        return ServeAsync(call.Principal.Name, async () =>
-        {
-            await manager.ChangeOwnPasswordAsync(request.CurrentPassword, request.NewPassword, context.CancellationToken).ConfigureAwait(false);
-            return new ChangeOwnPasswordResponse();
-        });
-    }
-
-    /// <summary>Runs a call and maps what the manager refused to the wire; the two refusals that name the credential get the name the request carried.</summary>
-    private static async Task<TResponse> ServeAsync<TResponse>(string name, Func<Task<TResponse>> call)
-    {
-        try
-        {
-            return await call().ConfigureAwait(false);
-        }
-        catch (CredentialExistsException)
-        {
-            throw NightingaleErrors.CredentialExists(name);
-        }
-        catch (CredentialNotFoundException)
-        {
-            throw NightingaleErrors.CredentialNotFound(name);
-        }
+        await manager.ChangeOwnPasswordAsync(request.CurrentPassword, request.NewPassword, context.CancellationToken).ConfigureAwait(false);
+        return new ChangeOwnPasswordResponse();
     }
 
     private static Protocols.Grpc.V1.CredentialInfo ToInfo(Credential row)

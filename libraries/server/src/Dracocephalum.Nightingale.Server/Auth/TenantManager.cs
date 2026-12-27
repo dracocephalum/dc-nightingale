@@ -31,7 +31,7 @@ internal sealed class TenantManager(ITenantRepository tenants, ITenantProvisione
     public async Task<Tenant> CreateAsync(string name, CancellationToken cancellationToken)
     {
         var (tenant, created) = await CreateIfNotExistsAsync(name, cancellationToken).ConfigureAwait(false);
-        return created ? tenant : throw new TenantExistsException($"A tenant named '{name}' exists.");
+        return created ? tenant : throw TenantExistsException.ForName(name);
     }
 
     /// <summary>

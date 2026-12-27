@@ -65,7 +65,7 @@ internal sealed class CredentialRepository(IDbContextFactory<NightingaleDbContex
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
         if (await context.Credentials.AnyAsync(row => row.Name == credential.Name, cancellationToken).ConfigureAwait(false))
         {
-            throw new CredentialExistsException($"A credential named '{credential.Name}' exists.");
+            throw CredentialExistsException.ForName(credential.Name);
         }
 
         context.Credentials.Add(credential);
@@ -75,7 +75,7 @@ internal sealed class CredentialRepository(IDbContextFactory<NightingaleDbContex
         }
         catch (DbUpdateException exception)
         {
-            throw new CredentialExistsException($"A credential named '{credential.Name}' exists.", exception);
+            throw CredentialExistsException.ForName(credential.Name, exception);
         }
     }
 

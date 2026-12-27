@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Dracocephalum.Nightingale;
 
 /// <summary>No credential of that name, among those the caller may manage.</summary>
@@ -23,4 +25,20 @@ public sealed class CredentialNotFoundException : InvalidOperationException
         : base(message, innerException)
     {
     }
+
+    private CredentialNotFoundException(string message, string name, Exception? innerException)
+        : base(message, innerException)
+    {
+        Name = name;
+    }
+
+    /// <summary>Gets the name of the credential that was not found, or an empty string where it is not known.</summary>
+    public string Name { get; } = string.Empty;
+
+    /// <summary>Creates the exception for a credential by its name, which the message says and <see cref="Name"/> keeps.</summary>
+    /// <param name="name">The credential's name.</param>
+    /// <param name="innerException">The cause, or <see langword="null"/>.</param>
+    /// <returns>The exception to throw.</returns>
+    public static CredentialNotFoundException ForName(string name, Exception? innerException = null) =>
+        new(string.Format(CultureInfo.InvariantCulture, "No credential named '{0}'.", name), name ?? string.Empty, innerException);
 }

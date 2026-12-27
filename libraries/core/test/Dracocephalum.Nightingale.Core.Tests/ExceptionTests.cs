@@ -402,6 +402,32 @@ public sealed class ExceptionTests
         unnamed.Stream.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void ForName_ShouldSayTheNameInTheMessageAndKeepIt()
+    {
+        // Arrange
+        var cause = new InvalidOperationException("The database refused the row.");
+
+        // Act
+        var exists = CredentialExistsException.ForName("reader", cause);
+        var missing = CredentialNotFoundException.ForName("reader");
+        var taken = TenantExistsException.ForName("billing");
+
+        // Assert
+        (exists.Name, exists.Message, exists.InnerException).ShouldBe(("reader", "A credential named 'reader' exists.", cause));
+        (missing.Name, missing.Message).ShouldBe(("reader", "No credential named 'reader'."));
+        (taken.Name, taken.Message).ShouldBe(("billing", "A tenant named 'billing' exists."));
+    }
+
+    [Fact]
+    public void Name_WhenTheExceptionWasMadeFromAMessage_ShouldBeEmpty()
+    {
+        // Act & Assert
+        new CredentialExistsException("It exists.").Name.ShouldBeEmpty();
+        new CredentialNotFoundException().Name.ShouldBeEmpty();
+        new TenantExistsException("It exists.", new InvalidOperationException()).Name.ShouldBeEmpty();
+    }
+
     private static Exception Create(Type type, params object[] arguments) =>
         (Exception)Activator.CreateInstance(type, arguments)!;
 

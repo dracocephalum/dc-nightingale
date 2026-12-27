@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Dracocephalum.Nightingale;
 
 /// <summary>A tenant of that name exists.</summary>
@@ -23,4 +25,20 @@ public sealed class TenantExistsException : InvalidOperationException
         : base(message, innerException)
     {
     }
+
+    private TenantExistsException(string message, string name, Exception? innerException)
+        : base(message, innerException)
+    {
+        Name = name;
+    }
+
+    /// <summary>Gets the name of the tenant that exists, or an empty string where it is not known.</summary>
+    public string Name { get; } = string.Empty;
+
+    /// <summary>Creates the exception for a tenant by its name, which the message says and <see cref="Name"/> keeps.</summary>
+    /// <param name="name">The tenant's name.</param>
+    /// <param name="innerException">The cause, or <see langword="null"/>.</param>
+    /// <returns>The exception to throw.</returns>
+    public static TenantExistsException ForName(string name, Exception? innerException = null) =>
+        new(string.Format(CultureInfo.InvariantCulture, "A tenant named '{0}' exists.", name), name ?? string.Empty, innerException);
 }

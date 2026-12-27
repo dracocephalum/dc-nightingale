@@ -223,6 +223,21 @@ public sealed class NightingaleErrorMappingTests
         mapped.Message.ShouldBe(failure.Status.Detail);
     }
 
+    [Fact]
+    public void ToException_WhenAManagementRefusalNamesWhatItIsAbout_ShouldKeepTheName()
+    {
+        // Act
+        var exists = NightingaleErrorMapping.ToException(Failure(StatusCode.AlreadyExists, "CREDENTIAL_EXISTS", ("name", "reader")));
+        var missing = NightingaleErrorMapping.ToException(Failure(StatusCode.NotFound, "CREDENTIAL_NOT_FOUND", ("name", "reader")));
+        var taken = NightingaleErrorMapping.ToException(Failure(StatusCode.AlreadyExists, "TENANT_EXISTS", ("name", "billing")));
+
+        // Assert
+        exists.ShouldBeOfType<CredentialExistsException>().Name.ShouldBe("reader");
+        missing.ShouldBeOfType<CredentialNotFoundException>().Name.ShouldBe("reader");
+        taken.ShouldBeOfType<TenantExistsException>().Name.ShouldBe("billing");
+        taken.Message.ShouldBe("A tenant named 'billing' exists.");
+    }
+
     [Theory]
     [InlineData("PERSISTENT_SUBSCRIPTION_EXISTS", typeof(PersistentSubscriptionExistsException))]
     [InlineData("PERSISTENT_SUBSCRIPTION_NOT_FOUND", typeof(PersistentSubscriptionNotFoundException))]
