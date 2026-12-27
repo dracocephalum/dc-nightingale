@@ -769,6 +769,24 @@ ships:
   JasperFx exception, and an append to an archived stream throws its own; it
   has no hard delete or un-archive, so `Delete` is the gateway's statement.
 
+## Deleting a tenant
+
+A tenant is created, renamed and disabled, and never removed: a disabled
+tenant keeps its events, its credentials and its persistent subscriptions,
+and is enabled again as it was. A delete is wanted for the tenant made by
+mistake and the one that has left for good. The shape, as for a stream's
+archive and delete: the call is there, and a server refuses it unless its
+host has allowed it, a setting off by default beside the deletion level
+(`Nightingale:Deletion`), so that a deployment that never deletes cannot be
+made to. The client then has `DeleteTenantAsync` and, for a script run more
+than once, `DeleteTenantIfExistsAsync`.
+
+Not decided: what a delete does with what the tenant holds. Its events, on a
+store that keeps tenants in one table or in partitions; its credentials; its
+persistent subscriptions with their checkpoints and parked messages; and
+whether the tenant must be disabled first, so that nothing is writing while
+it goes. It waits for a first need.
+
 ## Data from KurrentDB
 
 An application that moves from KurrentDB brings its streams. An import reads
@@ -1112,7 +1130,8 @@ already.
 
 The same pair fits a tenant, `CreateIfNotExistsAsync` for a provisioning
 script run more than once, and a delete, `DeleteIfExistsAsync` for a
-persistent subscription and a tenant. It does not fit a stream, which its
+persistent subscription; a tenant has no delete yet, and gets the pair with it
+(*Deleting a tenant*, above). It does not fit a stream, which its
 first append creates and whose expected state already says which is meant, nor
 a credential, whose secret is given once, when it is made.
 
