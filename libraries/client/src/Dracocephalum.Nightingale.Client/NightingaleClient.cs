@@ -69,6 +69,9 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <summary>Gets the management calls: credentials and tenants, for an admin.</summary>
     public NightingaleManagement Management { get; }
 
+    /// <summary>Gets the persistent-subscription calls on this client's own server.</summary>
+    internal PersistentSubscriptions.PersistentSubscriptionsClient Persistent => _persistent;
+
     /// <summary>
     /// Gets the client of a stream: a plain stream, <c>$all</c> or a virtual stream, by its name.
     /// Nothing is asked of the server: the client is the name and this connection, and a name the
@@ -80,7 +83,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public StreamClient GetStream(string name)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return new StreamClient(_streams, name);
+        return new StreamClient(this, _streams, name);
     }
 
     /// <summary>Appends events to a stream atomically under an expected state.</summary>
@@ -342,10 +345,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="NotSupportedException">The stream takes no persistent subscription, no filter, or no ordinals, and the settings ask for one.</exception>
     public Task CreatePersistentSubscriptionAsync(string stream, string name, PersistentSubscriptionSettings? settings = null, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        var resolved = settings ?? PersistentSubscriptionSettings.Default;
-        return NightingaleErrorMapping.CallAsync(async () => await _persistent.CreateAsync(new CreateRequest { Stream = stream, Name = name, Settings = resolved.ToWire() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return GetStream(stream).GetPersistentSubscription(name).CreateAsync(settings, cancellationToken);
     }
 
     /// <summary>Deletes a persistent subscription, its checkpoint and its parked messages.</summary>
@@ -356,9 +356,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public Task DeletePersistentSubscriptionAsync(string stream, string name, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        return NightingaleErrorMapping.CallAsync(async () => await _persistent.DeleteAsync(new DeletePersistentSubscriptionRequest { Stream = stream, Name = name }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return GetStream(stream).GetPersistentSubscription(name).DeleteAsync(cancellationToken);
     }
 
     /// <summary>Puts parked messages back in front of a persistent subscription: all of them, or the one at a position.</summary>
@@ -371,8 +369,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
     public async Task<int> ReplayParkedMessagesAsync(string stream, string name, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
-        var request = BuildParkedRequest(stream, name, position, null);
-        return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
+        return await GetStream(stream).GetPersistentSubscription(name).ReplayParkedAsync(position, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -392,14 +389,9 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public async Task<PersistentSubscriptionSettings> UpdatePersistentSubscriptionAsync(string stream, string name, PersistentSubscriptionSettings settings, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
+        var subscription = GetStream(stream).GetPersistentSubscription(name);
         ArgumentNullException.ThrowIfNull(settings);
-        var wire = settings.ToWire();
-        wire.ClearStart();
-        wire.StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Any;
-        var request = new UpdateRequest { Stream = stream, Name = name, Settings = wire };
-        return await CallWithOwnerRedirectAsync(client => UpdateAsync(client, request, cancellationToken)).ConfigureAwait(false);
+        return await subscription.UpdateAsync(settings, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -414,8 +406,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public async Task<int> ReplayParkedMessagesBeforeAsync(string stream, string name, StreamPosition before, CancellationToken cancellationToken = default)
     {
-        var request = BuildParkedRequest(stream, name, null, before);
-        return await CallWithOwnerRedirectAsync(client => ReplayAsync(client, request, cancellationToken)).ConfigureAwait(false);
+        return await GetStream(stream).GetPersistentSubscription(name).ReplayParkedBeforeAsync(before, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -431,8 +422,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="ParkedMessageNotFoundException">No parked message at that position.</exception>
     public Task<int> SkipParkedMessagesAsync(string stream, string name, StreamPosition? position = null, CancellationToken cancellationToken = default)
     {
-        var request = BuildParkedRequest(stream, name, position, null);
-        return SkipAsync(request, cancellationToken);
+        return GetStream(stream).GetPersistentSubscription(name).SkipParkedAsync(position, cancellationToken);
     }
 
     /// <summary>Removes every parked message below a position for good.</summary>
@@ -444,7 +434,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public Task<int> SkipParkedMessagesBeforeAsync(string stream, string name, StreamPosition before, CancellationToken cancellationToken = default)
     {
-        return SkipAsync(BuildParkedRequest(stream, name, null, before), cancellationToken);
+        return GetStream(stream).GetPersistentSubscription(name).SkipParkedBeforeAsync(before, cancellationToken);
     }
 
     /// <summary>
@@ -460,11 +450,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public async Task<IReadOnlyList<ParkedMessageInfo>> ListParkedMessagesAsync(string stream, string name, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await _persistent.ListParkedAsync(BuildPageRequest(stream, name, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Messages.Select(message => message.ToParkedMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
-        }).ConfigureAwait(false);
+        return await GetStream(stream).GetPersistentSubscription(name).ListParkedAsync(after, limit, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -480,11 +466,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public async Task<IReadOnlyList<OutboxMessageInfo>> ListOutboxMessagesAsync(string stream, string name, StreamPosition? after = null, int limit = 100, CancellationToken cancellationToken = default)
     {
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await _persistent.ListOutboxAsync(BuildPageRequest(stream, name, after, limit), cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Messages.Select(message => message.ToOutboxMessageInfo(response.StreamPositionKind.ToStreamPositionKind())).ToList();
-        }).ConfigureAwait(false);
+        return await GetStream(stream).GetPersistentSubscription(name).ListOutboxAsync(after, limit, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -500,10 +482,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionNotFoundException">No such persistent subscription.</exception>
     public async Task<PersistentSubscriptionInfo> GetPersistentSubscriptionInfoAsync(string stream, string name, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        var request = new GetInfoRequest { Stream = stream, Name = name };
-        return await CallWithOwnerRedirectAsync(client => InfoAsync(client, request, cancellationToken)).ConfigureAwait(false);
+        return await GetStream(stream).GetPersistentSubscription(name).GetInfoAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -540,10 +519,9 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="PersistentSubscriptionOwnedElsewhereException">The persistent subscription runs in another instance that advertises no address, or the instance it named refused too.</exception>
     public async Task<PersistentSubscription> SubscribeToPersistentSubscriptionAsync(string stream, string name, int bufferSize = 10, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
+        var subscription = GetStream(stream).GetPersistentSubscription(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bufferSize);
-        return await CallWithOwnerRedirectAsync(client => OpenAsync(client, stream, name, bufferSize, cancellationToken)).ConfigureAwait(false);
+        return await subscription.ConnectAsync(bufferSize, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -557,105 +535,11 @@ public sealed class NightingaleClient : IAsyncDisposable
         return ValueTask.CompletedTask;
     }
 
-    private static async Task<PersistentSubscription> OpenAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, string stream, string name, int bufferSize, CancellationToken cancellationToken)
-    {
-        var call = client.Read(cancellationToken: cancellationToken);
-        var subscription = new PersistentSubscription(stream, name, call, cancellationToken);
-        _ = subscription.WriteAsync(new PersistentReadRequest { Options = new PersistentReadOptions { Stream = stream, Name = name, BufferSize = bufferSize } });
-        try
-        {
-            await subscription.Confirmed.ConfigureAwait(false);
-            return subscription;
-        }
-        catch (Exception)
-        {
-            await subscription.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private static async Task<PersistentSubscriptionSettings> UpdateAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, UpdateRequest request, CancellationToken cancellationToken)
-    {
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await client.UpdateAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Settings.ToPersistentSubscriptionSettings();
-        }).ConfigureAwait(false);
-    }
-
-    // The parked messages a replay or a skip names: the one at a position, those below one, or all.
-    private static ParkedMessagesRequest BuildParkedRequest(string stream, string name, StreamPosition? position, StreamPosition? before)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        var request = new ParkedMessagesRequest { Stream = stream, Name = name };
-        if (position is { } one)
-        {
-            request.Position = one.Value;
-            request.StreamPositionKind = one.Kind.ToWire();
-        }
-        else if (before is { } below)
-        {
-            request.Before = below.Value;
-            request.StreamPositionKind = below.Kind.ToWire();
-        }
-        else
-        {
-            request.All = new Google.Protobuf.WellKnownTypes.Empty();
-        }
-
-        return request;
-    }
-
-    private static ListMessagesRequest BuildPageRequest(string stream, string name, StreamPosition? after, int limit)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
-        var request = new ListMessagesRequest { Stream = stream, Name = name, Limit = limit };
-        if (after is { } position)
-        {
-            request.After = position.Value;
-            request.StreamPositionKind = position.Kind.ToWire();
-        }
-
-        return request;
-    }
-
-    private async Task<int> SkipAsync(ParkedMessagesRequest request, CancellationToken cancellationToken)
-    {
-        // Asked of whichever instance answers, with no owner to follow: parked messages are rows
-        // that any instance removes, so the server never refuses this call with an owner's address.
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await _persistent.SkipParkedAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Skipped;
-        }).ConfigureAwait(false);
-    }
-
-    private static async Task<PersistentSubscriptionInfo> InfoAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, GetInfoRequest request, CancellationToken cancellationToken)
-    {
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await client.GetInfoAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Info.ToPersistentSubscriptionInfo();
-        }).ConfigureAwait(false);
-    }
-
-    private static async Task<int> ReplayAsync(PersistentSubscriptions.PersistentSubscriptionsClient client, ParkedMessagesRequest request, CancellationToken cancellationToken)
-    {
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await client.ReplayParkedAsync(request, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return response.Replayed;
-        }).ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Makes a call about a persistent subscription on this client's server and, when that server answers that
     /// another instance runs the persistent subscription and says where, once more on that instance.
     /// </summary>
-    private async Task<T> CallWithOwnerRedirectAsync<T>(Func<PersistentSubscriptions.PersistentSubscriptionsClient, Task<T>> call)
+    internal async Task<T> CallWithOwnerRedirectAsync<T>(Func<PersistentSubscriptions.PersistentSubscriptionsClient, Task<T>> call)
     {
         try
         {

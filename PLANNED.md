@@ -1132,8 +1132,10 @@ the reference's protocol is not touched by any of it.
   test and to document.
 - **The names are `StreamClient` and `PersistentSubscriptionClient`.** Built:
   `GetStream(name)` and `StreamClient`, with a stream's read, subscription,
-  append, metadata, reset, archive and delete; the flat calls of the same
-  go through it until they are removed.
+  append, metadata, reset, archive and delete; `GetPersistentSubscription(name)`
+  and `PersistentSubscriptionClient`, with create, update, delete, its
+  description, a consumer's connection, and its parked messages and outbox.
+  The flat calls of the same go through them until they are removed.
 - **The server's reason for an operation a stream does not take is
   `STREAM_OPERATION_NOT_SUPPORTED`**, with the stream and the operation,
   which the client gives as a `NotSupportedException`. Built: the server
