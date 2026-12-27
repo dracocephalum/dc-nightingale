@@ -367,6 +367,29 @@ public sealed class ExceptionTests
         unknown.Limit.ShouldBeNull();
     }
 
+    [Fact]
+    public void PersistentSubscriptionExistsException_ForOtherSettings_ShouldNameThemAndSayNothingWasChanged()
+    {
+        // Act
+        var sut = new PersistentSubscriptionExistsException("orders-1", "billing", ["MaxRetryCount", "BufferSize"]);
+
+        // Assert
+        (sut.Stream, sut.PersistentSubscription).ShouldBe(("orders-1", "billing"));
+        sut.DifferingSettings.ShouldBe(["MaxRetryCount", "BufferSize"]);
+        sut.Message.ShouldContain("MaxRetryCount, BufferSize");
+        sut.Message.ShouldContain("not changed");
+    }
+
+    [Fact]
+    public void PersistentSubscriptionExistsException_ForAPlainCreate_ShouldNameNoSettings()
+    {
+        // Act
+        var sut = new PersistentSubscriptionExistsException("orders-1", "billing");
+
+        // Assert
+        sut.DifferingSettings.ShouldBeEmpty();
+    }
+
     private static Exception Create(Type type, params object[] arguments) =>
         (Exception)Activator.CreateInstance(type, arguments)!;
 

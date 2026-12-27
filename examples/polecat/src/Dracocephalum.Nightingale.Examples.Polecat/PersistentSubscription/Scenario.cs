@@ -22,6 +22,9 @@ public static class Scenario
     /// <param name="Info">What the server said about the persistent subscription while the second consumer waited, one message parked.</param>
     /// <param name="Listed">How many persistent subscriptions the stream's listing held.</param>
     /// <param name="Parked">The persistent subscription's parked messages at that moment.</param>
+    /// <param name="CreatedAtFirst">Whether setting the persistent subscription up the first time created it.</param>
+    /// <param name="CreatedAgain">Whether setting it up a second time, under the same settings, created it.</param>
+    /// <param name="DifferingSettings">The settings a third setting-up, under another retry count, was refused for.</param>
     public sealed record Report(
         IReadOnlyList<string> Delivered,
         int RetryCountOnRedelivery,
@@ -30,7 +33,10 @@ public static class Scenario
         StreamPosition? CheckpointOnReturn,
         PersistentSubscriptionInfo Info,
         int Listed,
-        IReadOnlyList<ParkedMessageInfo> Parked);
+        IReadOnlyList<ParkedMessageInfo> Parked,
+        bool CreatedAtFirst,
+        bool CreatedAgain,
+        IReadOnlyList<string> DifferingSettings);
 
     /// <summary>Runs the scenario.</summary>
     /// <param name="run">The run the scenario is part of: its database, its server, and a tenant for the scenario.</param>
@@ -58,8 +64,23 @@ public static class Scenario
         await output.WriteLineAsync($"3. Appended three events to {stream}.").ConfigureAwait(false);
 
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, MaxRetryCount = 1, CheckpointUpperBound = 1, CheckpointLowerBound = 1 };
-        await billing.CreateAsync(settings, cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync($"4. Created the persistent subscription {name} over {stream} from its start, one retry before parking.").ConfigureAwait(false);
+
+        // Set up the way code does each time it starts: created where there is none, left alone
+        // where it is there under these settings, and refused, unchanged, under any others.
+        var createdAtFirst = await billing.CreateIfNotExistsAsync(settings, cancellationToken).ConfigureAwait(false);
+        var createdAgain = await billing.CreateIfNotExistsAsync(settings, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> differingSettings;
+        try
+        {
+            await billing.CreateIfNotExistsAsync(settings with { MaxRetryCount = 5 }, cancellationToken).ConfigureAwait(false);
+            throw new InvalidOperationException("A persistent subscription set up under another retry count was accepted over the one that is there.");
+        }
+        catch (PersistentSubscriptionExistsException exists)
+        {
+            differingSettings = exists.DifferingSettings;
+        }
+
+        await output.WriteLineAsync($"4. Set up the persistent subscription {name} over {stream} from its start, one retry before parking: created the first time ({createdAtFirst}), left as it was the second ({createdAgain}), and refused under another retry count, for {string.Join(", ", differingSettings)}.").ConfigureAwait(false);
 
         var delivered = new List<string>();
         var retryOnRedelivery = -1;
@@ -127,7 +148,7 @@ public static class Scenario
         await billing.DeleteAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("10. Deleted the persistent subscription.").ConfigureAwait(false);
 
-        return new Report(delivered, retryOnRedelivery, replayed, replayedType, checkpointOnReturn, info, listed, parked);
+        return new Report(delivered, retryOnRedelivery, replayed, replayedType, checkpointOnReturn, info, listed, parked, createdAtFirst, createdAgain, differingSettings);
     }
 
     private static EventData CreateEvent(string type) =>

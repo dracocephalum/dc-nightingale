@@ -58,6 +58,77 @@ public sealed class PersistentSubscriptionManagerTests
     }
 
     [Fact]
+    public async Task CreateIfNotExistsAsync_WhenThereIsNone_ShouldCreateItAndSaySo()
+    {
+        // Act
+        var created = await As(Ops).CreateIfNotExistsAsync("orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken);
+
+        // Assert
+        created.ShouldBeTrue();
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>.That.Matches(definition => definition.Stream == "orders-1" && definition.Name == "billing"), A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        A.CallTo(() => _subscriptions.GetAsync(A<string>._, A<string>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_WhenOneIsThereUnderTheSameSettings_ShouldLeaveItAndSayItWasThere()
+    {
+        // Arrange: the store refuses the create, and the subscription it holds is by ordinal where the caller stated no kind.
+        var settings = PersistentSubscriptionSettings.Default with { Start = 7, MaxRetryCount = 3 };
+        A.CallTo(() => _store.OrdinalsEnabled).Returns(true);
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).Throws(new PersistentSubscriptionExistsException("$ce-orders", "billing"));
+        A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._))
+            .Returns(new PersistentSubscriptionDefinition("$ce-orders", "billing", settings with { Start = StreamPosition.Ordinal.From(7) }));
+
+        // Act
+        var created = await As(Ops).CreateIfNotExistsAsync("$ce-orders", "billing", settings, TestContext.Current.CancellationToken);
+
+        // Assert
+        created.ShouldBeFalse();
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(A<Guid>._, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_WhenOneIsThereUnderOtherSettings_ShouldRefuseNamingWhatDiffersAndChangeNothing()
+    {
+        // Arrange
+        Define("orders-1", PersistentSubscriptionSettings.Default with { MaxRetryCount = 3, BufferSize = 20 });
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).Throws(new PersistentSubscriptionExistsException("orders-1", "billing"));
+
+        // Act
+        var refusal = await Should.ThrowAsync<PersistentSubscriptionExistsException>(async () => await As(Ops).CreateIfNotExistsAsync("orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken));
+
+        // Assert
+        (refusal.Stream, refusal.PersistentSubscription).ShouldBe(("orders-1", "billing"));
+        refusal.DifferingSettings.ShouldBe([nameof(PersistentSubscriptionSettings.MaxRetryCount), nameof(PersistentSubscriptionSettings.BufferSize)]);
+        refusal.Message.ShouldContain("MaxRetryCount, BufferSize");
+        A.CallTo(() => _subscriptions.UpdateSettingsAsync(A<Guid>._, A<PersistentSubscriptionSettings>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_WhenTheOneThereIsDeletedBeforeItIsRead_ShouldCreateItOnTheSecondTurn()
+    {
+        // Arrange
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._))
+            .Throws(new PersistentSubscriptionExistsException("orders-1", "billing")).Once().Then.Returns(Task.CompletedTask);
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns((PersistentSubscriptionDefinition?)null);
+
+        // Act
+        var created = await As(Ops).CreateIfNotExistsAsync("orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken);
+
+        // Assert
+        created.ShouldBeTrue();
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustHaveHappenedTwiceExactly();
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_OnAStreamThatTakesNoPersistentSubscription_ShouldRefuseAsACreateDoes()
+    {
+        // Act & Assert
+        await Should.ThrowAsync<StreamOperationNotSupportedException>(async () => await As(Ops).CreateIfNotExistsAsync("$$orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken));
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
     public async Task CreateAsync_ByOrdinalOnAStoreWithoutOrdinals_ShouldRefuseNamingTheStream()
     {
         // Arrange
