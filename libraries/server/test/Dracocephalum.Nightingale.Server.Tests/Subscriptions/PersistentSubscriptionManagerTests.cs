@@ -223,15 +223,15 @@ public sealed class PersistentSubscriptionManagerTests
     {
         // Arrange
         var definition = Define("orders-1");
-        A.CallTo(() => _subscriptions.ReplayAsync(definition.Id, 9, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _subscriptions.ReplayAsync(definition.Id, StreamPosition.Revision.From(9), A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
 
         // Act
-        var refusal = await Should.ThrowAsync<ParkedMessageNotFoundException>(async () => await As(Ops).ReplayParkedAsync("orders-1", "billing", 9, null, StreamPositionKind.Any, TestContext.Current.CancellationToken));
+        var refusal = await Should.ThrowAsync<ParkedMessageNotFoundException>(async () => await As(Ops).ReplayParkedAsync("orders-1", "billing", 9, null, TestContext.Current.CancellationToken));
 
         // Assert
         refusal.Stream.ShouldBe("orders-1");
         refusal.PersistentSubscription.ShouldBe("billing");
-        refusal.Position.ShouldBe(9);
+        refusal.Position.ShouldBe(StreamPosition.Revision.From(9));
     }
 
     [Fact]
@@ -239,10 +239,10 @@ public sealed class PersistentSubscriptionManagerTests
     {
         // Arrange
         var definition = Define("orders-1");
-        A.CallTo(() => _subscriptions.ReplayBeforeAsync(definition.Id, 9, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
+        A.CallTo(() => _subscriptions.ReplayBeforeAsync(definition.Id, StreamPosition.Revision.From(9), A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
 
         // Act
-        var replayed = await As(Ops).ReplayParkedAsync("orders-1", "billing", null, 9, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
+        var replayed = await As(Ops).ReplayParkedAsync("orders-1", "billing", null, StreamPosition.Revision.From(9), TestContext.Current.CancellationToken);
 
         // Assert
         replayed.ShouldBe(4);
@@ -255,11 +255,11 @@ public sealed class PersistentSubscriptionManagerTests
         Define("orders-1");
 
         // Act
-        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).SkipParkedAsync("orders-1", "billing", 3, 9, StreamPositionKind.Any, TestContext.Current.CancellationToken));
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).SkipParkedAsync("orders-1", "billing", 3, 9, TestContext.Current.CancellationToken));
 
         // Assert
         refusal.Message.ShouldContain("not both");
-        A.CallTo(() => _subscriptions.SkipAsync(A<Guid>._, A<long?>._, A<long?>._, A<StreamPositionKind>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.SkipAsync(A<Guid>._, A<StreamPosition?>._, A<StreamPosition?>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class PersistentSubscriptionManagerTests
         Define("orders-1");
 
         // Act
-        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).SkipParkedAsync("orders-1", "billing", 3, null, StreamPositionKind.Sequence, TestContext.Current.CancellationToken));
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).SkipParkedAsync("orders-1", "billing", StreamPosition.Sequence.From(3), null, TestContext.Current.CancellationToken));
 
         // Assert
         refusal.Message.ShouldContain("Revision, not Sequence");
@@ -281,14 +281,44 @@ public sealed class PersistentSubscriptionManagerTests
         // Arrange
         var definition = Define("$ce-orders");
         var parked = new List<SubscriptionParkedMessage>();
-        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Sequence, 5, PersistentSubscriptionManager.DefaultPageSize, A<CancellationToken>._)).Returns(parked);
+        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPosition.Sequence.From(6), PersistentSubscriptionManager.DefaultPageSize, A<CancellationToken>._)).Returns(parked);
 
         // Act
-        var page = await As(Ops).ListParkedAsync("$ce-orders", "billing", StreamPositionKind.Any, 5, 0, TestContext.Current.CancellationToken);
+        var page = await As(Ops).ListParkedAsync("$ce-orders", "billing", 5, 0, TestContext.Current.CancellationToken);
 
         // Assert
         page.PositionKind.ShouldBe(StreamPositionKind.Sequence);
         page.Messages.ShouldBeSameAs(parked);
+    }
+
+    [Fact]
+    public async Task ListParkedAsync_WithNoPositionReached_ShouldStartAtTheStartOfTheSubscriptionsKind()
+    {
+        // Arrange
+        var definition = Define("orders-1");
+        var parked = new List<SubscriptionParkedMessage>();
+        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPosition.Revision.Start, 10, A<CancellationToken>._)).Returns(parked);
+
+        // Act
+        var page = await As(Ops).ListParkedAsync("orders-1", "billing", null, 10, TestContext.Current.CancellationToken);
+
+        // Assert
+        page.PositionKind.ShouldBe(StreamPositionKind.Revision);
+        page.Messages.ShouldBeSameAs(parked);
+    }
+
+    [Fact]
+    public async Task ListOutboxAsync_AfterAPositionOfAnotherKindThanTheSubscriptionCountsIn_ShouldRefuseTheArgument()
+    {
+        // Arrange
+        Define("orders-1");
+
+        // Act
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).ListOutboxAsync("orders-1", "billing", StreamPosition.Sequence.From(3), 10, TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.Message.ShouldContain("Revision");
+        A.CallTo(() => _subscriptions.ListOutboxAsync(A<Guid>._, A<StreamPosition>._, A<int>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -298,7 +328,7 @@ public sealed class PersistentSubscriptionManagerTests
         Define("orders-1");
 
         // Act
-        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).ListOutboxAsync("orders-1", "billing", StreamPositionKind.Any, null, PersistentSubscriptionManager.MaxPageSize + 1, TestContext.Current.CancellationToken));
+        var refusal = await Should.ThrowAsync<ArgumentException>(async () => await As(Ops).ListOutboxAsync("orders-1", "billing", null, PersistentSubscriptionManager.MaxPageSize + 1, TestContext.Current.CancellationToken));
 
         // Assert
         refusal.Message.ShouldContain("at most 1000");

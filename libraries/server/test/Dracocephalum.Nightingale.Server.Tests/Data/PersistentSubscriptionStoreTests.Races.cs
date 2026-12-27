@@ -38,12 +38,12 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 300, 0, 1, Guid.NewGuid(), "c", 1, Now), Owner, TestContext.Current.CancellationToken);
 
         // Act
-        var parked = await sut.ListParkedAsync(Billing, StreamPositionKind.Ordinal, null, 10, TestContext.Current.CancellationToken);
-        var parkedAfterOne = await sut.ListParkedAsync(Billing, StreamPositionKind.Ordinal, 1, 1, TestContext.Current.CancellationToken);
-        await sut.ReplayAsync(Billing, null, StreamPositionKind.Ordinal, Now, TestContext.Current.CancellationToken);
-        var outbox = await sut.ListOutboxAsync(Billing, StreamPositionKind.Ordinal, null, 10, TestContext.Current.CancellationToken);
-        var outboxAfterOne = await sut.ListOutboxAsync(Billing, StreamPositionKind.Ordinal, 1, 1, TestContext.Current.CancellationToken);
-        var outboxBySequence = await sut.ListOutboxAsync(Billing, StreamPositionKind.Sequence, 100, 10, TestContext.Current.CancellationToken);
+        var parked = await sut.ListParkedAsync(Billing, StreamPosition.Ordinal.Start, 10, TestContext.Current.CancellationToken);
+        var parkedAfterOne = await sut.ListParkedAsync(Billing, StreamPosition.Ordinal.From(2), 1, TestContext.Current.CancellationToken);
+        await sut.ReplayAsync(Billing, null, Now, TestContext.Current.CancellationToken);
+        var outbox = await sut.ListOutboxAsync(Billing, StreamPosition.Ordinal.Start, 10, TestContext.Current.CancellationToken);
+        var outboxAfterOne = await sut.ListOutboxAsync(Billing, StreamPosition.Ordinal.From(2), 1, TestContext.Current.CancellationToken);
+        var outboxBySequence = await sut.ListOutboxAsync(Billing, StreamPosition.Sequence.From(101), 10, TestContext.Current.CancellationToken);
 
         // Assert
         parked.Select(message => message.Ordinal).ShouldBe([1, 2, 3]);
@@ -91,18 +91,18 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         _contexts.BeforeSave = async () =>
         {
             _contexts.BeforeSave = null;
-            await rival.ReplayAsync(Billing, 2, StreamPositionKind.Revision, Now, TestContext.Current.CancellationToken);
+            await rival.ReplayAsync(Billing, StreamPosition.Revision.From(2), Now, TestContext.Current.CancellationToken);
         };
 
         // Act
-        var skipped = await sut.SkipAsync(Billing, null, null, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
+        var skipped = await sut.SkipAsync(Billing, null, null, TestContext.Current.CancellationToken);
 
         // Assert: the replayed message is the outbox's now, and the skip took the rest. How many
         // it says it took is left to the integration project: this provider removes row by row
         // and has taken one before it refuses the write, where a database refuses the whole write.
         skipped.ShouldBeInRange(1, 2);
-        (await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
-        (await sut.ListOutboxAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken)).Select(message => message.Revision).ShouldBe([2]);
+        (await sut.ListParkedAsync(Billing, StreamPosition.Revision.Start, 10, TestContext.Current.CancellationToken)).ShouldBeEmpty();
+        (await sut.ListOutboxAsync(Billing, StreamPosition.Revision.Start, 10, TestContext.Current.CancellationToken)).Select(message => message.Revision).ShouldBe([2]);
     }
 
     [Fact]

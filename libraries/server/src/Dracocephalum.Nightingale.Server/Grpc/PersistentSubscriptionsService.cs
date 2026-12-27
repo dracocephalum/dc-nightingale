@@ -106,7 +106,7 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(async () => new ReplayParkedResponse
         {
-            Replayed = await manager.ReplayParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), request.StreamPositionKind.ToStreamPositionKind(), context.CancellationToken).ConfigureAwait(false),
+            Replayed = await manager.ReplayParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), context.CancellationToken).ConfigureAwait(false),
         });
     }
 
@@ -117,13 +117,13 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(async () =>
         {
-            var page = await manager.ListParkedAsync(request.Stream, request.Name, request.StreamPositionKind.ToStreamPositionKind(), request.HasAfter ? request.After : null, request.Limit, context.CancellationToken).ConfigureAwait(false);
+            var page = await manager.ListParkedAsync(request.Stream, request.Name, GetAfter(request), request.Limit, context.CancellationToken).ConfigureAwait(false);
             var response = new ListParkedResponse { StreamPositionKind = page.PositionKind.ToWire() };
             foreach (var message in page.Messages)
             {
                 response.Messages.Add(new ParkedMessage
                 {
-                    Position = page.PositionKind.PickNumber(message.Sequence, message.Revision, message.Ordinal),
+                    Position = message.GetPosition(page.PositionKind).Value,
                     EventId = message.EventId.ToString("D"),
                     Reason = message.Reason,
                     RetryCount = message.Attempts,
@@ -144,13 +144,13 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(async () =>
         {
-            var page = await manager.ListOutboxAsync(request.Stream, request.Name, request.StreamPositionKind.ToStreamPositionKind(), request.HasAfter ? request.After : null, request.Limit, context.CancellationToken).ConfigureAwait(false);
+            var page = await manager.ListOutboxAsync(request.Stream, request.Name, GetAfter(request), request.Limit, context.CancellationToken).ConfigureAwait(false);
             var response = new ListOutboxResponse { StreamPositionKind = page.PositionKind.ToWire() };
             foreach (var message in page.Messages)
             {
                 response.Messages.Add(new OutboxMessage
                 {
-                    Position = page.PositionKind.PickNumber(message.Sequence, message.Revision, message.Ordinal),
+                    Position = message.GetPosition(page.PositionKind).Value,
                     EventId = message.EventId.ToString("D"),
                     Reason = message.Reason,
                     RetryCount = message.Attempts,
@@ -171,7 +171,7 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         ArgumentNullException.ThrowIfNull(context);
         return ServeAsync(async () => new SkipParkedResponse
         {
-            Skipped = await manager.SkipParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), request.StreamPositionKind.ToStreamPositionKind(), context.CancellationToken).ConfigureAwait(false),
+            Skipped = await manager.SkipParkedAsync(request.Stream, request.Name, GetPosition(request), GetBefore(request), context.CancellationToken).ConfigureAwait(false),
         });
     }
 
@@ -218,11 +218,14 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         }
     }
 
-    private static long? GetPosition(ParkedMessagesRequest request) =>
-        request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? request.Position : null;
+    private static StreamPosition? GetPosition(ParkedMessagesRequest request) =>
+        request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Position ? StreamPosition.From(request.Position, request.StreamPositionKind.ToStreamPositionKind()) : null;
 
-    private static long? GetBefore(ParkedMessagesRequest request) =>
-        request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? request.Before : null;
+    private static StreamPosition? GetBefore(ParkedMessagesRequest request) =>
+        request.WhichCase == ParkedMessagesRequest.WhichOneofCase.Before ? StreamPosition.From(request.Before, request.StreamPositionKind.ToStreamPositionKind()) : null;
+
+    private static StreamPosition? GetAfter(ListMessagesRequest request) =>
+        request.HasAfter ? StreamPosition.From(request.After, request.StreamPositionKind.ToStreamPositionKind()) : null;
 
     /// <summary>Runs a call and turns what the manager refused into the status the contract promises.</summary>
     private static async Task<TResponse> ServeAsync<TResponse>(Func<Task<TResponse>> serve)

@@ -167,8 +167,8 @@ internal static class NightingaleErrors
     /// <param name="name">The persistent subscription's name.</param>
     /// <param name="position">The position.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException ParkedMessageNotFound(string stream, string name, long position) =>
-        Build(StatusCode.NotFound, ErrorReason.ParkedMessageNotFound, $"Persistent subscription '{name}' on stream '{stream}' has no parked message at position {position}.", ("stream", stream), ("persistent_subscription", name), ("position", position.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    public static RpcException ParkedMessageNotFound(string stream, string name, StreamPosition position) =>
+        Build(StatusCode.NotFound, ErrorReason.ParkedMessageNotFound, $"Persistent subscription '{name}' on stream '{stream}' has no parked message at position {position.Value}.", ("stream", stream), ("persistent_subscription", name), ("position", position.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     /// <summary>Ordinal numbering was asked for on a store initialized without ordinals.</summary>
     /// <param name="stream">The virtual stream.</param>
