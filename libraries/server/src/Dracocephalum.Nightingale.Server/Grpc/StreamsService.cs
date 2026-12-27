@@ -540,14 +540,13 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         }
     }
 
-    // Where the stream ends is on the wire as stream_last, left unset for a stream with no events,
-    // which the services count as -1.
-    private static ReadResponse ConfirmedAt(string id, long streamLast, StreamPositionKind kind)
+    // Where the stream ends is on the wire as stream_last, left unset for a stream with no events.
+    private static ReadResponse ConfirmedAt(string id, long? streamLast, StreamPositionKind kind)
     {
         var confirmed = new SubscriptionConfirmed { SubscriptionId = id, StreamPositionKind = kind.ToWire() };
-        if (streamLast >= 0)
+        if (streamLast is { } last)
         {
-            confirmed.StreamLast = streamLast;
+            confirmed.StreamLast = last;
         }
 
         return new ReadResponse { Confirmed = confirmed };
@@ -557,12 +556,12 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     private static ReadResponse RangeOf(StreamPositionKind kind, long first, long last) =>
         new() { Range = new Protocols.Grpc.V1.StreamRange { First = first, Last = last, StreamPositionKind = kind.ToWire() } };
 
-    private static ReadResponse CaughtUpAt(long streamLast, DateTimeOffset at)
+    private static ReadResponse CaughtUpAt(long? streamLast, DateTimeOffset at)
     {
         var caughtUp = new CaughtUp { At = Timestamp.FromDateTimeOffset(at) };
-        if (streamLast >= 0)
+        if (streamLast is { } last)
         {
-            caughtUp.StreamLast = streamLast;
+            caughtUp.StreamLast = last;
         }
 
         return new ReadResponse { CaughtUp = caughtUp };
@@ -685,7 +684,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     /// <summary>
     /// A subscription to a plain stream: confirm with the head, deliver what is there, say so, then
     /// deliver what the router brings, in revision order, saying so after each batch. A stream that
-    /// does not exist yet is confirmed with head -1 and waited for. The router is followed before
+    /// does not exist yet is confirmed with no head and waited for. The router is followed before
     /// the first read, so an event the read does not see yet is one the router brings; what the
     /// router brings ahead of the next revision, or a lapse for leaving too much unread, means the
     /// stream is read again from where the delivery stands, under a fresh following.
@@ -700,11 +699,11 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         try
         {
             var page = await ReadPage(store, stream, Direction.Forwards, liveOnly ? long.MaxValue : next, PageSize, cancellationToken).ConfigureAwait(false);
-            var head = page?.StreamRange.Last.Value ?? -1;
+            var head = page?.StreamRange.Last.Value;
             await responseStream.WriteAsync(ConfirmedAt(id, head, StreamPositionKind.Revision), cancellationToken).ConfigureAwait(false);
             if (liveOnly)
             {
-                next = head + 1;
+                next = head is { } last ? last + 1 : 0;
                 page = null;
             }
 
@@ -729,12 +728,13 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                         next = page.Events[^1].Revision + 1;
                     }
 
-                    head = page.StreamRange.Last.Value;
+                    var last = page.StreamRange.Last.Value;
+                    head = last;
                     if (page.Events.Count < PageSize)
                     {
                         // Read through the head, whatever the stream's metadata hid after the
                         // last event, so what the router brings next is not ahead of it.
-                        next = Math.Max(next, head + 1);
+                        next = Math.Max(next, last + 1);
                         page = null;
                     }
                     else
@@ -1017,7 +1017,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         {
             var head = request.FromCase == ReadRequest.FromOneofCase.End ? await tail.RefreshAsync(cancellationToken).ConfigureAwait(false) : tail.Head;
             var range = await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false);
-            var own = range?.Last.Value ?? -1;
+            var own = range?.Last.Value;
             var next = request.GetStartPosition(head);
             await responseStream.WriteAsync(ConfirmedAt(id, own, StreamPositionKind.Sequence), cancellationToken).ConfigureAwait(false);
 
@@ -1035,8 +1035,11 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                         var rest = await store.CountVirtualAsync(stream, page[^1].Sequence, head, cancellationToken).ConfigureAwait(false);
                         if (rest > 0)
                         {
+                            // The stream's own last under this head, read again: after a lapse the last
+                            // event delivered is no longer where the stream ends.
                             behind = true;
-                            await responseStream.WriteAsync(FellBehindAt(own, rest + page.Count, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                            var ends = (await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false))?.Last.Value ?? page[^1].Sequence;
+                            await responseStream.WriteAsync(FellBehindAt(ends, rest + page.Count, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
                         }
                     }
 
@@ -1139,7 +1142,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
     /// <summary>
     /// A subscription to a virtual stream by ordinal. Every number is an ordinal: the confirmation
-    /// carries the highest one assigned, or -1 when none is, and from the end means after that.
+    /// carries the highest one assigned, or none when none is, and from the end means after that.
     /// The catch-up drains the numbered rows; the live phase waits on the tail like every other
     /// subscription, then looks for newly numbered rows, and while the sequencer is still behind
     /// the head it woke for, waits for the numbering to reach it rather than for an advance that
@@ -1151,11 +1154,11 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         var id = Guid.NewGuid().ToString("D");
         var observed = tail.Head;
         var range = await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false);
-        var own = range?.Last.Value ?? -1;
+        var own = range?.Last.Value;
         var next = request.FromCase switch
         {
             ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => own + 1,
+            ReadRequest.FromOneofCase.End => own is { } assigned ? assigned + 1 : 0,
             _ => 0,
         };
         await responseStream.WriteAsync(ConfirmedAt(id, own, StreamPositionKind.Ordinal), cancellationToken).ConfigureAwait(false);
@@ -1177,11 +1180,11 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                 {
                     // Ordinals are dense, so the distance to the highest assigned one is the count,
                     // holes included.
-                    var head = (await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false))?.Last.Value ?? own;
-                    if (head > page[^1].RequireOrdinal())
+                    var head = (await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false))?.Last.Value;
+                    if (head is { } highest && highest > page[^1].RequireOrdinal())
                     {
                         behind = true;
-                        await responseStream.WriteAsync(FellBehindAt(head, head - next + 1, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
+                        await responseStream.WriteAsync(FellBehindAt(highest, highest - next + 1, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
                     }
                 }
 
@@ -1192,7 +1195,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                     delivered = true;
                 }
 
-                next = own + 1;
+                next = page[^1].RequireOrdinal() + 1;
                 if (page.Count < PageSize)
                 {
                     break;
