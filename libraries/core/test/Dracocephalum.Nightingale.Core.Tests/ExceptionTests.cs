@@ -390,6 +390,18 @@ public sealed class ExceptionTests
         sut.DifferingSettings.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void ValueTooLongException_ForAStreamName_ShouldCarryTheNameThatWasTooLong()
+    {
+        // Act
+        var named = new ValueTooLongException(ValueTooLongException.StreamName, "orders-1");
+        var unnamed = new ValueTooLongException("event type");
+
+        // Assert
+        (named.What, named.Stream).ShouldBe((ValueTooLongException.StreamName, "orders-1"));
+        unnamed.Stream.ShouldBeEmpty();
+    }
+
     private static Exception Create(Type type, params object[] arguments) =>
         (Exception)Activator.CreateInstance(type, arguments)!;
 

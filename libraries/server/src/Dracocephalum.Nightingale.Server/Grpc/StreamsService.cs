@@ -66,14 +66,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         {
             described.Require(StreamOperation.Filter);
 
-            try
-            {
-                filter = request.Filter.ToEventFilter();
-            }
-            catch (ArgumentException exception)
-            {
-                throw NightingaleErrors.InvalidArgument(exception.Message);
-            }
+            filter = request.Filter.ToEventFilter();
 
             if (request.Filter.CheckpointInterval > 0)
             {
@@ -140,16 +133,9 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                 }
                 else if (ordinal)
                 {
-                    try
-                    {
-                        await SubscribeOrdinal(store, tail, virtualStream, request, responseStream, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (OrdinalSequencerException stoppedLater) when (NightingaleErrors.TryTranslate(stoppedLater, out var status))
-                    {
-                        // The sequencer stopped while the subscription waited on it: the call
-                        // ends with the reason, a fault to retry after a back-off.
-                        throw status;
-                    }
+                    // Where the sequencer stops while the subscription waits on it, the call ends
+                    // with the reason, a fault to retry after a back-off.
+                    await SubscribeOrdinal(store, tail, virtualStream, request, responseStream, cancellationToken).ConfigureAwait(false);
                 }
                 else if (isVirtual)
                 {
@@ -206,32 +192,8 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
             throw NightingaleErrors.InvalidArgument("An append carries at least one event.");
         }
 
-        try
-        {
-            var result = await store.AppendAsync(stream, expected, events, context.CancellationToken).ConfigureAwait(false);
-            return new AppendResponse { Revision = result.Revision, Sequence = result.Sequence };
-        }
-        catch (RevisionConflictException conflict)
-        {
-            throw NightingaleErrors.RevisionConflict(conflict);
-        }
-        catch (StreamDeletedException deleted)
-        {
-            throw NightingaleErrors.StreamDeleted(deleted.Stream);
-        }
-        catch (AppendSizeExceededException exceeded)
-        {
-            // A store with a ceiling of its own refused the append, and says what the ceiling is.
-            throw NightingaleErrors.AppendSizeExceeded(stream, exceeded.Limit);
-        }
-        catch (ValueTooLongException tooLong) when (tooLong.What == ValueTooLongException.StreamName)
-        {
-            throw NightingaleErrors.InvalidStreamName(stream, "it is longer than the store holds");
-        }
-        catch (ValueTooLongException tooLong)
-        {
-            throw NightingaleErrors.InvalidArgument(tooLong.Message);
-        }
+        var result = await store.AppendAsync(stream, expected, events, context.CancellationToken).ConfigureAwait(false);
+        return new AppendResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
 
     /// <inheritdoc/>
@@ -302,33 +264,10 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
             throw NightingaleErrors.InvalidArgument(string.Join(" ", problems));
         }
 
-        try
-        {
-            var results = await store.AppendToStreamsAsync(appends, checks, context.CancellationToken).ConfigureAwait(false);
-            var response = new AppendToStreamsResponse();
-            response.Appended.AddRange(results.Select(result => new AppendedStream { Stream = result.Stream, Revision = result.Revision, Sequence = result.Sequence }));
-            return response;
-        }
-        catch (StreamConflictsException conflicts)
-        {
-            throw NightingaleErrors.StreamConflicts(conflicts);
-        }
-        catch (StreamDeletedException deleted)
-        {
-            throw NightingaleErrors.StreamDeleted(deleted.Stream);
-        }
-        catch (AppendSizeExceededException exceeded)
-        {
-            throw NightingaleErrors.AppendSizeExceeded(exceeded.Stream, exceeded.Limit);
-        }
-        catch (ValueTooLongException tooLong) when (tooLong.What == ValueTooLongException.StreamName)
-        {
-            throw NightingaleErrors.InvalidArgument("A stream name is longer than the store holds.");
-        }
-        catch (ValueTooLongException tooLong)
-        {
-            throw NightingaleErrors.InvalidArgument(tooLong.Message);
-        }
+        var results = await store.AppendToStreamsAsync(appends, checks, context.CancellationToken).ConfigureAwait(false);
+        var response = new AppendToStreamsResponse();
+        response.Appended.AddRange(results.Select(result => new AppendedStream { Stream = result.Stream, Revision = result.Revision, Sequence = result.Sequence }));
+        return response;
     }
 
     /// <inheritdoc/>
@@ -341,7 +280,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         // undone by setting the metadata, so no deletion level stands in its way.
         var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Reset).Name;
-        var result = await RunDeletionAsync(stream, () => store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken)).ConfigureAwait(false);
+        var result = await store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
         return new ResetResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
 
@@ -354,11 +293,8 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Archive).Name;
         RequireDeletionLevel(stream, DeletionLevel.Archive);
-        return await RunDeletionAsync(stream, async () =>
-        {
-            await store.ArchiveAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
-            return new ArchiveResponse();
-        }).ConfigureAwait(false);
+        await store.ArchiveAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
+        return new ArchiveResponse();
     }
 
     /// <inheritdoc/>
@@ -370,11 +306,8 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Delete).Name;
         RequireDeletionLevel(stream, DeletionLevel.Delete);
-        return await RunDeletionAsync(stream, async () =>
-        {
-            await store.DeleteAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
-            return new DeleteResponse();
-        }).ConfigureAwait(false);
+        await store.DeleteAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
+        return new DeleteResponse();
     }
 
     /// <inheritdoc/>
@@ -414,20 +347,9 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         {
             throw NightingaleErrors.InvalidArgument("Custom stream metadata is a JSON object.");
         }
-        catch (ArgumentException invalid)
-        {
-            throw NightingaleErrors.InvalidArgument(invalid.Message);
-        }
 
-        try
-        {
-            var result = await store.SetStreamMetadataAsync(stream, expected, metadata, context.CancellationToken).ConfigureAwait(false);
-            return new SetStreamMetadataResponse { Revision = result.Revision, Sequence = result.Sequence };
-        }
-        catch (RevisionConflictException conflict)
-        {
-            throw NightingaleErrors.RevisionConflict(conflict);
-        }
+        var result = await store.SetStreamMetadataAsync(stream, expected, metadata, context.CancellationToken).ConfigureAwait(false);
+        return new SetStreamMetadataResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
 
     private static StreamState ToStreamState(long expectedRevision)
@@ -474,27 +396,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         if (options.Deletion.Allowed < operation)
         {
             throw NightingaleErrors.DeletionDisabled(stream, operation, options.Deletion.Allowed);
-        }
-    }
-
-    /// <summary>Runs a reset, an archive or a delete, translating the store's refusals into the contract's errors.</summary>
-    private static async Task<T> RunDeletionAsync<T>(string stream, Func<Task<T>> operation)
-    {
-        try
-        {
-            return await operation().ConfigureAwait(false);
-        }
-        catch (StreamNotFoundException)
-        {
-            throw NightingaleErrors.StreamNotFound(stream);
-        }
-        catch (StreamDeletedException)
-        {
-            throw NightingaleErrors.StreamDeleted(stream);
-        }
-        catch (RevisionConflictException conflict)
-        {
-            throw NightingaleErrors.RevisionConflict(conflict);
         }
     }
 
@@ -771,7 +672,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                 await responseStream.WriteAsync(CaughtUpAt(head, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
 
                 var ahead = false;
-                while (!ahead && await WaitForLiveAsync(following, cancellationToken).ConfigureAwait(false))
+                while (!ahead && await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
                 {
                     var delivered = false;
                     while (following.Events.TryRead(out var record))
@@ -807,19 +708,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         finally
         {
             following.Dispose();
-        }
-    }
-
-    /// <summary>Waits for the router to bring something; a stream deleted meanwhile is the contract's error, as it is on a read.</summary>
-    private static async Task<bool> WaitForLiveAsync(StreamFollowing following, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (StreamDeletedException deleted)
-        {
-            throw NightingaleErrors.StreamDeleted(deleted.Stream);
         }
     }
 
@@ -1243,15 +1131,8 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     /// <summary>One page of a plain stream; a bounded read accepts a view that may lag, a subscription does not.</summary>
     private static async Task<StreamSlice?> ReadPage(IStreamStore store, string stream, Direction direction, long? from, int count, CancellationToken cancellationToken, bool eventual = false)
     {
-        try
-        {
-            return eventual
-                ? await store.ReadEventualAsync(stream, direction, from, count, cancellationToken).ConfigureAwait(false)
-                : await store.ReadAsync(stream, direction, from, count, cancellationToken).ConfigureAwait(false);
-        }
-        catch (StreamDeletedException deleted)
-        {
-            throw NightingaleErrors.StreamDeleted(deleted.Stream);
-        }
+        return eventual
+            ? await store.ReadEventualAsync(stream, direction, from, count, cancellationToken).ConfigureAwait(false)
+            : await store.ReadAsync(stream, direction, from, count, cancellationToken).ConfigureAwait(false);
     }
 }

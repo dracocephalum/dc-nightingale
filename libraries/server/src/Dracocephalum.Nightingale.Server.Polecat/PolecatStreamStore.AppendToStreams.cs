@@ -204,7 +204,9 @@ internal sealed partial class PolecatStreamStore
         }
         catch (SqlException exception) when (exception.Number is TruncationWithColumn or Truncation)
         {
-            throw new ValueTooLongException(exception.DescribeColumn(), exception);
+            // The database names the column and not the row: where a stream name did not fit, it
+            // is the longest of those written, measured in bytes as the database measures.
+            throw ToValueTooLong(exception, writes.MaxBy(write => System.Text.Encoding.UTF8.GetByteCount(write.Stream))?.Stream ?? string.Empty);
         }
 
         appended.Pulse();

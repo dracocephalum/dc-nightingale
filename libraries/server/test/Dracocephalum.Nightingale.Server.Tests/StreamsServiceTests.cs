@@ -56,7 +56,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     {
         // Arrange: the store is what measures a name; the service only translates its answer.
         A.CallTo(() => _store.AppendAsync(A<string>._, A<StreamState>._, A<IReadOnlyList<EventData>>._, A<CancellationToken>._))
-            .Throws(new ValueTooLongException(what));
+            .Throws(what == ValueTooLongException.StreamName ? new ValueTooLongException(what, "orders-1") : new ValueTooLongException(what));
         var client = new Streams.StreamsClient(_channel);
         using var call = client.Append(cancellationToken: TestContext.Current.CancellationToken);
         await call.RequestStream.WriteAsync(new AppendRequest { Options = new AppendOptions { Stream = "orders-1", ExpectedRevision = -2 } }, TestContext.Current.CancellationToken);

@@ -255,7 +255,8 @@ public sealed partial class StreamsServiceTests
     [Theory]
     [InlineData("deleted", "STREAM_DELETED")]
     [InlineData("too many", "APPEND_SIZE_EXCEEDED")]
-    [InlineData("stream name", "INVALID_ARGUMENT")]
+    [InlineData("stream name", "INVALID_STREAM_NAME")]
+    [InlineData("a stream name the store could not tell", "INVALID_ARGUMENT")]
     [InlineData("event type", "INVALID_ARGUMENT")]
     public async Task AppendToStreams_WhenTheStoreRefuses_ShouldAnswerTheContractsError(string why, string reason)
     {
@@ -264,6 +265,8 @@ public sealed partial class StreamsServiceTests
         {
             "deleted" => new StreamDeletedException("orders-1"),
             "too many" => new AppendSizeExceededException("orders-1", 1),
+            ValueTooLongException.StreamName => new ValueTooLongException(why, "orders-1"),
+            "a stream name the store could not tell" => new ValueTooLongException(ValueTooLongException.StreamName),
             _ => new ValueTooLongException(why),
         };
         A.CallTo(() => _store.AppendToStreamsAsync(A<IReadOnlyList<StreamAppend>>._, A<IReadOnlyList<StreamCheck>>._, A<CancellationToken>._)).ThrowsAsync(refused);

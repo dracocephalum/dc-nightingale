@@ -266,6 +266,15 @@ internal static class NightingaleErrors
             InvalidStreamNameException invalid => InvalidStreamName(invalid.Stream, invalid.Why),
             StreamOperationNotSupportedException refusal => StreamOperationNotSupported(refusal),
 
+            // What the store refuses of a write. The two that are arguments are named before the
+            // row for an argument, which would take them as nothing more.
+            RevisionConflictException conflict => RevisionConflict(conflict),
+            StreamConflictsException conflicts => StreamConflicts(conflicts),
+            StreamDeletedException deleted => StreamDeleted(deleted.Stream),
+            StreamNotFoundException missing => StreamNotFound(missing.Stream),
+            AppendSizeExceededException exceeded => AppendSizeExceeded(exceeded.Stream, exceeded.Limit),
+            ValueTooLongException { What: ValueTooLongException.StreamName, Stream: { Length: > 0 } stream } => InvalidStreamName(stream, "it is longer than the store holds"),
+
             // A null is nothing a caller sent: it is the server's own mistake, and is left to be
             // reported as one and not as the caller's argument.
             ArgumentNullException => null,
