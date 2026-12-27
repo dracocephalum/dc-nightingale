@@ -14,10 +14,12 @@ namespace Dracocephalum.Nightingale.Client;
 /// </summary>
 public sealed class StreamClient
 {
+    private readonly NightingaleClient _client;
     private readonly Streams.StreamsClient _streams;
 
-    internal StreamClient(Streams.StreamsClient streams, string name)
+    internal StreamClient(NightingaleClient client, Streams.StreamsClient streams, string name)
     {
+        _client = client;
         _streams = streams;
         Name = name;
     }
@@ -206,5 +208,20 @@ public sealed class StreamClient
                 cancellationToken: cancellationToken).ConfigureAwait(false);
             return new AppendResult(response.Revision, response.Sequence);
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gets the client of a persistent subscription over this stream, by its name. Nothing is
+    /// asked of the server: a subscription that is not there is the server's not-found on the
+    /// first call made on its client, and <see cref="PersistentSubscriptionClient.CreateAsync"/>
+    /// is how one comes to be.
+    /// </summary>
+    /// <param name="name">The persistent subscription's name, unique per stream.</param>
+    /// <returns>The persistent subscription's client.</returns>
+    /// <exception cref="ArgumentException">The name is empty.</exception>
+    public PersistentSubscriptionClient GetPersistentSubscription(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return new PersistentSubscriptionClient(_client, Name, name);
     }
 }
