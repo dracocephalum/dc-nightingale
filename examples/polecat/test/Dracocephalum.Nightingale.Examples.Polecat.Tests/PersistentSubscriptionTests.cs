@@ -24,6 +24,12 @@ public sealed class PersistentSubscriptionTests(SharedRun.Fixture fixture)
         // Assert: all three were in flight before the payment was refused, so its redelivery follows the
         // shipment; the payment event was delivered twice, then parked; the checkpoint covers all three
         // revisions since a parked event counts as done; the replayed one comes back first.
+        // Setting the subscription up creates it once, leaves it alone under the same settings, and
+        // refuses another retry count without changing it, which the info below shows.
+        report.CreatedAtFirst.ShouldBeTrue();
+        report.CreatedAgain.ShouldBeFalse();
+        report.DifferingSettings.ShouldBe([nameof(PersistentSubscriptionSettings.MaxRetryCount)]);
+
         report.Delivered.ShouldBe(["order_placed", "order_paid", "order_shipped", "order_paid"]);
         report.RetryCountOnRedelivery.ShouldBe(1);
         report.Replayed.ShouldBe(1);

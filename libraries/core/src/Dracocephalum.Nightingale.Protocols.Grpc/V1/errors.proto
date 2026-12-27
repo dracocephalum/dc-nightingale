@@ -53,7 +53,9 @@ enum ErrorReason {
   // stream, operation (delete or tombstone).
   ERROR_REASON_DELETION_DISABLED = 8;
   // ALREADY_EXISTS. A persistent subscription with this name exists on
-  // this stream. metadata: stream, persistent_subscription.
+  // this stream. metadata: stream, persistent_subscription; and, from a
+  // create with if_not_exists, differing_settings, the settings in which the
+  // subscription there differs from what was asked for, comma-separated.
   ERROR_REASON_PERSISTENT_SUBSCRIPTION_EXISTS = 9;
   // NOT_FOUND. No such persistent subscription. metadata: stream,
   // persistent_subscription.

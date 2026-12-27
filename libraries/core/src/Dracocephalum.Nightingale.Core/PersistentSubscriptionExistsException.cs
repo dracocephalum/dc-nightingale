@@ -38,9 +38,30 @@ public sealed class PersistentSubscriptionExistsException : InvalidOperationExce
         PersistentSubscription = name;
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="PersistentSubscriptionExistsException"/> class
+    /// for a create that would have been no error had the subscription there had the settings asked for.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="differingSettings">The settings in which the subscription there differs from what was asked for, as <see cref="PersistentSubscriptionSettings"/> names them.</param>
+    public PersistentSubscriptionExistsException(string stream, string name, IReadOnlyList<string> differingSettings)
+        : base($"A persistent subscription with this name already exists on the stream under other settings ({string.Join(", ", differingSettings ?? [])}); it was not changed. Stream '{stream}', persistent subscription '{name}'.")
+    {
+        Stream = stream;
+        PersistentSubscription = name;
+        DifferingSettings = differingSettings ?? [];
+    }
+
     /// <summary>Gets the stream.</summary>
     public string Stream { get; }
 
     /// <summary>Gets the persistent subscription's name.</summary>
     public string PersistentSubscription { get; }
+
+    /// <summary>
+    /// Gets the settings in which the subscription there differs from what a create asked for,
+    /// where the create was one that is no error over the same settings; empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> DifferingSettings { get; } = [];
 }

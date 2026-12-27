@@ -44,6 +44,9 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
             ? throw new ArgumentException($"A persistent subscription name is 1 to {MaxNameLength} characters.")
             : name;
 
+    // A create that finds a subscription there and then finds it gone creates it on the second turn.
+    private const int CreateIfNotExistsAttempts = 2;
+
     /// <summary>Creates a persistent subscription, with no checkpoint.</summary>
     /// <param name="stream">The stream, <c>$all</c>, or a virtual stream.</param>
     /// <param name="name">The persistent subscription's name.</param>
@@ -56,6 +59,56 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
     {
         ArgumentNullException.ThrowIfNull(settings);
         var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var definition = Define(stream, name, settings);
+        await subscriptions.CreateAsync(definition, cancellationToken).ConfigureAwait(false);
+        return definition;
+    }
+
+    /// <summary>
+    /// Creates a persistent subscription where there is none of that name on the stream, and
+    /// leaves the one that is there where its settings are the ones asked for: what code that
+    /// sets its subscription up each time it starts calls. One there under other settings is
+    /// refused and not changed, so a deployment whose settings have gone stale fails as it starts
+    /// and never runs against a subscription it did not describe.
+    /// </summary>
+    /// <param name="stream">The stream, <c>$all</c>, or a virtual stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="settings">The settings; where its start states no kind of position, the stream's own for a new subscription, and any kind for one that is there.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when this call created the subscription; <see langword="false"/> when it was there, under these settings.</returns>
+    /// <exception cref="PersistentSubscriptionExistsException">A subscription with that name exists on the stream under other settings, which the exception names.</exception>
+    /// <exception cref="OrdinalsNotEnabledException">The settings count in ordinals and the store has none.</exception>
+    public async Task<bool> CreateIfNotExistsAsync(string stream, string name, PersistentSubscriptionSettings settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        var subscriptions = await AuthorizeAsync(cancellationToken).ConfigureAwait(false);
+        var definition = Define(stream, name, settings);
+
+        // The create is what decides, since the store refuses a second subscription of the name:
+        // a read first could find none and lose to another caller's create. A subscription
+        // deleted between the refusal and the read is created on the second turn.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await subscriptions.CreateAsync(definition, cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+            catch (PersistentSubscriptionExistsException) when (attempt < CreateIfNotExistsAttempts)
+            {
+                if (await subscriptions.GetAsync(definition.Stream, definition.Name, cancellationToken).ConfigureAwait(false) is { } existing)
+                {
+                    var differing = PersistentSubscriptionSettingsDifference.Find(settings, existing.Settings);
+                    return differing.Count == 0 ? false : throw new PersistentSubscriptionExistsException(existing.Stream, existing.Name, differing);
+                }
+            }
+        }
+    }
+
+    // The subscription a create asks for, checked: its stream takes one, its name and settings
+    // are in range, and its filter and kind of position are ones the stream has.
+    private PersistentSubscriptionDefinition Define(string stream, string name, PersistentSubscriptionSettings settings)
+    {
         var described = StreamDescriptor.Parse(stream).Require(StreamOperation.PersistentSubscription);
         RequireName(name);
         Validate(settings);
@@ -74,9 +127,7 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
             throw new OrdinalsNotEnabledException(described.Name);
         }
 
-        var definition = new PersistentSubscriptionDefinition(described.Name, name, settings with { Start = settings.Start.ToKind(kind) });
-        await subscriptions.CreateAsync(definition, cancellationToken).ConfigureAwait(false);
-        return definition;
+        return new PersistentSubscriptionDefinition(described.Name, name, settings with { Start = settings.Start.ToKind(kind) });
     }
 
     /// <summary>

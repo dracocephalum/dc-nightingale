@@ -118,6 +118,14 @@ internal static class NightingaleErrors
     public static RpcException PersistentSubscriptionExists(string stream, string name) =>
         Build(StatusCode.AlreadyExists, ErrorReason.PersistentSubscriptionExists, $"Persistent subscription '{name}' already exists on stream '{stream}'.", ("stream", stream), ("persistent_subscription", name));
 
+    /// <summary>A persistent subscription of that name exists on the stream under other settings than a create that tolerates one asked for.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="name">The persistent subscription's name.</param>
+    /// <param name="differingSettings">The settings that differ.</param>
+    /// <returns>The exception to throw.</returns>
+    public static RpcException PersistentSubscriptionExists(string stream, string name, IReadOnlyList<string> differingSettings) =>
+        Build(StatusCode.AlreadyExists, ErrorReason.PersistentSubscriptionExists, $"Persistent subscription '{name}' already exists on stream '{stream}' under other settings ({string.Join(", ", differingSettings)}); it was not changed.", ("stream", stream), ("persistent_subscription", name), ("differing_settings", string.Join(",", differingSettings)));
+
     /// <summary>No such persistent subscription.</summary>
     /// <param name="stream">The stream.</param>
     /// <param name="name">The persistent subscription's name.</param>
@@ -268,6 +276,7 @@ internal static class NightingaleErrors
             OrdinalSequencerDisabledException => SequencerDisabled(),
             OrdinalSequencerFaultedException faulted => SequencerFaulted(faulted.Cause),
 
+            PersistentSubscriptionExistsException { DifferingSettings.Count: > 0 } differs => PersistentSubscriptionExists(differs.Stream, differs.PersistentSubscription, differs.DifferingSettings),
             PersistentSubscriptionExistsException exists => PersistentSubscriptionExists(exists.Stream, exists.PersistentSubscription),
             PersistentSubscriptionNotFoundException missing => PersistentSubscriptionNotFound(missing.Stream, missing.PersistentSubscription),
             ParkedMessageNotFoundException { Position: { } position } parked => ParkedMessageNotFound(parked.Stream, parked.PersistentSubscription, position),

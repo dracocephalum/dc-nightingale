@@ -35,6 +35,55 @@ public sealed class PersistentSubscriptionClientTests
         Should.Throw<ArgumentException>(() => stream.GetPersistentSubscription(string.Empty));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateIfNotExistsAsync_ShouldAskForACreateThatToleratesOneAndGiveWhetherItCreated(bool created)
+    {
+        // Arrange
+        var asked = new List<CreateRequest>();
+        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new CreateResponse { Created = created }));
+        var sut = client.GetStream("orders-1").GetPersistentSubscription("billing");
+
+        // Act
+        var result = await sut.CreateIfNotExistsAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        result.ShouldBe(created);
+        asked.ShouldHaveSingleItem().ShouldBe(new CreateRequest { Stream = "orders-1", Name = "billing", Settings = PersistentSubscriptionSettings.Default.ToWire(), IfNotExists = true });
+    }
+
+    [Fact]
+    public async Task CreateIfNotExistsAsync_WhenOneIsThereUnderOtherSettings_ShouldThrowNamingWhatDiffers()
+    {
+        // Arrange
+        var refusal = FakeUnaryCall.Failure(StatusCode.AlreadyExists, "PERSISTENT_SUBSCRIPTION_EXISTS", ("stream", "orders-1"), ("persistent_subscription", "billing"), ("differing_settings", "MaxRetryCount,BufferSize"));
+        await using var client = new NightingaleClient(FakeUnaryCall.Failing<CreateRequest, CreateResponse>(refusal));
+        var sut = client.GetStream("orders-1").GetPersistentSubscription("billing");
+
+        // Act
+        var exception = await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateIfNotExistsAsync(cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        (exception.Stream, exception.PersistentSubscription).ShouldBe(("orders-1", "billing"));
+        exception.DifferingSettings.ShouldBe(["MaxRetryCount", "BufferSize"]);
+    }
+
+    [Fact]
+    public async Task CreateAsync_WhenOneIsThere_ShouldThrowWithNoSettingsNamed()
+    {
+        // Arrange
+        var refusal = FakeUnaryCall.Failure(StatusCode.AlreadyExists, "PERSISTENT_SUBSCRIPTION_EXISTS", ("stream", "orders-1"), ("persistent_subscription", "billing"));
+        await using var client = new NightingaleClient(FakeUnaryCall.Failing<CreateRequest, CreateResponse>(refusal));
+        var sut = client.GetStream("orders-1").GetPersistentSubscription("billing");
+
+        // Act
+        var exception = await Should.ThrowAsync<PersistentSubscriptionExistsException>(() => sut.CreateAsync(cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        exception.DifferingSettings.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ReplayParkedBeforeAsync_ShouldSendThePositionWithTheKindItStates()
     {

@@ -91,6 +91,55 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Create_ShouldAnswerThatItCreatedThePersistentSubscription()
+    {
+        // Arrange
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+
+        // Act
+        var response = await client.CreateAsync(new CreateRequest { Stream = "orders-1", Name = "billing" }, cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        response.Created.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task Create_IfNotExistsWhenOneIsThereUnderTheSameSettings_ShouldAnswerThatItWasThere()
+    {
+        // Arrange: no settings sent are the defaults, which start at the end.
+        StreamPosition end = StreamPosition.End;
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).Throws(new PersistentSubscriptionExistsException("orders-1", "billing"));
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._))
+            .Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default with { Start = end.ToKind(StreamPositionKind.Revision) }));
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+
+        // Act
+        var response = await client.CreateAsync(new CreateRequest { Stream = "orders-1", Name = "billing", IfNotExists = true }, cancellationToken: TestContext.Current.CancellationToken);
+
+        // Assert
+        response.Created.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Create_IfNotExistsWhenOneIsThereUnderOtherSettings_ShouldRefuseAsExistingWithTheSettingsThatDiffer()
+    {
+        // Arrange
+        A.CallTo(() => _subscriptions.CreateAsync(A<PersistentSubscriptionDefinition>._, A<CancellationToken>._)).Throws(new PersistentSubscriptionExistsException("orders-1", "billing"));
+        A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._))
+            .Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Revision.Start, BufferSize = 20 }));
+        var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
+
+        // Act
+        var exception = await Should.ThrowAsync<RpcException>(async () => await client.CreateAsync(new CreateRequest { Stream = "orders-1", Name = "billing", IfNotExists = true }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert
+        exception.StatusCode.ShouldBe(StatusCode.AlreadyExists);
+        var info = exception.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
+        info.Reason.ShouldBe("PERSISTENT_SUBSCRIPTION_EXISTS");
+        info.Metadata["differing_settings"].ShouldBe("Start,BufferSize");
+    }
+
+    [Fact]
     public async Task Create_UnderOrdinalNumbering_ShouldStoreTheNumberingWithThePersistentSubscription()
     {
         // Arrange

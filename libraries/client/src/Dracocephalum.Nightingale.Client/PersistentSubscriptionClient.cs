@@ -44,6 +44,30 @@ public sealed class PersistentSubscriptionClient
     }
 
     /// <summary>
+    /// Creates the persistent subscription where there is none of its name on the stream, and
+    /// leaves the one that is there where its settings are these: what code that sets its
+    /// subscription up each time it starts calls. The server decides in the one call. A
+    /// subscription there under other settings is refused and not changed;
+    /// <see cref="UpdateAsync"/> is how settings are changed. Each setting is compared exactly,
+    /// but for the kind of the start: a start of no stated kind matches a subscription of any kind.
+    /// </summary>
+    /// <param name="settings">The settings; the defaults when null.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when this call created the persistent subscription; <see langword="false"/> when it was there already, under these settings.</returns>
+    /// <exception cref="PersistentSubscriptionExistsException">A persistent subscription with that name exists on the stream under other settings, which <see cref="PersistentSubscriptionExistsException.DifferingSettings"/> names.</exception>
+    /// <exception cref="ArgumentException">The stream is not read in the kind of position the settings' start states.</exception>
+    /// <exception cref="NotSupportedException">The stream takes no persistent subscription, no filter, or no ordinals, and the settings ask for one.</exception>
+    public async Task<bool> CreateIfNotExistsAsync(PersistentSubscriptionSettings? settings = null, CancellationToken cancellationToken = default)
+    {
+        var resolved = settings ?? PersistentSubscriptionSettings.Default;
+        return await NightingaleErrorMapping.CallAsync(async () =>
+        {
+            var response = await _client.Persistent.CreateAsync(new CreateRequest { Stream = Stream, Name = Name, Settings = resolved.ToWire(), IfNotExists = true }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return response.Created;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Changes the persistent subscription's settings in place: its timeouts, its retry limit, its
     /// checkpoint bounds, its buffer size and its consumer limit, all taken from the settings
     /// given. Where the persistent subscription starts, and the kind of position that is, are

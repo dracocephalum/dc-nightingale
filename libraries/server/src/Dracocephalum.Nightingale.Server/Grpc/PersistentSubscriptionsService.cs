@@ -23,8 +23,13 @@ internal sealed class PersistentSubscriptionsService(PersistentSubscriptionManag
         return ServeAsync(async () =>
         {
             var settings = request.Settings is null ? PersistentSubscriptionSettings.Default : request.Settings.ToPersistentSubscriptionSettings();
+            if (request.IfNotExists)
+            {
+                return new CreateResponse { Created = await manager.CreateIfNotExistsAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false) };
+            }
+
             await manager.CreateAsync(request.Stream, request.Name, settings, context.CancellationToken).ConfigureAwait(false);
-            return new CreateResponse();
+            return new CreateResponse { Created = true };
         });
     }
 

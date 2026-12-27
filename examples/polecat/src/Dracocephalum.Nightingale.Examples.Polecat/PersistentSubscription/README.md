@@ -7,9 +7,11 @@ that narrates each step and as a test that asserts the same run.
 
 Creates a tenant of its own in the run's database and drives the run's
 server, hosted in the program's own process on a loopback port, through the
-client working in that tenant: append three events to a stream, create a
+client working in that tenant: append three events to a stream, set up a
 persistent subscription over it from its start with one retry
-before parking, consume as the persistent subscription's one consumer, acknowledge two events,
+before parking, the way code does each time it starts (created the first
+time, left alone the second, refused under another retry count), consume
+as the persistent subscription's one consumer, acknowledge two events,
 refuse the payment once and see it come back with its retry count, refuse it
 again and see it parked, leave, come back to a checkpoint that covers all
 three revisions, ask the server about the persistent subscription and see where it runs, its

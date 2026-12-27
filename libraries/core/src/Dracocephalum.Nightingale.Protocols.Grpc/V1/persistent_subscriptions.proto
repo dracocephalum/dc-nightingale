@@ -26,7 +26,11 @@ option csharp_namespace = "Dracocephalum.Nightingale.Protocols.Grpc.V1";
 
 service PersistentSubscriptions {
   // Creates a subscription over a stream, $all or a virtual stream, with its
-  // settings, its starting position and its numbering. Errors:
+  // settings, its starting position and its numbering. With if_not_exists, a
+  // subscription there already under the same settings is no error, and the
+  // answer says which it was; one there under other settings is refused as
+  // existing, with the settings that differ, and is not changed. The server
+  // decides in this one call. Errors:
   // PERSISTENT_SUBSCRIPTION_EXISTS, INVALID_STREAM_NAME, ORDINALS_NOT_ENABLED,
   // INVALID_ARGUMENT.
   rpc Create (CreateRequest) returns (CreateResponse);
@@ -117,9 +121,17 @@ message CreateRequest {
   string stream = 1;
   string name = 2;
   PersistentSubscriptionSettings settings = 3;
+  // A subscription of this name there already is no error where its settings
+  // are these: each compared exactly, the timeouts to the millisecond, and a
+  // start of no stated kind matching a subscription of any kind.
+  bool if_not_exists = 4;
 }
 
-message CreateResponse {}
+message CreateResponse {
+  // This call created the subscription; false only under if_not_exists, where
+  // it was there already.
+  bool created = 1;
+}
 
 // What the server keeps for a subscription. Defaults are the reference's where
 // it has them.
