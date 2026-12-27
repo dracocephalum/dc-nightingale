@@ -13,9 +13,6 @@ public abstract class NightingaleOptionsBase
     /// <summary>The configuration section the options are bound from.</summary>
     public const string SectionName = "Nightingale";
 
-    /// <summary>The most events one append may carry unless the host says otherwise.</summary>
-    public const int DefaultMaxEventsPerAppend = 150;
-
     /// <summary>
     /// Gets or sets the schema the gateway keeps its own tables in: the persistent subscriptions, their parked events
     /// and outbox, the leases and the settings the store was initialized with. They are created
@@ -25,12 +22,13 @@ public abstract class NightingaleOptionsBase
     public string Schema { get; set; } = Data.NightingaleSchema.Default;
 
     /// <summary>
-    /// Gets or sets the most events one append may carry. An append with more is refused before
+    /// Gets or sets the most events one append may carry, or <see langword="null"/>, the default,
+    /// for no limit on their number. Where it is set, an append with more is refused before
     /// anything is written, and its caller sends several. An append is received in full and
-    /// written in one transaction, which holds back live delivery until it commits, so its size
-    /// is bounded. The backend sets no ceiling of its own.
+    /// written in one transaction, which holds back live delivery until it commits; a host that
+    /// wants that bounded sets a limit. The backend sets no ceiling of its own.
     /// </summary>
-    public int MaxEventsPerAppend { get; set; } = DefaultMaxEventsPerAppend;
+    public int? MaxEventsPerAppend { get; set; }
 
     /// <summary>Gets or sets what the server allows to be deleted.</summary>
     public DeletionSettings Deletion { get; set; } = new();

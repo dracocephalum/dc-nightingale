@@ -191,11 +191,11 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                 throw NightingaleErrors.InvalidArgument("After the options, every message of an append carries one event.");
             }
 
-            // Refused at the first event too many, before the rest is received or anything is
-            // written: an append is held in full until it is stored.
-            if (events.Count == options.MaxEventsPerAppend)
+            // Where the host set a limit: refused at the first event too many, before the rest is
+            // received or anything is written, since an append is held in full until it is stored.
+            if (options.MaxEventsPerAppend is { } limit && events.Count == limit)
             {
-                throw NightingaleErrors.AppendSizeExceeded(stream, options.MaxEventsPerAppend);
+                throw NightingaleErrors.AppendSizeExceeded(stream, limit);
             }
 
             events.Add(ToCheckedEventData(requestStream.Current.Event));
@@ -219,11 +219,10 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         {
             throw NightingaleErrors.StreamDeleted(deleted.Stream);
         }
-        catch (AppendSizeExceededException)
+        catch (AppendSizeExceededException exceeded)
         {
-            // The store refused what the limit let through: the limit is set above what this
-            // version of the store takes. The caller is told the same thing either way.
-            throw NightingaleErrors.AppendSizeExceeded(stream, options.MaxEventsPerAppend);
+            // A store with a ceiling of its own refused the append, and says what the ceiling is.
+            throw NightingaleErrors.AppendSizeExceeded(stream, exceeded.Limit);
         }
         catch (ValueTooLongException tooLong) when (tooLong.What == ValueTooLongException.StreamName)
         {
@@ -268,9 +267,9 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                     open = (StreamRequests.DescribeStream(part.Stream.Stream, StreamOperation.Append).Name, ToStreamState(part.Stream.ExpectedRevision), []);
                     break;
                 case AppendToStreamsRequest.ContentOneofCase.Event when open is { } stream:
-                    if (eventCount == options.MaxEventsPerAppend)
+                    if (options.MaxEventsPerAppend is { } limit && eventCount == limit)
                     {
-                        throw NightingaleErrors.AppendSizeExceeded(stream.Stream, options.MaxEventsPerAppend);
+                        throw NightingaleErrors.AppendSizeExceeded(stream.Stream, limit);
                     }
 
                     stream.Events.Add(ToCheckedEventData(part.Event));
@@ -284,9 +283,9 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                     break;
                 case AppendToStreamsRequest.ContentOneofCase.Check:
                     Close();
-                    if (checks.Count == options.MaxEventsPerAppend)
+                    if (options.MaxEventsPerAppend is { } mostChecks && checks.Count == mostChecks)
                     {
-                        throw NightingaleErrors.InvalidArgument($"An append to several streams carries at most {options.MaxEventsPerAppend} checks.");
+                        throw NightingaleErrors.InvalidArgument($"An append to several streams carries at most {mostChecks} checks.");
                     }
 
                     checks.Add(new StreamCheck(StreamRequests.DescribeStream(part.Check.Stream, StreamOperation.Append).Name, ToStreamState(part.Check.ExpectedRevision)));
@@ -320,7 +319,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         }
         catch (AppendSizeExceededException exceeded)
         {
-            throw NightingaleErrors.AppendSizeExceeded(exceeded.Stream, options.MaxEventsPerAppend);
+            throw NightingaleErrors.AppendSizeExceeded(exceeded.Stream, exceeded.Limit);
         }
         catch (ValueTooLongException tooLong) when (tooLong.What == ValueTooLongException.StreamName)
         {

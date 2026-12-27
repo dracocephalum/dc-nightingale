@@ -208,6 +208,25 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Append_WhenTheHostSetsNoLimit_ShouldTakeAsManyEventsAsAreSent()
+    {
+        // Arrange: the default, which is no limit on the number of events.
+        _serverOptions.MaxEventsPerAppend.ShouldBeNull();
+        IReadOnlyList<EventData>? stored = null;
+        A.CallTo(() => _store.AppendAsync("orders-1", StreamState.NoStream, A<IReadOnlyList<EventData>>._, A<CancellationToken>._))
+            .Invokes(call => stored = call.GetArgument<IReadOnlyList<EventData>>(2))
+            .Returns(new AppendResult(999, 1000));
+        var client = new Streams.StreamsClient(_channel);
+
+        // Act
+        var response = await AppendOf(client, "orders-1", 1000);
+
+        // Assert
+        response.Revision.ShouldBe(999);
+        stored.ShouldNotBeNull().Count.ShouldBe(1000);
+    }
+
+    [Fact]
     public async Task AppendToStreams_WithMoreEventsInAllThanOneAppendMay_ShouldRefuseThemBeforeTheStore()
     {
         // Arrange: three events allowed, two streams of two.
@@ -255,11 +274,11 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Append_WhenTheStoreTakesFewerEventsThanTheLimitAllowed_ShouldStillAnswerWithTheSizeError()
+    public async Task Append_WhenTheStoreHasACeilingOfItsOwn_ShouldAnswerWithTheSizeErrorAndTheStoresCeiling()
     {
-        // Arrange: a store version that takes less in one write than the limit was set for.
+        // Arrange: no limit is set, and the store takes at most a hundred events in one append.
         A.CallTo(() => _store.AppendAsync("orders-1", StreamState.NoStream, A<IReadOnlyList<EventData>>._, A<CancellationToken>._))
-            .Throws(new AppendSizeExceededException("orders-1", 0));
+            .Throws(new AppendSizeExceededException("orders-1", 100));
         var client = new Streams.StreamsClient(_channel);
 
         // Act
@@ -268,7 +287,7 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
         // Assert
         var info = refused.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
         info.Reason.ShouldBe("APPEND_SIZE_EXCEEDED");
-        info.Metadata["limit"].ShouldBe(NightingaleOptionsBase.DefaultMaxEventsPerAppend.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        info.Metadata["limit"].ShouldBe("100");
     }
 
     [Fact]

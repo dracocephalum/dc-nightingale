@@ -212,6 +212,20 @@ public sealed class ServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddNightingalePolecat_WhenNoLimitIsConfigured_ShouldLeaveAnAppendsEventsUnlimited()
+    {
+        // Arrange
+        var services = new ServiceCollection();
+
+        // Act
+        services.AddNightingalePolecat(Configuration(("ConnectionStrings:Nightingale", ConnectionString)));
+        using var provider = services.BuildServiceProvider();
+
+        // Assert
+        provider.GetRequiredService<NightingaleOptions>().MaxEventsPerAppend.ShouldBeNull();
+    }
+
+    [Fact]
     public void AddNightingalePolecat_WithALimitAboveOneCommandOfTheStore_ShouldAcceptIt()
     {
         // Arrange: the store writes an append in as many commands as it needs, so the backend

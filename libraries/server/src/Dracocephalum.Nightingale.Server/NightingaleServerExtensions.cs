@@ -59,7 +59,7 @@ public static class NightingaleServerExtensions
         options.Deletion.Validate();
         if (options.MaxEventsPerAppend < 1)
         {
-            throw new InvalidOperationException($"{NightingaleOptionsBase.SectionName}:{nameof(NightingaleOptionsBase.MaxEventsPerAppend)} must be at least 1. It was {options.MaxEventsPerAppend}.");
+            throw new InvalidOperationException($"{NightingaleOptionsBase.SectionName}:{nameof(NightingaleOptionsBase.MaxEventsPerAppend)} must be at least 1, or left unset for no limit. It was {options.MaxEventsPerAppend}.");
         }
 
         if (!IsIdentifier(options.Schema))
