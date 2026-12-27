@@ -35,7 +35,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.SaveCheckpointAsync(Billing, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
-        await sut.ReplayAsync(Billing, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
+        await sut.ReplayAsync(Billing, StreamPosition.Sequence.From(42), Now, TestContext.Current.CancellationToken);
         var read = await sut.GetAsync("orders-1", "billing", TestContext.Current.CancellationToken);
         var deleted = await sut.DeleteAsync("orders-1", "billing", TestContext.Current.CancellationToken);
         var again = await sut.DeleteAsync("orders-1", "billing", TestContext.Current.CancellationToken);
@@ -47,7 +47,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         again.ShouldBeFalse();
         (await sut.GetAsync("orders-1", "billing", TestContext.Current.CancellationToken)).ShouldBeNull();
         (await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken)).ShouldBeEmpty();
-        (await sut.ReplayAsync(Billing, null, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken)).ShouldBe(0);
+        (await sut.ReplayAsync(Billing, null, Now, TestContext.Current.CancellationToken)).ShouldBe(0);
     }
 
     [Fact]
@@ -101,11 +101,11 @@ public sealed partial class PersistentSubscriptionRepositoryTests
 
         // Act
         var before = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
-        var one = await sut.ReplayAsync(Billing, 12, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
-        var missing = await sut.ReplayAsync(Billing, 99, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
-        var sameAgain = await sut.ReplayAsync(Billing, 12, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
+        var one = await sut.ReplayAsync(Billing, StreamPosition.Sequence.From(12), Now, TestContext.Current.CancellationToken);
+        var missing = await sut.ReplayAsync(Billing, StreamPosition.Sequence.From(99), Now, TestContext.Current.CancellationToken);
+        var sameAgain = await sut.ReplayAsync(Billing, StreamPosition.Sequence.From(12), Now, TestContext.Current.CancellationToken);
         var afterOne = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
-        var rest = await sut.ReplayAsync(Billing, null, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
+        var rest = await sut.ReplayAsync(Billing, null, Now, TestContext.Current.CancellationToken);
         var afterAll = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
         await sut.DequeueAsync(Billing, 10, Owner, TestContext.Current.CancellationToken);
         var afterDequeue = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
@@ -139,19 +139,19 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 400, 1, null, Guid.NewGuid(), "d", 4, Now), Owner, TestContext.Current.CancellationToken);
 
         // Act
-        var bySequence = await sut.ListParkedAsync(Billing, StreamPositionKind.Sequence, null, 10, TestContext.Current.CancellationToken);
-        var firstPage = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, null, 3, TestContext.Current.CancellationToken);
-        var secondPage = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, 3, 3, TestContext.Current.CancellationToken);
-        var replayed = await sut.ReplayBeforeAsync(Billing, 3, StreamPositionKind.Revision, Now, TestContext.Current.CancellationToken);
-        var replayedAgain = await sut.ReplayBeforeAsync(Billing, 3, StreamPositionKind.Revision, Now, TestContext.Current.CancellationToken);
-        var outbox = await sut.ListOutboxAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken);
-        var outboxAfterOne = await sut.ListOutboxAsync(Billing, StreamPositionKind.Revision, 1, 10, TestContext.Current.CancellationToken);
-        var skippedOne = await sut.SkipAsync(Billing, 4, null, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
-        var skippedMissing = await sut.SkipAsync(Billing, 4, null, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
-        var skippedBefore = await sut.SkipAsync(Billing, null, 3, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
-        var left = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken);
-        var skippedAll = await sut.SkipAsync(Billing, null, null, StreamPositionKind.Revision, TestContext.Current.CancellationToken);
-        var none = await sut.ListParkedAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken);
+        var bySequence = await sut.ListParkedAsync(Billing, StreamPosition.Sequence.Start, 10, TestContext.Current.CancellationToken);
+        var firstPage = await sut.ListParkedAsync(Billing, StreamPosition.Revision.Start, 3, TestContext.Current.CancellationToken);
+        var secondPage = await sut.ListParkedAsync(Billing, StreamPosition.Revision.From(4), 3, TestContext.Current.CancellationToken);
+        var replayed = await sut.ReplayBeforeAsync(Billing, StreamPosition.Revision.From(3), Now, TestContext.Current.CancellationToken);
+        var replayedAgain = await sut.ReplayBeforeAsync(Billing, StreamPosition.Revision.From(3), Now, TestContext.Current.CancellationToken);
+        var outbox = await sut.ListOutboxAsync(Billing, StreamPosition.Revision.Start, 10, TestContext.Current.CancellationToken);
+        var outboxAfterOne = await sut.ListOutboxAsync(Billing, StreamPosition.Revision.From(2), 10, TestContext.Current.CancellationToken);
+        var skippedOne = await sut.SkipAsync(Billing, StreamPosition.Revision.From(4), null, TestContext.Current.CancellationToken);
+        var skippedMissing = await sut.SkipAsync(Billing, StreamPosition.Revision.From(4), null, TestContext.Current.CancellationToken);
+        var skippedBefore = await sut.SkipAsync(Billing, null, StreamPosition.Revision.From(3), TestContext.Current.CancellationToken);
+        var left = await sut.ListParkedAsync(Billing, StreamPosition.Revision.Start, 10, TestContext.Current.CancellationToken);
+        var skippedAll = await sut.SkipAsync(Billing, null, null, TestContext.Current.CancellationToken);
+        var none = await sut.ListParkedAsync(Billing, StreamPosition.Revision.Start, 10, TestContext.Current.CancellationToken);
 
         // Assert: skipping takes parked messages only; what a replay put on the outbox stays there.
         bySequence.Select(message => message.Sequence).ShouldBe([100, 200, 300, 400]);
@@ -172,7 +172,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         left.Select(message => message.Revision).ShouldBe([3]);
         skippedAll.ShouldBe(1);
         none.ShouldBeEmpty();
-        (await sut.ListOutboxAsync(Billing, StreamPositionKind.Revision, null, 10, TestContext.Current.CancellationToken)).Count.ShouldBe(2);
+        (await sut.ListOutboxAsync(Billing, StreamPosition.Revision.Start, 10, TestContext.Current.CancellationToken)).Count.ShouldBe(2);
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         var sut = Store();
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 10, 10, null, Guid.NewGuid(), "a", 1, Now), Owner, TestContext.Current.CancellationToken);
-        await sut.ReplayAsync(Billing, null, StreamPositionKind.Sequence, Now.AddMinutes(5), TestContext.Current.CancellationToken);
+        await sut.ReplayAsync(Billing, null, Now.AddMinutes(5), TestContext.Current.CancellationToken);
 
         // Act
         var now = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
@@ -225,12 +225,12 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 2, 7, Guid.NewGuid(), "poison", 1, Now), Owner, TestContext.Current.CancellationToken);
 
         // Act
-        var byWrongNumber = await sut.ReplayAsync(Billing, 40, StreamPositionKind.Ordinal, Now, TestContext.Current.CancellationToken);
-        var byOrdinal = await sut.ReplayAsync(Billing, 7, StreamPositionKind.Ordinal, Now, TestContext.Current.CancellationToken);
+        var byWrongNumber = await sut.ReplayAsync(Billing, StreamPosition.Ordinal.From(40), Now, TestContext.Current.CancellationToken);
+        var byOrdinal = await sut.ReplayAsync(Billing, StreamPosition.Ordinal.From(7), Now, TestContext.Current.CancellationToken);
         var due = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 2, 7, Guid.NewGuid(), "poison again", 2, Now), Owner, TestContext.Current.CancellationToken);
         var backOnParked = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
-        var byRevision = await sut.ReplayAsync(Billing, 2, StreamPositionKind.Revision, Now, TestContext.Current.CancellationToken);
+        var byRevision = await sut.ReplayAsync(Billing, StreamPosition.Revision.From(2), Now, TestContext.Current.CancellationToken);
 
         // Assert
         byWrongNumber.ShouldBe(0);
@@ -254,7 +254,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
 
         // Act
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 10, 10, null, id, "second", 3, Now.AddMinutes(1)), Owner, TestContext.Current.CancellationToken);
-        await sut.ReplayAsync(Billing, null, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
+        await sut.ReplayAsync(Billing, null, Now, TestContext.Current.CancellationToken);
         var due = await sut.DueAsync(Billing, Now, TestContext.Current.CancellationToken);
 
         // Assert
@@ -321,7 +321,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.CreateAsync(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default) { Id = Billing }, TestContext.Current.CancellationToken);
         await HoldAsync(sut, Billing);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
-        await sut.ReplayAsync(Billing, null, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
+        await sut.ReplayAsync(Billing, null, Now, TestContext.Current.CancellationToken);
         _contexts.BeforeSave = async () =>
         {
             _contexts.BeforeSave = null;
@@ -347,7 +347,7 @@ public sealed partial class PersistentSubscriptionRepositoryTests
         await sut.SaveCheckpointAsync(Billing, 41, Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 40, 40, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
         await sut.ParkAsync(new SubscriptionParkedMessage(Billing, 42, 42, null, Guid.NewGuid(), "poison", 2, Now), Owner, TestContext.Current.CancellationToken);
-        await sut.ReplayAsync(Billing, 42, StreamPositionKind.Sequence, Now, TestContext.Current.CancellationToken);
+        await sut.ReplayAsync(Billing, StreamPosition.Sequence.From(42), Now, TestContext.Current.CancellationToken);
         await sut.AcquireLeaseAsync(PersistentSubscriptionDefinition.GetLeaseName(Billing), "one", new Uri("http://one:5000"), TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
 
         // Act

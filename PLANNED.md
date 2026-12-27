@@ -934,7 +934,9 @@ number. And the numbers whose kind varies are positions: a persistent
 subscription's `Checkpoint` and `LastKnownPosition`, as its description and
 its confirmation give them, the last `null` and never -1 where there is none;
 a parked or an outbox message's `Position`, which was its `Number`; what a
-parked message is replayed, skipped or listed by; and
+parked message is replayed, skipped or listed by, in the client and through
+the server's manager and repository; the `Position` a
+`ParkedMessageNotFoundException` names; and
 `SubscriptionMessage.Checkpoint`'s `Position`. A bare number converts to a
 position of no stated kind, so those calls take `42`. The wire says a
 subscription's kind where the client cannot know it, in a listing of messages
@@ -944,10 +946,8 @@ number, which the server refuses where it is not the subscription's.
 **Left.**
 
 - The server's own types under the same rule, where they still pass a
-  number and its kind apart: what a parked or an outbox message is
-  replayed, skipped or listed by, in the repository and the manager; and
-  the streams service's loops, whose head and start are bare numbers of a
-  kind the loop knows.
+  number and its kind apart: the streams service's loops, whose head and
+  start are bare numbers of a kind the loop knows.
 - What is not decided, above.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on

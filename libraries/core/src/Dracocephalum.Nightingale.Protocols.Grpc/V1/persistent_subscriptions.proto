@@ -380,7 +380,8 @@ message ParkedMessagesRequest {
   }
   // The kind the caller states `position` or `before` to be; not stated, the
   // subscription's. One that is not the subscription's is refused with
-  // INVALID_ARGUMENT.
+  // INVALID_ARGUMENT. With `all` it says
+  // nothing and is not read.
   StreamPositionKind stream_position_kind = 6;
 }
 
@@ -399,6 +400,7 @@ message ListMessagesRequest {
   int32 limit = 4;
   // The kind the caller states `after` to be; not stated, the subscription's.
   // One that is not the subscription's is refused with INVALID_ARGUMENT.
+  // Without `after` it says nothing and is not read.
   StreamPositionKind stream_position_kind = 5;
 }
 

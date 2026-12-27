@@ -373,18 +373,18 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
     }
 
     /// <inheritdoc/>
-    public Task<int> ReplayAsync(Guid subscriptionId, long? number, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
-        MoveToOutboxAsync(subscriptionId, number, null, by, dueAt, cancellationToken);
+    public Task<int> ReplayAsync(Guid subscriptionId, StreamPosition? position, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
+        MoveToOutboxAsync(subscriptionId, position, null, dueAt, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<int> ReplayBeforeAsync(Guid subscriptionId, long before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
-        MoveToOutboxAsync(subscriptionId, null, before, by, dueAt, cancellationToken);
+    public Task<int> ReplayBeforeAsync(Guid subscriptionId, StreamPosition before, DateTimeOffset dueAt, CancellationToken cancellationToken) =>
+        MoveToOutboxAsync(subscriptionId, null, before, dueAt, cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<int> SkipAsync(Guid subscriptionId, long? number, long? before, StreamPositionKind by, CancellationToken cancellationToken)
+    public async Task<int> SkipAsync(Guid subscriptionId, StreamPosition? position, StreamPosition? before, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var toSkip = await context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
+        var toSkip = await context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByPosition(position, before).ToListAsync(cancellationToken).ConfigureAwait(false);
         context.SubscriptionParkedEvents.RemoveRange(toSkip);
         try
         {
@@ -395,7 +395,7 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
             // A replay or another skip took some of them first; what is left to count is what
             // this call can still remove, and the caller's rows are gone either way.
             await using var again = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            var left = await again.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by).ToListAsync(cancellationToken).ConfigureAwait(false);
+            var left = await again.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByPosition(position, before).ToListAsync(cancellationToken).ConfigureAwait(false);
             again.SubscriptionParkedEvents.RemoveRange(left);
             await again.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             return left.Count;
@@ -405,40 +405,28 @@ internal sealed class PersistentSubscriptionRepository(IDbContextFactory<Nightin
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid subscriptionId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid subscriptionId, StreamPosition from, int limit, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var rows = context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).AsNoTracking();
-        rows = by switch
-        {
-            StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
-            StreamPositionKind.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
-            _ => rows.Where(row => after == null || row.Sequence > after).OrderBy(row => row.Sequence),
-        };
+        var rows = context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).AsNoTracking().OrderFrom(from);
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
         return page.Select(row => new SubscriptionParkedMessage(subscriptionId, row.Sequence, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.ParkedAt)).ToList();
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid subscriptionId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid subscriptionId, StreamPosition from, int limit, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var rows = context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).AsNoTracking();
-        rows = by switch
-        {
-            StreamPositionKind.Revision => rows.Where(row => after == null || row.Revision > after).OrderBy(row => row.Revision),
-            StreamPositionKind.Ordinal => rows.Where(row => after == null || row.Ordinal > after).OrderBy(row => row.Ordinal),
-            _ => rows.Where(row => after == null || row.Sequence > after).OrderBy(row => row.Sequence),
-        };
+        var rows = context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).AsNoTracking().OrderFrom(from);
         var page = await rows.Take(limit).ToListAsync(cancellationToken).ConfigureAwait(false);
         return page.Select(row => new SubscriptionOutboxMessage(subscriptionId, row.Sequence, row.Revision, row.Ordinal, row.EventId, row.Reason, row.Attempts, row.DueAt)).ToList();
     }
 
-    private async Task<int> MoveToOutboxAsync(Guid subscriptionId, long? number, long? before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken)
+    private async Task<int> MoveToOutboxAsync(Guid subscriptionId, StreamPosition? position, StreamPosition? before, DateTimeOffset dueAt, CancellationToken cancellationToken)
     {
         await using var context = await contexts.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-        var parked = context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by);
-        var queued = context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).FilterByNumber(number, before, by);
+        var parked = context.SubscriptionParkedEvents.FilterByPersistentSubscription(subscriptionId).FilterByPosition(position, before);
+        var queued = context.SubscriptionOutboxEntries.FilterByPersistentSubscription(subscriptionId).FilterByPosition(position, before);
 
         var toMove = await parked.ToListAsync(cancellationToken).ConfigureAwait(false);
         var already = await queued.CountAsync(cancellationToken).ConfigureAwait(false);

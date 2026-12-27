@@ -44,8 +44,8 @@ public sealed class ParkedMessageNotFoundException : InvalidOperationException
     /// <param name="stream">The stream.</param>
     /// <param name="name">The persistent subscription's name.</param>
     /// <param name="position">The position no parked message is at.</param>
-    public ParkedMessageNotFoundException(string stream, string name, long position)
-        : base(string.Format(CultureInfo.InvariantCulture, "No parked message at position {2} in the persistent subscription. Stream '{0}', persistent subscription '{1}'.", stream, name, position))
+    public ParkedMessageNotFoundException(string stream, string name, StreamPosition position)
+        : base(string.Format(CultureInfo.InvariantCulture, "No parked message at position {2} in the persistent subscription. Stream '{0}', persistent subscription '{1}'.", stream, name, position.IsEnd ? "End" : position.Value.ToString(CultureInfo.InvariantCulture)))
     {
         Stream = stream;
         PersistentSubscription = name;
@@ -59,5 +59,5 @@ public sealed class ParkedMessageNotFoundException : InvalidOperationException
     public string PersistentSubscription { get; }
 
     /// <summary>Gets the position no parked message is at, or <see langword="null"/> when it is not known.</summary>
-    public long? Position { get; }
+    public StreamPosition? Position { get; }
 }

@@ -223,7 +223,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     {
         // Arrange: a subscription over a stream counts in revisions.
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default));
-        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, 7, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(1);
+        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, StreamPosition.Revision.From(7), A<DateTimeOffset>._, A<CancellationToken>._)).Returns(1);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -241,8 +241,8 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
     {
         // Arrange
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default));
-        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, null, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(3);
-        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, 7, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, null, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(3);
+        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, StreamPosition.Revision.From(7), A<DateTimeOffset>._, A<CancellationToken>._)).Returns(0);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -260,7 +260,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Arrange: a subscription over a category by position.
         var definition = new PersistentSubscriptionDefinition("$ce-orders", "billing", PersistentSubscriptionSettings.Default);
         A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _subscriptions.ReplayBeforeAsync(definition.Id, 500, StreamPositionKind.Sequence, A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
+        A.CallTo(() => _subscriptions.ReplayBeforeAsync(definition.Id, StreamPosition.Sequence.From(500), A<DateTimeOffset>._, A<CancellationToken>._)).Returns(4);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -268,7 +268,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
 
         // Assert
         response.Replayed.ShouldBe(4);
-        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, A<long?>._, A<StreamPositionKind>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, A<StreamPosition?>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]
@@ -278,9 +278,9 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var definition = new PersistentSubscriptionDefinition("$ce-orders", "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.End });
         var eventId = Guid.NewGuid();
         A.CallTo(() => _subscriptions.GetAsync("$ce-orders", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, 7, 2, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPosition.Ordinal.From(8), 2, A<CancellationToken>._))
             .Returns(new List<SubscriptionParkedMessage> { new(definition.Id, 900, 3, 8, eventId, "poison", 2, Created) });
-        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPositionKind.Ordinal, null, PersistentSubscriptionManager.DefaultPageSize, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.ListParkedAsync(definition.Id, StreamPosition.Ordinal.Start, PersistentSubscriptionManager.DefaultPageSize, A<CancellationToken>._))
             .Returns(new List<SubscriptionParkedMessage>());
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
@@ -308,7 +308,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Arrange: a subscription over a plain stream counts by revision.
         var definition = new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default);
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _subscriptions.ListOutboxAsync(definition.Id, StreamPositionKind.Revision, null, 50, A<CancellationToken>._))
+        A.CallTo(() => _subscriptions.ListOutboxAsync(definition.Id, StreamPosition.Revision.Start, 50, A<CancellationToken>._))
             .Returns(new List<SubscriptionOutboxMessage> { new(definition.Id, 900, 3, null, Guid.NewGuid(), "poison", 2, Created) });
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "nobody", A<CancellationToken>._)).Returns((PersistentSubscriptionDefinition?)null);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
@@ -331,10 +331,10 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         // Arrange: skipping needs no running subscription, so it never asks who holds the lease.
         var definition = new PersistentSubscriptionDefinition("orders-1", "billing", PersistentSubscriptionSettings.Default);
         A.CallTo(() => _subscriptions.GetAsync("orders-1", "billing", A<CancellationToken>._)).Returns(definition);
-        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, null, null, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(5);
-        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, 7, null, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(1);
-        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, 9, null, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(0);
-        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, null, 4, StreamPositionKind.Revision, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, null, null, A<CancellationToken>._)).Returns(5);
+        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, StreamPosition.Revision.From(7), null, A<CancellationToken>._)).Returns(1);
+        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, StreamPosition.Revision.From(9), null, A<CancellationToken>._)).Returns(0);
+        A.CallTo(() => _subscriptions.SkipAsync(definition.Id, null, StreamPosition.Revision.From(4), A<CancellationToken>._)).Returns(0);
         var client = new PersistentSubscriptions.PersistentSubscriptionsClient(_channel);
 
         // Act
@@ -612,7 +612,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         A.CallTo(() => _subscriptions.AcquireLeaseAsync(lease, A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).MustHaveHappened();
         A.CallTo(() => _subscriptions.AcquireLeaseAsync(A<string>.That.Not.IsEqualTo(lease), A<string>._, A<Uri?>._, A<TimeSpan>._, A<CancellationToken>._)).MustNotHaveHappened();
         A.CallTo(() => _subscriptions.LeaseHolderAsync(lease, A<CancellationToken>._)).MustHaveHappened();
-        A.CallTo(() => _subscriptions.ReplayAsync(definition.Id, null, StreamPositionKind.Revision, A<DateTimeOffset>._, A<CancellationToken>._)).MustHaveHappened();
+        A.CallTo(() => _subscriptions.ReplayAsync(definition.Id, null, A<DateTimeOffset>._, A<CancellationToken>._)).MustHaveHappened();
     }
 
     [Fact]
@@ -630,7 +630,7 @@ public sealed partial class PersistentSubscriptionsServiceTests : IAsyncLifetime
         var info = exception.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull();
         info.Reason.ShouldBe("PERSISTENT_SUBSCRIPTION_OWNED_ELSEWHERE");
         info.Metadata["address"].ShouldBe("http://other-instance:5000/");
-        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, A<long?>._, A<StreamPositionKind>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
+        A.CallTo(() => _subscriptions.ReplayAsync(A<Guid>._, A<StreamPosition?>._, A<DateTimeOffset>._, A<CancellationToken>._)).MustNotHaveHappened();
     }
 
     [Fact]

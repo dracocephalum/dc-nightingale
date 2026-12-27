@@ -85,52 +85,47 @@ internal interface IPersistentSubscriptionRepository
     Task<bool> ParkAsync(SubscriptionParkedMessage message, string owner, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Moves parked messages to the outbox, due at once: all of the subscription's, or the one with a
-    /// number. Idempotent: a message already on the outbox is counted and left where it is.
+    /// Moves parked messages to the outbox, due at once: all of the subscription's, or the one at a
+    /// position. Idempotent: a message already on the outbox is counted and left where it is.
     /// </summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="number">The message's number, or <see langword="null"/> for all.</param>
-    /// <param name="by">Which of the message's numbers <paramref name="number"/> is: the one the subscription speaks.</param>
+    /// <param name="position">The message's position, of the kind the subscription speaks, or <see langword="null"/> for all.</param>
     /// <param name="dueAt">When the moved messages become deliverable.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages are on the outbox as a result.</returns>
-    Task<int> ReplayAsync(Guid subscriptionId, long? number, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken);
+    Task<int> ReplayAsync(Guid subscriptionId, StreamPosition? position, DateTimeOffset dueAt, CancellationToken cancellationToken);
 
-    /// <summary>Moves every parked message below a number to the outbox, as <see cref="ReplayAsync"/> moves all or one.</summary>
+    /// <summary>Moves every parked message before a position to the outbox, as <see cref="ReplayAsync"/> moves all or one.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="before">The number the moved messages are below.</param>
-    /// <param name="by">Which of a message's numbers <paramref name="before"/> is: the one the subscription speaks.</param>
+    /// <param name="before">The position the moved messages are before, of the kind the subscription speaks.</param>
     /// <param name="dueAt">When the moved messages become deliverable.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>How many messages below the number are on the outbox as a result.</returns>
-    Task<int> ReplayBeforeAsync(Guid subscriptionId, long before, StreamPositionKind by, DateTimeOffset dueAt, CancellationToken cancellationToken);
+    /// <returns>How many messages before the position are on the outbox as a result.</returns>
+    Task<int> ReplayBeforeAsync(Guid subscriptionId, StreamPosition before, DateTimeOffset dueAt, CancellationToken cancellationToken);
 
-    /// <summary>Removes parked messages for good: all of the subscription's, the one with a number, or every one below a number.</summary>
+    /// <summary>Removes parked messages for good: all of the subscription's, the one at a position, or every one before a position.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="number">The message's number, or <see langword="null"/>.</param>
-    /// <param name="before">The number the removed messages are below, or <see langword="null"/>; with neither, all are removed.</param>
-    /// <param name="by">Which of a message's numbers the two are: the one the subscription speaks.</param>
+    /// <param name="position">The message's position, of the kind the subscription speaks, or <see langword="null"/>.</param>
+    /// <param name="before">The position the removed messages are before, of that kind, or <see langword="null"/>; with neither, all are removed.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>How many messages were removed.</returns>
-    Task<int> SkipAsync(Guid subscriptionId, long? number, long? before, StreamPositionKind by, CancellationToken cancellationToken);
+    Task<int> SkipAsync(Guid subscriptionId, StreamPosition? position, StreamPosition? before, CancellationToken cancellationToken);
 
-    /// <summary>Lists a subscription's parked messages in the order of the number the subscription speaks, a page at a time.</summary>
+    /// <summary>Lists a subscription's parked messages in the order of their positions, a page at a time.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="by">Which of a message's numbers orders the page and <paramref name="after"/> is.</param>
-    /// <param name="after">Only messages above this number, or <see langword="null"/> from the first.</param>
+    /// <param name="from">The first position of the page, whose kind, the one the subscription speaks, is what the page is ordered by: that kind's start for the first page.</param>
     /// <param name="limit">The most messages to return.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page.</returns>
-    Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid subscriptionId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SubscriptionParkedMessage>> ListParkedAsync(Guid subscriptionId, StreamPosition from, int limit, CancellationToken cancellationToken);
 
     /// <summary>Lists the messages on a subscription's outbox the same way.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
-    /// <param name="by">Which of a message's numbers orders the page and <paramref name="after"/> is.</param>
-    /// <param name="after">Only messages above this number, or <see langword="null"/> from the first.</param>
+    /// <param name="from">The first position of the page, whose kind, the one the subscription speaks, is what the page is ordered by: that kind's start for the first page.</param>
     /// <param name="limit">The most messages to return.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The page.</returns>
-    Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid subscriptionId, StreamPositionKind by, long? after, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SubscriptionOutboxMessage>> ListOutboxAsync(Guid subscriptionId, StreamPosition from, int limit, CancellationToken cancellationToken);
 
     /// <summary>The outbox messages due by a moment, in the order they became due.</summary>
     /// <param name="subscriptionId">The subscription's id.</param>
