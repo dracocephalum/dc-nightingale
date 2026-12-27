@@ -24,7 +24,7 @@ public sealed class UpdatePersistentSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var result = await sut.UpdatePersistentSubscriptionAsync("orders-1", "billing", settings, TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").GetPersistentSubscription("billing").UpdateAsync(settings, TestContext.Current.CancellationToken);
 
         // Assert
         var request = asked.ShouldHaveSingleItem();
@@ -55,7 +55,7 @@ public sealed class UpdatePersistentSubscriptionTests
         });
 
         // Act
-        await sut.UpdatePersistentSubscriptionAsync("orders-1", "billing", PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken);
+        await sut.GetStream("orders-1").GetPersistentSubscription("billing").UpdateAsync(PersistentSubscriptionSettings.Default, TestContext.Current.CancellationToken);
 
         // Assert
         redirectedTo.ShouldBe([new Uri("http://node-2:5000/")]);

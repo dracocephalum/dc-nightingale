@@ -27,8 +27,8 @@ public sealed class ParkedMessagesTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var page = await sut.ListParkedMessagesAsync("$ce-orders", "billing", after: 7, limit: 25, TestContext.Current.CancellationToken);
-        await sut.ListParkedMessagesAsync("$ce-orders", "billing", cancellationToken: TestContext.Current.CancellationToken);
+        var page = await sut.GetStream("$ce-orders").GetPersistentSubscription("billing").ListParkedAsync(after: 7, limit: 25, TestContext.Current.CancellationToken);
+        await sut.GetStream("$ce-orders").GetPersistentSubscription("billing").ListParkedAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         page.ShouldHaveSingleItem().ShouldBe(new ParkedMessageInfo(8, EventId, "poison", 2, At, 900, 3));
@@ -48,7 +48,7 @@ public sealed class ParkedMessagesTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var page = await sut.ListOutboxMessagesAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
+        var page = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ListOutboxAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         page.ShouldHaveSingleItem().ShouldBe(new OutboxMessageInfo(3, EventId, "poison", 2, At, 900, 3));
@@ -63,9 +63,9 @@ public sealed class ParkedMessagesTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var all = await sut.SkipParkedMessagesAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
-        await sut.SkipParkedMessagesAsync("orders-1", "billing", position: 7, TestContext.Current.CancellationToken);
-        await sut.SkipParkedMessagesBeforeAsync("orders-1", "billing", 4, TestContext.Current.CancellationToken);
+        var all = await sut.GetStream("orders-1").GetPersistentSubscription("billing").SkipParkedAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await sut.GetStream("orders-1").GetPersistentSubscription("billing").SkipParkedAsync(position: 7, TestContext.Current.CancellationToken);
+        await sut.GetStream("orders-1").GetPersistentSubscription("billing").SkipParkedBeforeAsync(4, TestContext.Current.CancellationToken);
 
         // Assert
         all.ShouldBe(2);
@@ -86,7 +86,7 @@ public sealed class ParkedMessagesTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act & Assert
-        await Should.ThrowAsync<ParkedMessageNotFoundException>(() => sut.SkipParkedMessagesAsync("orders-1", "billing", position: 9, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<ParkedMessageNotFoundException>(() => sut.GetStream("orders-1").GetPersistentSubscription("billing").SkipParkedAsync(position: 9, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class ParkedMessagesTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var replayed = await sut.ReplayParkedMessagesBeforeAsync("orders-1", "billing", 5, TestContext.Current.CancellationToken);
+        var replayed = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ReplayParkedBeforeAsync(5, TestContext.Current.CancellationToken);
 
         // Assert
         replayed.ShouldBe(3);
@@ -114,8 +114,8 @@ public sealed class ParkedMessagesTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var all = await sut.ReplayParkedMessagesAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
-        await sut.ReplayParkedMessagesAsync("orders-1", "billing", position: 7, TestContext.Current.CancellationToken);
+        var all = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ReplayParkedAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await sut.GetStream("orders-1").GetPersistentSubscription("billing").ReplayParkedAsync(position: 7, TestContext.Current.CancellationToken);
 
         // Assert
         all.ShouldBe(2);

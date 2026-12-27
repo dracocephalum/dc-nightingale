@@ -54,7 +54,7 @@ public sealed class PersistentSubscriptionInfoTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var info = await sut.GetPersistentSubscriptionInfoAsync("$ce-orders", "billing", TestContext.Current.CancellationToken);
+        var info = await sut.GetStream("$ce-orders").GetPersistentSubscription("billing").GetInfoAsync(TestContext.Current.CancellationToken);
 
         // Assert
         asked.ShouldHaveSingleItem().ShouldBe(new GetInfoRequest { Stream = "$ce-orders", Name = "billing" });
@@ -92,7 +92,7 @@ public sealed class PersistentSubscriptionInfoTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var info = await sut.GetPersistentSubscriptionInfoAsync("orders-1", "billing", TestContext.Current.CancellationToken);
+        var info = await sut.GetStream("orders-1").GetPersistentSubscription("billing").GetInfoAsync(TestContext.Current.CancellationToken);
 
         // Assert
         info.Checkpoint.ShouldBeNull();
@@ -118,7 +118,7 @@ public sealed class PersistentSubscriptionInfoTests
         });
 
         // Act
-        var info = await sut.GetPersistentSubscriptionInfoAsync("orders-1", "billing", TestContext.Current.CancellationToken);
+        var info = await sut.GetStream("orders-1").GetPersistentSubscription("billing").GetInfoAsync(TestContext.Current.CancellationToken);
 
         // Assert
         redirectedTo.ShouldBe([new Uri("http://node-2:5000/")]);
@@ -138,7 +138,7 @@ public sealed class PersistentSubscriptionInfoTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var exception = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(() => sut.GetPersistentSubscriptionInfoAsync("orders-1", "nobody", TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(() => sut.GetStream("orders-1").GetPersistentSubscription("nobody").GetInfoAsync(TestContext.Current.CancellationToken));
 
         // Assert
         exception.PersistentSubscription.ShouldBe("nobody");

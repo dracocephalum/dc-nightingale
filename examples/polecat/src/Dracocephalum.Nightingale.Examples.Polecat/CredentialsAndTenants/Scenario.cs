@@ -70,7 +70,7 @@ public static class Scenario
         {
             try
             {
-                await asReader.Client.CreatePersistentSubscriptionAsync("orders-1", "billing", cancellationToken: cancellationToken).ConfigureAwait(false);
+                await asReader.Client.GetStream("orders-1").GetPersistentSubscription("billing").CreateAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
                 readerRefusal = "nothing";
             }
             catch (AccessDeniedException refused)
@@ -82,7 +82,7 @@ public static class Scenario
         bool operatorCreated;
         await using (var asOperator = server.ConnectAs("operator", "operator-password-12"))
         {
-            await asOperator.Client.CreatePersistentSubscriptionAsync("orders-1", "billing", cancellationToken: cancellationToken).ConfigureAwait(false);
+            await asOperator.Client.GetStream("orders-1").GetPersistentSubscription("billing").CreateAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             operatorCreated = (await asOperator.Client.ListPersistentSubscriptionsAsync("orders-1", cancellationToken).ConfigureAwait(false)).Count == 1;
         }
 
@@ -96,7 +96,7 @@ public static class Scenario
 
         await using (var asReader = server.ConnectAs("reader", "reader-password-13"))
         {
-            await using var result = asReader.Client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
+            await using var result = asReader.Client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
             await result.StreamRange.ConfigureAwait(false);
             readerReadAfterChange = true;
         }
@@ -110,7 +110,7 @@ public static class Scenario
         {
             try
             {
-                await using var result = asAcme.Client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
+                await using var result = asAcme.Client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
                 await result.StreamRange.ConfigureAwait(false);
                 boundRefusal = "nothing";
             }
@@ -128,7 +128,7 @@ public static class Scenario
         {
             var placed = new EventData(Guid.NewGuid(), "order_placed", "{\"orderId\":\"acme-1\"}"u8.ToArray(), null);
             var paid = new EventData(Guid.NewGuid(), "order_paid", "{\"orderId\":\"acme-1\"}"u8.ToArray(), null);
-            tenantRevision = (await asAcme.Client.AppendToStreamAsync("orders-1", StreamState.NoStream, [placed, paid], cancellationToken).ConfigureAwait(false)).Revision;
+            tenantRevision = (await asAcme.Client.GetStream("orders-1").AppendAsync(StreamState.NoStream, [placed, paid], cancellationToken).ConfigureAwait(false)).Revision;
             tenantEvents = await CountAsync(asAcme.Client, cancellationToken).ConfigureAwait(false);
         }
 
@@ -146,7 +146,7 @@ public static class Scenario
         {
             try
             {
-                await using var result = asAcme.Client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
+                await using var result = asAcme.Client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
                 await result.StreamRange.ConfigureAwait(false);
                 disabledRefusal = "nothing";
             }
@@ -172,7 +172,7 @@ public static class Scenario
     /// <summary>How many events <c>orders-1</c> holds in the caller's tenant: none when the name is not a stream there.</summary>
     private static async Task<int> CountAsync(NightingaleClient client, CancellationToken cancellationToken)
     {
-        await using var read = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         var count = 0;
         try
         {

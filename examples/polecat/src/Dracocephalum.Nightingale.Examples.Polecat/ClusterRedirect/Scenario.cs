@@ -52,12 +52,12 @@ public static class Scenario
         await using var toFirst = first.Connect(tenant);
         await using var toSecond = second.Connect(tenant);
 
-        await toSecond.Client.AppendToStreamAsync(Stream, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
-        await toSecond.Client.CreatePersistentSubscriptionAsync(Stream, SubscriptionName, PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, MaxSubscriberCount = 1 }, cancellationToken).ConfigureAwait(false);
+        await toSecond.Client.GetStream(Stream).AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+        await toSecond.Client.GetStream(Stream).GetPersistentSubscription(SubscriptionName).CreateAsync(PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, MaxSubscriberCount = 1 }, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("3. Through the second instance: appended two events and created the persistent subscription with room for one consumer, which any instance serves.").ConfigureAwait(false);
 
         var delivered = new List<string>();
-        await using var consumer = await toFirst.Client.SubscribeToPersistentSubscriptionAsync(Stream, SubscriptionName, bufferSize: 5, cancellationToken).ConfigureAwait(false);
+        await using var consumer = await toFirst.Client.GetStream(Stream).GetPersistentSubscription(SubscriptionName).ConnectAsync(bufferSize: 5, cancellationToken).ConfigureAwait(false);
         var messages = consumer.GetAsyncEnumerator(cancellationToken);
         await messages.MoveNextAsync().ConfigureAwait(false);
         var placed = messages.Current.Record;
@@ -72,7 +72,7 @@ public static class Scenario
         string refusal;
         try
         {
-            await using var intruder = await toSecond.Client.SubscribeToPersistentSubscriptionAsync(Stream, SubscriptionName, cancellationToken: cancellationToken).ConfigureAwait(false);
+            await using var intruder = await toSecond.Client.GetStream(Stream).GetPersistentSubscription(SubscriptionName).ConnectAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             refusal = "nothing";
         }
         catch (ConsumerLimitReachedException)
@@ -93,7 +93,7 @@ public static class Scenario
         {
             for (var read = 0; read < 2; read++)
             {
-                await using var result = toBoth.Client.ReadStreamAsync(Direction.Forwards, Stream, StreamPosition.Start, cancellationToken: cancellationToken);
+                await using var result = toBoth.Client.GetStream(Stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
                 await foreach (var record in result.WithCancellation(cancellationToken).ConfigureAwait(false))
                 {
                     readInRotation++;
@@ -123,7 +123,7 @@ public static class Scenario
         {
             try
             {
-                return await client.ReplayParkedMessagesAsync(Stream, SubscriptionName, revision, cancellationToken).ConfigureAwait(false);
+                return await client.GetStream(Stream).GetPersistentSubscription(SubscriptionName).ReplayParkedAsync(revision, cancellationToken).ConfigureAwait(false);
             }
             catch (ParkedMessageNotFoundException) when (attempt < 50)
             {

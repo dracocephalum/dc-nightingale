@@ -45,15 +45,15 @@ public static class Scenario
 
         var client = connection.Client;
 
-        await client.AppendToStreamAsync("orders-1", StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("shipments-1", StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
-        var appended = await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-1").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("shipments-1").AppendAsync(StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
+        var appended = await client.GetStream("orders-2").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended to orders-1, shipments-1 and orders-2: four events, two categories, three types; the store's mark covers them, at position {appended.Sequence}, which a read of a virtual stream stops at.").ConfigureAwait(false);
 
         var category = new List<string>();
         StreamRange? categoryRange;
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, "$ce-orders", StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = client.GetStream("$ce-orders").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             categoryRange = await read.StreamRange.ConfigureAwait(false);
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -65,7 +65,7 @@ public static class Scenario
         await output.WriteLineAsync($"4. Read $ce-orders: {string.Join(", ", category)}; range {categoryRange?.First.Value}..{categoryRange?.Last.Value}, the category's own, not the store's.").ConfigureAwait(false);
 
         var byType = new List<string>();
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, "$et-order_placed", StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = client.GetStream("$et-order_placed").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
@@ -75,13 +75,13 @@ public static class Scenario
 
         await output.WriteLineAsync($"5. Read $et-order_placed: one from each of {string.Join(", ", byType)}.").ConfigureAwait(false);
 
-        await using var subscription = client.SubscribeToStreamAsync("$ce-orders", StreamPosition.End, cancellationToken: cancellationToken);
+        await using var subscription = client.GetStream("$ce-orders").SubscribeAsync(StreamPosition.End, cancellationToken: cancellationToken);
         var messages = subscription.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await subscription.Confirmed.ConfigureAwait(false);
         await output.WriteLineAsync($"6. Subscribed to $ce-orders from the end: confirmed at the category's last, position {confirmed.StreamLast?.Value}.").ConfigureAwait(false);
 
-        await client.AppendToStreamAsync("shipments-1", 0, [CreateEvent("shipment_delivered")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("orders-3", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("shipments-1").AppendAsync(0, [CreateEvent("shipment_delivered")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-3").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("7. Appended to shipments-1, which the subscription must not see, then to orders-3, which it must.").ConfigureAwait(false);
 
         var live = new List<string>();

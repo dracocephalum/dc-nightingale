@@ -71,7 +71,7 @@ public static class Scenario
             encrypted);
         byte[] thumbnail = [0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF];
         var thumbnailAdded = new EventData(Guid.NewGuid(), "thumbnail_added", default, null, thumbnail);
-        var appended = await client.AppendToStreamAsync(stream, StreamState.NoStream, [registered, thumbnailAdded], cancellationToken).ConfigureAwait(false);
+        var appended = await client.GetStream(stream).AppendAsync(StreamState.NoStream, [registered, thumbnailAdded], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"2. Appended to {stream} a registration whose personal data is encrypted under the person's own key, {encrypted.Length} bytes of binary data beside readable JSON, and a thumbnail of {thumbnail.Length} bytes as binary data alone.").ConfigureAwait(false);
 
         var events = await ReadAsync(client, stream, cancellationToken).ConfigureAwait(false);
@@ -98,7 +98,7 @@ public static class Scenario
         try
         {
             var unlabelled = new EventData(Guid.NewGuid(), "person_noted", Encoding.UTF8.GetBytes("{}"), new JsonObject { [MetadataKeys.BinaryContentType] = EncryptedContentType });
-            await client.AppendToStreamAsync(stream, StreamState.Any, [unlabelled], cancellationToken).ConfigureAwait(false);
+            await client.GetStream(stream).AppendAsync(StreamState.Any, [unlabelled], cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException("A content type without binary data was accepted.");
         }
         catch (ArgumentException refused)
@@ -116,7 +116,7 @@ public static class Scenario
     private static async Task<IReadOnlyList<EventRecord>> ReadAsync(NightingaleClient client, string stream, CancellationToken cancellationToken)
     {
         var events = new List<EventRecord>();
-        await using var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             events.Add(record);

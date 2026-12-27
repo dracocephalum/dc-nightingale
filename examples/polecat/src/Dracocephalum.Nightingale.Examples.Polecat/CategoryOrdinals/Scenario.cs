@@ -58,9 +58,9 @@ public static class Scenario
         await using var connection = server.Connect(tenant);
         var client = connection.Client;
 
-        await client.AppendToStreamAsync("orders-1", StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("shipments-1", StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-1").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("shipments-1").AppendAsync(StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-2").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("3. Appended to orders-1, shipments-1 and orders-2: four events at four positions in a row, three of them orders.").ConfigureAwait(false);
 
         var (ordinals, ordinalRange) = await ReadNumberedAsync(client, Category, expectedLast: 2, cancellationToken).ConfigureAwait(false);
@@ -69,13 +69,13 @@ public static class Scenario
         var (byType, _) = await ReadNumberedAsync(client, "$et-order_placed", expectedLast: 1, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"5. Read $et-order_placed by ordinal: {string.Join(", ", byType.Select(pair => pair.Ordinal))}, numbered on its own.").ConfigureAwait(false);
 
-        await using var subscription = client.SubscribeToStreamAsync(Category, StreamPosition.Ordinal.End, cancellationToken);
+        await using var subscription = client.GetStream(Category).SubscribeAsync(StreamPosition.Ordinal.End, cancellationToken: cancellationToken);
         var messages = subscription.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await subscription.Confirmed.ConfigureAwait(false);
         await output.WriteLineAsync($"6. Subscribed to {Category} by ordinal from the end: confirmed at ordinal {confirmed.StreamLast?.Value}.").ConfigureAwait(false);
 
-        await client.ArchiveStreamAsync("orders-1", StreamState.Any, cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("orders-3", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-1").ArchiveAsync(StreamState.Any, cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-3").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("7. Deleted orders-1, whose two events held ordinals 0 and 1, then appended to orders-3.").ConfigureAwait(false);
 
         long? live = null;
@@ -95,9 +95,9 @@ public static class Scenario
         await messages.DisposeAsync().ConfigureAwait(false);
         await output.WriteLineAsync("10. Disposed the subscription.").ConfigureAwait(false);
 
-        await client.CreatePersistentSubscriptionAsync(Category, "billing", PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.Start }, cancellationToken).ConfigureAwait(false);
+        await client.GetStream(Category).GetPersistentSubscription("billing").CreateAsync(PersistentSubscriptionSettings.Default with { Start = StreamPosition.Ordinal.Start }, cancellationToken).ConfigureAwait(false);
         var persistentOrdinals = new List<long>();
-        await using (var persistent = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
+        await using (var persistent = await client.GetStream(Category).GetPersistentSubscription("billing").ConnectAsync(cancellationToken: cancellationToken))
         {
             await foreach (var message in persistent.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
@@ -116,7 +116,7 @@ public static class Scenario
         await output.WriteLineAsync($"11. Created the persistent subscription billing over {Category} under ordinal numbering, from the start, and acknowledged ordinals {string.Join(", ", persistentOrdinals)}: the numbering is the persistent subscription's for life.").ConfigureAwait(false);
 
         StreamPosition? persistentCheckpoint;
-        await using (var persistent = await client.SubscribeToPersistentSubscriptionAsync(Category, "billing", cancellationToken: cancellationToken))
+        await using (var persistent = await client.GetStream(Category).GetPersistentSubscription("billing").ConnectAsync(cancellationToken: cancellationToken))
         {
             persistentCheckpoint = (await persistent.Confirmed.ConfigureAwait(false)).Checkpoint;
         }
@@ -154,7 +154,7 @@ public static class Scenario
             // that is abandoned after its head is cancelled while it is still paging.
             var events = new List<(long Ordinal, long Position)>();
             StreamRange? head;
-            await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Ordinal.Start, cancellationToken: timeout.Token))
+            await using (var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Ordinal.Start, cancellationToken: timeout.Token))
             {
                 head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(timeout.Token).ConfigureAwait(false))

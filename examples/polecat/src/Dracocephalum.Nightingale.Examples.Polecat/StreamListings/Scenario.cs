@@ -58,10 +58,10 @@ public static class Scenario
         await using var connection = run.Server.Connect(tenant);
         var client = connection.Client;
 
-        await client.AppendToStreamAsync("orders-1", StreamState.NoStream, [CreateEvent("order_placed", "checkout-1"), CreateEvent("order_placed_v2")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("payments-1", StreamState.NoStream, [CreateEvent("payment_taken", "checkout-1")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("orders", StreamState.NoStream, [CreateEvent("orders_counted")], cancellationToken).ConfigureAwait(false);
-        var appended = await client.AppendToStreamAsync("orders-1", StreamState.Any, [CreateEvent("order_shipped", "checkout-1")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-1").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed", "checkout-1"), CreateEvent("order_placed_v2")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("payments-1").AppendAsync(StreamState.NoStream, [CreateEvent("payment_taken", "checkout-1")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders").AppendAsync(StreamState.NoStream, [CreateEvent("orders_counted")], cancellationToken).ConfigureAwait(false);
+        var appended = await client.GetStream("orders-1").AppendAsync(StreamState.Any, [CreateEvent("order_shipped", "checkout-1")], cancellationToken).ConfigureAwait(false);
         await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("2. Appended to orders-1, payments-1, a stream named just orders, and orders-1 again; three of the events carry the correlation id checkout-1.").ConfigureAwait(false);
 
@@ -80,11 +80,11 @@ public static class Scenario
         var byType = await ReadAllAsync(client, EventTypeFilter.Type("order_placed"), record => record.Type, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"6. Read $all three ways: the category orders keeps {string.Join(", ", byCategory)}; the prefix orders- keeps {string.Join(", ", byPrefix)}, since orders does not begin with it; the type order_placed keeps {string.Join(", ", byType)}, not order_placed_v2.").ConfigureAwait(false);
 
-        await using var subscription = client.SubscribeToStreamAsync("$streams", StreamPosition.End, cancellationToken: cancellationToken);
+        await using var subscription = client.GetStream("$streams").SubscribeAsync(StreamPosition.End, cancellationToken: cancellationToken);
         var messages = subscription.Messages.GetAsyncEnumerator(cancellationToken);
         await subscription.Confirmed.ConfigureAwait(false);
-        await client.AppendToStreamAsync("payments-1", StreamState.Any, [CreateEvent("payment_refunded")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync("refunds-1", StreamState.NoStream, [CreateEvent("refund_issued")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("payments-1").AppendAsync(StreamState.Any, [CreateEvent("payment_refunded")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("refunds-1").AppendAsync(StreamState.NoStream, [CreateEvent("refund_issued")], cancellationToken).ConfigureAwait(false);
         var liveListed = string.Empty;
         while (await messages.MoveNextAsync().ConfigureAwait(false))
         {
@@ -102,10 +102,10 @@ public static class Scenario
         var streamsOrdinals = await ReadNumberedAsync(client, "$streams", expectedLast: 3, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"8. Read $bc-checkout-1 by ordinal: {string.Join(", ", workflowOrdinals)}; and $streams by ordinal: {string.Join(", ", streamsOrdinals)}. Dense from 0, as a KurrentDB client counts the events of a link stream.").ConfigureAwait(false);
 
-        await using var byOrdinal = client.SubscribeToStreamAsync("$category-orders", StreamPosition.Ordinal.End, cancellationToken);
+        await using var byOrdinal = client.GetStream("$category-orders").SubscribeAsync(StreamPosition.Ordinal.End, cancellationToken: cancellationToken);
         var numbered = byOrdinal.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await byOrdinal.Confirmed.ConfigureAwait(false);
-        await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-2").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         var liveCategoryOrdinal = string.Empty;
         while (await numbered.MoveNextAsync().ConfigureAwait(false))
         {
@@ -135,7 +135,7 @@ public static class Scenario
             // Each read is consumed to its end, so the server completes the call itself.
             var described = new List<string>();
             StreamRange? head;
-            await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Ordinal.Start, cancellationToken: timeout.Token))
+            await using (var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Ordinal.Start, cancellationToken: timeout.Token))
             {
                 head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(timeout.Token).ConfigureAwait(false))
@@ -156,7 +156,7 @@ public static class Scenario
     private static async Task<IReadOnlyList<string>> ReadAsync(NightingaleClient client, string stream, Func<EventRecord, string> describe, CancellationToken cancellationToken)
     {
         var described = new List<string>();
-        await using var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             described.Add(describe(record));
@@ -168,7 +168,7 @@ public static class Scenario
     private static async Task<IReadOnlyList<string>> ReadAllAsync(NightingaleClient client, EventFilter filter, Func<EventRecord, string> describe, CancellationToken cancellationToken)
     {
         var described = new List<string>();
-        await using var read = client.ReadAllAsync(Direction.Forwards, StreamPosition.Start, filter: filter, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(StreamNames.All).ReadAsync(Direction.Forwards, StreamPosition.Start, filter: filter, cancellationToken: cancellationToken);
         await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             described.Add(describe(record));

@@ -1,13 +1,38 @@
 # Variances
 
 Where Nightingale behaves differently from the reference event store on
-purpose. The client API keeps the reference client's shape; these are the places where the store underneath
-(Polecat on SQL Server) makes the same call mean something slightly different.
+purpose. A call means what the reference's does except where an entry here says
+otherwise: mostly where the store underneath (Polecat on SQL Server) makes the
+same call mean something slightly different, and first of all in the shape of
+the client itself.
 Each entry says what the reference does, what Nightingale does, and why. A variance
 is a decision, not a defect: remove an entry only when the behaviour is made
 identical, and add one whenever a deliberate difference is introduced.
 
 Deferred features that will close a gap later are in [`PLANNED.md`](PLANNED.md).
+
+## The client has a client for each stream
+
+**Reference:** one client class whose calls each take the stream's name,
+`AppendToStreamAsync(stream, ...)`, `ReadStreamAsync(direction, stream, ...)`,
+with `$all` under calls of its own, `ReadAllAsync`, `SubscribeToAllAsync`, and
+persistent subscriptions under a second client whose calls take the stream
+and the group.
+
+**Nightingale:** `client.GetStream(name)` gives a `StreamClient` for a plain
+stream, `$all` or a virtual stream, and the calls are on it: `AppendAsync`,
+`ReadAsync`, `SubscribeAsync`, the metadata, reset, archive and delete. Its
+`GetPersistentSubscription(name)` gives a `PersistentSubscriptionClient` with
+everything about that subscription. Getting either makes no call. The client
+holds no rule about which stream does what: it asks, and an operation a stream
+does not take is the server's refusal, a `NotSupportedException`. An append to
+several streams, the listing of persistent subscriptions and the management
+calls stay on the client itself.
+
+**Why:** a stream is got once and then worked with, as a file is opened and
+then read, and fifteen calls stop repeating its name. Code written against the
+reference client is served by the adapter for the reference's own protocol
+(`PLANNED.md`), which leaves this client free to differ.
 
 ## Positions of virtual streams are the global sequence
 
@@ -196,9 +221,9 @@ Skipping and listing are answered by any instance, since no running
 subscription holds parked messages in memory; a replay still goes to the
 instance that runs the subscription, which has a consumer to wake.
 
-The client's names are `ListParkedMessagesAsync`, `ListOutboxMessagesAsync`,
-`SkipParkedMessagesAsync`, `SkipParkedMessagesBeforeAsync` and
-`ReplayParkedMessagesBeforeAsync`, beside `ReplayParkedMessagesAsync`.
+The names on a persistent subscription's client are `ListParkedAsync`,
+`ListOutboxAsync`, `SkipParkedAsync`, `SkipParkedBeforeAsync` and
+`ReplayParkedBeforeAsync`, beside `ReplayParkedAsync`.
 
 **Why:** rows have keys; a log does not. Nothing is lost by the difference.
 
@@ -218,7 +243,7 @@ differ.
 - **The start and the numbering are not changed.** They say what the
   persistent subscription's checkpoint means. Naming another value for either
   is refused, and a consumer that wants one deletes the subscription and
-  creates it again. The client's `UpdatePersistentSubscriptionAsync` takes a
+  creates it again. The client's `UpdateAsync` takes a
   settings object as the reference's does and sends neither of the two.
 - **On the wire, a field left unset keeps its value**, so a caller changes
   one setting without restating the others. The answer carries all of them
@@ -334,8 +359,8 @@ different instances and no instance has them all.
   the address of the instance that runs it. The last number of the
   subscription's stream is in the info and not in the listing, since it is a
   read per subscription.
-- **The client's names** are `GetPersistentSubscriptionInfoAsync` and
-  `ListPersistentSubscriptionsAsync`, the second taking a stream or none,
+- **The client's names** are `GetInfoAsync`, on a persistent subscription's
+  client, and `ListPersistentSubscriptionsAsync`, which takes a stream or none,
   where the reference client has `GetInfoToStreamAsync`, `GetInfoToAllAsync`,
   `ListToStreamAsync`, `ListToAllAsync` and `ListAllAsync`: here `$all` is a
   stream name like any other, as it is for creating and subscribing.

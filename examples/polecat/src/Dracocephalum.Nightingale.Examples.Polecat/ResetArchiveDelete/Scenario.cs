@@ -68,27 +68,28 @@ public static class Scenario
         await using var connection = server.Connect(tenant);
         var client = connection.Client;
         const string stream = "orders-1";
+        var orders = client.GetStream(stream);
 
-        await client.AppendToStreamAsync(stream, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
-        var appended = await client.AppendToStreamAsync("orders-2", StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        await orders.AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+        var appended = await client.GetStream("orders-2").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
         var before = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended two events to {stream} and one to orders-2; once the store's mark covered them, $ce-orders holds {before}.").ConfigureAwait(false);
 
-        await client.ResetStreamAsync(stream, 1, cancellationToken).ConfigureAwait(false);
+        await orders.ResetAsync(1, cancellationToken).ConfigureAwait(false);
         var afterReset = await ReadStateAsync(client, stream, cancellationToken).ConfigureAwait(false);
         var categoryAfterReset = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
-        var metadata = await client.GetStreamMetadataAsync(stream, cancellationToken).ConfigureAwait(false);
+        var metadata = await orders.GetMetadataAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"4. Reset {stream}: a read reports {afterReset}, while $ce-orders still holds {categoryAfterReset}; its metadata says reset {metadata.Reset}, continuing from revision {metadata.Metadata.TruncateBefore}. Nothing was removed.").ConfigureAwait(false);
 
-        var recreated = await client.AppendToStreamAsync(stream, StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        var recreated = await orders.AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         var readAfterRecreation = await ReadRevisionsAsync(client, stream, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"5. Appended to {stream} expecting no stream, as to a new one: revision {recreated.Revision}, and a read returns revisions {string.Join(", ", readAfterRecreation)}; the two before the reset stay hidden.").ConfigureAwait(false);
 
         long conflictActual;
         try
         {
-            await client.ArchiveStreamAsync(stream, 0, cancellationToken).ConfigureAwait(false);
+            await orders.ArchiveAsync(0, cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException("A stale archive was accepted.");
         }
         catch (RevisionConflictException conflict)
@@ -97,29 +98,29 @@ public static class Scenario
             await output.WriteLineAsync($"6. An archive expecting revision 0 was refused; the stream is at revision {conflictActual}.").ConfigureAwait(false);
         }
 
-        await client.ArchiveStreamAsync(stream, conflictActual, cancellationToken).ConfigureAwait(false);
+        await orders.ArchiveAsync(conflictActual, cancellationToken).ConfigureAwait(false);
         string readAfterArchive;
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = orders.ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             readAfterArchive = await CaptureFailureAsync(async () => await read.ReadState.ConfigureAwait(false)).ConfigureAwait(false);
         }
 
         var categoryAfterArchive = await CountAsync(client, "$ce-orders", cancellationToken).ConfigureAwait(false);
-        var appendAfterArchive = await CaptureFailureAsync(() => client.AppendToStreamAsync(stream, StreamState.Any, [CreateEvent("order_shipped")], cancellationToken)).ConfigureAwait(false);
+        var appendAfterArchive = await CaptureFailureAsync(() => orders.AppendAsync(StreamState.Any, [CreateEvent("order_shipped")], cancellationToken)).ConfigureAwait(false);
         await output.WriteLineAsync($"7. Archived {stream}: a read fails with {readAfterArchive}, $ce-orders holds {categoryAfterArchive}, an append fails with {appendAfterArchive}.").ConfigureAwait(false);
 
-        await client.DeleteStreamAsync(stream, StreamState.Any, cancellationToken).ConfigureAwait(false);
+        await orders.DeleteAsync(StreamState.Any, cancellationToken).ConfigureAwait(false);
         var afterDelete = await ReadStateAsync(client, stream, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"8. Deleted {stream}: it and its events are gone, and a read reports {afterDelete}, as for a stream that never existed.").ConfigureAwait(false);
 
-        var reused = await client.AppendToStreamAsync(stream, StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
+        var reused = await orders.AppendAsync(StreamState.NoStream, [CreateEvent("order_placed")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"9. Appended to {stream} again as a new stream; revision {reused.Revision}.").ConfigureAwait(false);
 
         await using var defaultConnection = run.Server.Connect(tenant);
         var defaultClient = defaultConnection.Client;
-        var refusal = await CaptureFailureAsync(() => defaultClient.ArchiveStreamAsync(stream, StreamState.Any, cancellationToken)).ConfigureAwait(false);
-        await defaultClient.ResetStreamAsync("orders-2", StreamState.Any, cancellationToken).ConfigureAwait(false);
-        var defaultReset = (await defaultClient.GetStreamMetadataAsync("orders-2", cancellationToken).ConfigureAwait(false)).Reset;
+        var refusal = await CaptureFailureAsync(() => defaultClient.GetStream(stream).ArchiveAsync(StreamState.Any, cancellationToken)).ConfigureAwait(false);
+        await defaultClient.GetStream("orders-2").ResetAsync(StreamState.Any, cancellationToken).ConfigureAwait(false);
+        var defaultReset = (await defaultClient.GetStream("orders-2").GetMetadataAsync(cancellationToken).ConfigureAwait(false)).Reset;
         await output.WriteLineAsync($"10. The run's server, with the default settings, refused to archive {stream} with {refusal}, and reset orders-2 all the same: a reset hides and removes nothing.").ConfigureAwait(false);
 
         return new Report(stream, before, afterReset, categoryAfterReset, metadata.Reset, recreated.Revision, readAfterRecreation, conflictActual, readAfterArchive, categoryAfterArchive, appendAfterArchive, afterDelete, reused.Revision, refusal, defaultReset);
@@ -127,14 +128,14 @@ public static class Scenario
 
     private static async Task<ReadState> ReadStateAsync(NightingaleClient client, string stream, CancellationToken cancellationToken)
     {
-        await using var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         return await read.ReadState.ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<long>> ReadRevisionsAsync(NightingaleClient client, string stream, CancellationToken cancellationToken)
     {
         var revisions = new List<long>();
-        await using var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             revisions.Add(record.Revision);
@@ -146,7 +147,7 @@ public static class Scenario
     private static async Task<int> CountAsync(NightingaleClient client, string stream, CancellationToken cancellationToken)
     {
         var count = 0;
-        await using var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             count += record.Revision >= 0 ? 1 : 0;

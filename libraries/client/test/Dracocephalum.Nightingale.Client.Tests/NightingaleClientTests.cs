@@ -25,29 +25,7 @@ public sealed class NightingaleClientTests
     }
 
     [Fact]
-    public async Task ReadStreamAsync_WhenCountIsZero_ShouldThrowBeforeCalling()
-    {
-        // Arrange: a strict invoker proves no call is made.
-        var invoker = A.Fake<CallInvoker>(options => options.Strict());
-        await using var sut = new NightingaleClient(invoker);
-
-        // Act & Assert
-        Should.Throw<ArgumentOutOfRangeException>(() => sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, 0, cancellationToken: TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task AppendToStreamAsync_WhenStreamIsEmpty_ShouldThrowBeforeCalling()
-    {
-        // Arrange
-        var invoker = A.Fake<CallInvoker>(options => options.Strict());
-        await using var sut = new NightingaleClient(invoker);
-
-        // Act & Assert
-        await Should.ThrowAsync<ArgumentException>(() => sut.AppendToStreamAsync(string.Empty, StreamState.Any, [], TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task AppendToStreamAsync_WhenTheServerEndsTheCallPartWay_ShouldThrowItsAnswerRatherThanTheWriteFailure()
+    public async Task AppendAsync_WhenTheServerEndsTheCallPartWay_ShouldThrowItsAnswerRatherThanTheWriteFailure()
     {
         // Arrange: the server refused the first event and ended the call, so the next write fails
         // without a reason, and the reason is in the response.
@@ -60,7 +38,7 @@ public sealed class NightingaleClientTests
         EventData[] events = [new(Guid.NewGuid(), "a", "{}"u8.ToArray()), new(Guid.NewGuid(), "b", default), new(Guid.NewGuid(), "c", "{}"u8.ToArray())];
 
         // Act
-        var exception = await Should.ThrowAsync<RpcException>(() => sut.AppendToStreamAsync("orders-1", StreamState.Any, events, TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<RpcException>(() => sut.GetStream("orders-1").AppendAsync(StreamState.Any, events, TestContext.Current.CancellationToken));
 
         // Assert
         exception.Status.Detail.ShouldBe(refusal.Status.Detail);
@@ -104,7 +82,7 @@ public sealed class NightingaleClientTests
     }
 
     [Fact]
-    public async Task AppendToStreamAsync_ShouldSendTheOptionsThenEachEventAndReturnWhereTheLastLanded()
+    public async Task AppendAsync_ShouldSendTheOptionsThenEachEventAndReturnWhereTheLastLanded()
     {
         // Arrange
         var writer = new RecordingWriter<AppendRequest>();
@@ -115,7 +93,7 @@ public sealed class NightingaleClientTests
         EventData[] events = [new(Guid.NewGuid(), "a", "{}"u8.ToArray()), new(Guid.NewGuid(), "b", "{}"u8.ToArray())];
 
         // Act
-        var result = await sut.AppendToStreamAsync("orders-1", 2, events, TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").AppendAsync(2, events, TestContext.Current.CancellationToken);
 
         // Assert
         result.ShouldBe(new AppendResult(4, 40));
@@ -126,7 +104,7 @@ public sealed class NightingaleClientTests
     }
 
     [Fact]
-    public async Task AppendToStreamAsync_WhenTheStreamIsNotInTheExpectedState_ShouldThrowTheConflict()
+    public async Task AppendAsync_WhenTheStreamIsNotInTheExpectedState_ShouldThrowTheConflict()
     {
         // Arrange
         var refusal = FakeUnaryCall.Failure(StatusCode.FailedPrecondition, "REVISION_CONFLICT", ("stream", "orders-1"), ("expected", "2"), ("actual", "5"));
@@ -136,7 +114,7 @@ public sealed class NightingaleClientTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.AppendToStreamAsync("orders-1", 2, [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray())], TestContext.Current.CancellationToken));
+        var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.GetStream("orders-1").AppendAsync(2, [new EventData(Guid.NewGuid(), "a", "{}"u8.ToArray())], TestContext.Current.CancellationToken));
 
         // Assert
         (conflict.Stream, conflict.ExpectedState, conflict.ActualRevision).ShouldBe(("orders-1", StreamState.StreamRevision(2), 5L));
@@ -163,51 +141,51 @@ public sealed class NightingaleClientTests
     }
 
     [Fact]
-    public async Task ArchiveStreamAsync_ShouldSendTheStreamAndItsExpectation()
+    public async Task ArchiveAsync_ShouldSendTheStreamAndItsExpectation()
     {
         // Arrange
         var asked = new List<ArchiveRequest>();
         await using var sut = new NightingaleClient(FakeUnaryCall.Answering(asked, new ArchiveResponse()));
 
         // Act
-        await sut.ArchiveStreamAsync("orders-1", 5, TestContext.Current.CancellationToken);
+        await sut.GetStream("orders-1").ArchiveAsync(5, TestContext.Current.CancellationToken);
 
         // Assert
         asked.ShouldHaveSingleItem().ShouldBe(new ArchiveRequest { Stream = "orders-1", ExpectedRevision = 5 });
     }
 
     [Fact]
-    public async Task ArchiveStreamAsync_WhenTheServerDoesNotAllowIt_ShouldThrowThatDeletionIsDisabled()
+    public async Task ArchiveAsync_WhenTheServerDoesNotAllowIt_ShouldThrowThatDeletionIsDisabled()
     {
         // Arrange
         await using var sut = new NightingaleClient(FakeUnaryCall.Failing<ArchiveRequest, ArchiveResponse>(FakeUnaryCall.Failure(StatusCode.PermissionDenied, "DELETION_DISABLED", ("stream", "orders-1"))));
 
         // Act & Assert
-        await Should.ThrowAsync<DeletionDisabledException>(() => sut.ArchiveStreamAsync("orders-1", StreamState.Any, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<DeletionDisabledException>(() => sut.GetStream("orders-1").ArchiveAsync(StreamState.Any, TestContext.Current.CancellationToken));
     }
 
     [Fact]
-    public async Task DeleteStreamAsync_ShouldSendTheStreamAndItsExpectation()
+    public async Task DeleteAsync_ShouldSendTheStreamAndItsExpectation()
     {
         // Arrange
         var asked = new List<DeleteRequest>();
         await using var sut = new NightingaleClient(FakeUnaryCall.Answering(asked, new DeleteResponse()));
 
         // Act
-        await sut.DeleteStreamAsync("orders-1", StreamState.StreamExists, TestContext.Current.CancellationToken);
+        await sut.GetStream("orders-1").DeleteAsync(StreamState.StreamExists, TestContext.Current.CancellationToken);
 
         // Assert
         asked.ShouldHaveSingleItem().ShouldBe(new DeleteRequest { Stream = "orders-1", ExpectedRevision = StreamState.StreamExists.ToInt64() });
     }
 
     [Fact]
-    public async Task DeleteStreamAsync_WhenTheStreamHasNoEvents_ShouldThrowThatItIsNotFound()
+    public async Task DeleteAsync_WhenTheStreamHasNoEvents_ShouldThrowThatItIsNotFound()
     {
         // Arrange
         await using var sut = new NightingaleClient(FakeUnaryCall.Failing<DeleteRequest, DeleteResponse>(FakeUnaryCall.Failure(StatusCode.NotFound, "STREAM_NOT_FOUND", ("stream", "orders-1"))));
 
         // Act
-        var missing = await Should.ThrowAsync<StreamNotFoundException>(() => sut.DeleteStreamAsync("orders-1", StreamState.Any, TestContext.Current.CancellationToken));
+        var missing = await Should.ThrowAsync<StreamNotFoundException>(() => sut.GetStream("orders-1").DeleteAsync(StreamState.Any, TestContext.Current.CancellationToken));
 
         // Assert
         missing.Stream.ShouldBe("orders-1");

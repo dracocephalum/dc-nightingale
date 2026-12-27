@@ -53,17 +53,18 @@ public static class Scenario
 
         var client = connection.Client;
         var stream = "orders-" + Guid.NewGuid().ToString("N")[..8];
+        var orders = client.GetStream(stream);
 
         var placed = CreateEvent("order_placed", "{\"orderId\":1,\"total\":42.5}", new JsonObject { ["$correlationId"] = "checkout-1" });
         var paid = CreateEvent("order_paid", "{\"orderId\":1,\"amount\":42.5}");
         var shipped = CreateEvent("order_shipped", "{\"orderId\":1,\"carrier\":\"sample\"}");
-        var appended = await client.AppendToStreamAsync(stream, StreamState.NoStream, [placed, paid, shipped], cancellationToken).ConfigureAwait(false);
+        var appended = await orders.AppendAsync(StreamState.NoStream, [placed, paid, shipped], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended three events to {stream}; last revision {appended.Revision}, position {appended.Sequence}.").ConfigureAwait(false);
 
         var forwards = new List<string>();
         string? correlation = null;
         StreamRange? head;
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = orders.ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             head = await read.StreamRange.ConfigureAwait(false);
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
@@ -76,7 +77,7 @@ public static class Scenario
         await output.WriteLineAsync($"4. Read forwards: {string.Join(", ", forwards)}; head {head?.First}..{head?.Last}; correlation id {correlation}.").ConfigureAwait(false);
 
         var backwards = new List<string>();
-        await using (var read = client.ReadStreamAsync(Direction.Backwards, stream, StreamPosition.End, maxCount: 2, cancellationToken: cancellationToken))
+        await using (var read = orders.ReadAsync(Direction.Backwards, StreamPosition.End, maxCount: 2, cancellationToken: cancellationToken))
         {
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
@@ -89,7 +90,7 @@ public static class Scenario
         long conflictActual;
         try
         {
-            await client.AppendToStreamAsync(stream, 0, [CreateEvent("order_cancelled", "{}")], cancellationToken).ConfigureAwait(false);
+            await orders.AppendAsync(0, [CreateEvent("order_cancelled", "{}")], cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException("A stale append was accepted.");
         }
         catch (RevisionConflictException conflict)
@@ -98,11 +99,11 @@ public static class Scenario
             await output.WriteLineAsync($"6. A stale append (expected revision 0) was refused; the stream is at revision {conflictActual}.").ConfigureAwait(false);
         }
 
-        var retried = await client.AppendToStreamAsync(stream, StreamState.NoStream, [placed, paid, shipped], cancellationToken).ConfigureAwait(false);
+        var retried = await orders.AppendAsync(StreamState.NoStream, [placed, paid, shipped], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"7. Retrying the first append with the same ids succeeded again with revision {retried.Revision}; nothing was written twice.").ConfigureAwait(false);
 
         ReadState missing;
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, "orders-never", StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = client.GetStream("orders-never").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             missing = await read.ReadState.ConfigureAwait(false);
         }

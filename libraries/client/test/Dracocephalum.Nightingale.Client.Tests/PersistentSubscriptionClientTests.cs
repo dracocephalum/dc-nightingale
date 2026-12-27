@@ -36,38 +36,6 @@ public sealed class PersistentSubscriptionClientTests
     }
 
     [Fact]
-    public async Task CreateAsync_WhenNoSettingsAreGiven_ShouldNameItsStreamAndItselfAndSendTheDefaults()
-    {
-        // Arrange
-        var asked = new List<CreateRequest>();
-        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new CreateResponse()));
-        var sut = client.GetStream("orders-1").GetPersistentSubscription("billing");
-
-        // Act
-        await sut.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
-
-        // Assert
-        var sent = asked.ShouldHaveSingleItem();
-        (sent.Stream, sent.Name).ShouldBe(("orders-1", "billing"));
-        sent.Settings.ShouldBe(PersistentSubscriptionSettings.Default.ToWire());
-    }
-
-    [Fact]
-    public async Task DeleteAsync_WhenThereIsNoSuchPersistentSubscription_ShouldThrowNamingIt()
-    {
-        // Arrange
-        var refusal = FakeUnaryCall.Failure(StatusCode.NotFound, "PERSISTENT_SUBSCRIPTION_NOT_FOUND", ("stream", "orders-1"), ("persistent_subscription", "billing"));
-        await using var client = new NightingaleClient(FakeUnaryCall.Failing<DeletePersistentSubscriptionRequest, DeletePersistentSubscriptionResponse>(refusal));
-        var sut = client.GetStream("orders-1").GetPersistentSubscription("billing");
-
-        // Act
-        var exception = await Should.ThrowAsync<PersistentSubscriptionNotFoundException>(() => sut.DeleteAsync(TestContext.Current.CancellationToken));
-
-        // Assert
-        (exception.Stream, exception.PersistentSubscription).ShouldBe(("orders-1", "billing"));
-    }
-
-    [Fact]
     public async Task ReplayParkedBeforeAsync_ShouldSendThePositionWithTheKindItStates()
     {
         // Arrange
