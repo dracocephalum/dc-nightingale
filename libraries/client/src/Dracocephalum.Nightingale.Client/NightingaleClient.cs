@@ -69,6 +69,20 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <summary>Gets the management calls: credentials and tenants, for an admin.</summary>
     public NightingaleManagement Management { get; }
 
+    /// <summary>
+    /// Gets the client of a stream: a plain stream, <c>$all</c> or a virtual stream, by its name.
+    /// Nothing is asked of the server: the client is the name and this connection, and a name the
+    /// server does not take is refused by the first call made on it.
+    /// </summary>
+    /// <param name="name">The stream's name.</param>
+    /// <returns>The stream's client.</returns>
+    /// <exception cref="ArgumentException">The name is empty.</exception>
+    public StreamClient GetStream(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        return new StreamClient(_streams, name);
+    }
+
     /// <summary>Appends events to a stream atomically under an expected state.</summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="expected">What the caller asserts about the stream.</param>
@@ -80,38 +94,9 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <exception cref="ArgumentException">The server rejected the request as invalid.</exception>
     public async Task<AppendResult> AppendToStreamAsync(string stream, StreamState expected, IEnumerable<EventData> events, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrEmpty(stream);
+        var client = GetStream(stream);
         ArgumentNullException.ThrowIfNull(events);
-
-        try
-        {
-            using var call = _streams.Append(cancellationToken: cancellationToken);
-            try
-            {
-                await call.RequestStream.WriteAsync(
-                    new AppendRequest { Options = new AppendOptions { Stream = stream, ExpectedRevision = expected.ToInt64() } },
-                    cancellationToken).ConfigureAwait(false);
-                foreach (var eventData in events)
-                {
-                    await call.RequestStream.WriteAsync(new AppendRequest { Event = eventData.ToProposedEvent() }, cancellationToken).ConfigureAwait(false);
-                }
-
-                await call.RequestStream.CompleteAsync().ConfigureAwait(false);
-            }
-            catch (InvalidOperationException) when (!cancellationToken.IsCancellationRequested)
-            {
-                // The server refused the append part way, at an event it would not take, and ended
-                // the call; writing to an ended call fails without the reason, which the response
-                // below carries.
-            }
-
-            var response = await call.ResponseAsync.ConfigureAwait(false);
-            return new AppendResult(response.Revision, response.Sequence);
-        }
-        catch (RpcException exception)
-        {
-            throw NightingaleErrorMapping.ToException(exception);
-        }
+        return await client.AppendAsync(expected, events, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -200,21 +185,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCount);
-        return Read(direction, stream, from, maxCount, null, cancellationToken);
-    }
-
-    private ReadStreamResult Read(Direction direction, string stream, StreamPosition from, long maxCount, Filter? filter, CancellationToken cancellationToken)
-    {
-        var request = new ReadRequest { Stream = stream, Direction = direction.ToWire(), Count = (ulong)maxCount, Filter = filter };
-        request.SetFrom(from);
-        return new ReadStreamResult(stream, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
-    }
-
-    private StreamSubscription Subscribe(string stream, StreamPosition from, Filter? filter, CancellationToken cancellationToken)
-    {
-        var request = new ReadRequest { Stream = stream, Direction = ReadDirection.Forwards, Subscription = new SubscriptionOptions(), Filter = filter };
-        request.SetFrom(from);
-        return new StreamSubscription(stream, _streams.Read(request, cancellationToken: cancellationToken), cancellationToken);
+        return GetStream(stream).ReadAsync(direction, from, maxCount, null, cancellationToken);
     }
 
     /// <summary>
@@ -232,7 +203,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public ReadStreamResult ReadAllAsync(Direction direction, StreamPosition from, long maxCount = long.MaxValue, EventFilter? filter = null, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxCount);
-        return Read(direction, StreamNames.All, from, maxCount, filter?.ToWire(), cancellationToken);
+        return GetStream(StreamNames.All).ReadAsync(direction, from, maxCount, filter, cancellationToken);
     }
 
     /// <summary>
@@ -250,7 +221,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public StreamSubscription SubscribeToStreamAsync(string stream, StreamPosition from, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return Subscribe(stream, from, null, cancellationToken);
+        return GetStream(stream).SubscribeAsync(from, null, 0, cancellationToken);
     }
 
     /// <summary>
@@ -266,7 +237,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The subscription in progress.</returns>
     public StreamSubscription SubscribeToAllAsync(StreamPosition from, EventFilter? filter = null, uint checkpointInterval = 0, CancellationToken cancellationToken = default) =>
-        Subscribe(StreamNames.All, from, filter?.ToWire(checkpointInterval), cancellationToken);
+        GetStream(StreamNames.All).SubscribeAsync(from, filter, checkpointInterval, cancellationToken);
 
     /// <summary>
     /// Resets a stream, the reference client's delete: it reads as not found until its next
@@ -285,11 +256,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public async Task<AppendResult> ResetStreamAsync(string stream, StreamState expected, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await _streams.ResetAsync(new ResetRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new AppendResult(response.Revision, response.Sequence);
-        }).ConfigureAwait(false);
+        return await GetStream(stream).ResetAsync(expected, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -308,7 +275,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public Task ArchiveStreamAsync(string stream, StreamState expected, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return NightingaleErrorMapping.CallAsync(async () => await _streams.ArchiveAsync(new ArchiveRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return GetStream(stream).ArchiveAsync(expected, cancellationToken);
     }
 
     /// <summary>
@@ -326,7 +293,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public Task DeleteStreamAsync(string stream, StreamState expected, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return NightingaleErrorMapping.CallAsync(async () => await _streams.DeleteAsync(new DeleteRequest { Stream = stream, ExpectedRevision = expected.ToInt64() }, cancellationToken: cancellationToken).ConfigureAwait(false));
+        return GetStream(stream).DeleteAsync(expected, cancellationToken);
     }
 
     /// <summary>
@@ -340,11 +307,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     public async Task<StreamMetadataResult> GetStreamMetadataAsync(string stream, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await _streams.GetStreamMetadataAsync(new GetStreamMetadataRequest { Stream = stream }, cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new StreamMetadataResult(stream, response.HasRevision ? StreamState.StreamRevision(response.Revision) : StreamState.NoStream, response.Metadata.ToStreamMetadata(), response.Reset);
-        }).ConfigureAwait(false);
+        return await GetStream(stream).GetMetadataAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -365,13 +328,7 @@ public sealed class NightingaleClient : IAsyncDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(stream);
         ArgumentNullException.ThrowIfNull(metadata);
-        return await NightingaleErrorMapping.CallAsync(async () =>
-        {
-            var response = await _streams.SetStreamMetadataAsync(
-                new SetStreamMetadataRequest { Stream = stream, ExpectedRevision = expected.ToInt64(), Metadata = metadata.ToWire() },
-                cancellationToken: cancellationToken).ConfigureAwait(false);
-            return new AppendResult(response.Revision, response.Sequence);
-        }).ConfigureAwait(false);
+        return await GetStream(stream).SetMetadataAsync(expected, metadata, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Creates a persistent subscription over a stream, <c>$all</c> or a virtual stream.</summary>
