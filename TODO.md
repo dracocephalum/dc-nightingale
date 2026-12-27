@@ -109,12 +109,14 @@ done: one place in the server that judges a stream's name
 manager that holds the rules of persistent subscriptions, a consumer's
 connection among them.
 
-- **A refusal is mapped to its status by hand at forty call sites.**
-  `NightingaleErrors.TryTranslate` knows a part of Core's exceptions, and
-  the rest are caught one by one, not always alike: a stream name too long
+- **A refusal is still mapped to its status by hand at some twenty call
+  sites.** `ErrorInterceptor` applies `NightingaleErrors.TryTranslate` to
+  every call, and the catches that only translated are gone. The table knows
+  a part of Core's exceptions; the rest are caught one by one in the streams,
+  credentials and tenants services, not always alike: a stream name too long
   is one reason from `Append` and another from `AppendToStreams`. Close by:
-  the whole table in `TryTranslate`, applied by one interceptor; a service
-  keeps a catch only where it adds what the exception lacks.
+  the whole table in `TryTranslate`, each exception carrying what its status
+  needs; a service keeps a catch only where it adds what the exception lacks.
 - **The server reads a stream by its shape in six places.** Plain, `$all`,
   virtual and by ordinal are told apart in the bounded reads, the subscription
   loops, the catch-up subscription, the persistent subscription's runtime and

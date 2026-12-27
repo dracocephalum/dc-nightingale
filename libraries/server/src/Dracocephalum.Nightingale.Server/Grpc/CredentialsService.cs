@@ -105,10 +105,6 @@ internal sealed class CredentialsService(CredentialManager manager, CallContext 
         {
             throw NightingaleErrors.CredentialNotFound(name);
         }
-        catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
-        {
-            throw status;
-        }
     }
 
     private static Protocols.Grpc.V1.CredentialInfo ToInfo(Credential row)

@@ -37,23 +37,4 @@ internal static class Authorization
         // Named as the header did, so the client sees what it sent.
         return Guid.TryParseExact(header, "D", out var named) ? new TenantSelection(named, false) : throw NightingaleErrors.TenantNotFound(header);
     }
-
-    /// <summary>Authorizes a call for what it asks, refusing as the contract does.</summary>
-    /// <param name="call">The call's context.</param>
-    /// <param name="permission">What the call asks to be allowed.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The tenant the call works in.</returns>
-    /// <exception cref="RpcException">The call is not allowed, or its tenant is unknown or disabled.</exception>
-    public static async Task<TenantScope> AuthorizeOrRefuseAsync(this CallContext call, Permission permission, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(call);
-        try
-        {
-            return await call.AuthorizeAsync(permission, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (NightingaleErrors.TryTranslate(exception, out var status))
-        {
-            throw status;
-        }
-    }
 }

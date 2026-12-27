@@ -265,6 +265,10 @@ internal static class NightingaleErrors
         {
             InvalidStreamNameException invalid => InvalidStreamName(invalid.Stream, invalid.Why),
             StreamOperationNotSupportedException refusal => StreamOperationNotSupported(refusal),
+
+            // A null is nothing a caller sent: it is the server's own mistake, and is left to be
+            // reported as one and not as the caller's argument.
+            ArgumentNullException => null,
             ArgumentException argument => InvalidArgument(argument.Message),
             AccessDeniedException { Required: { } required } => AccessDenied(required),
             AccessDeniedException denied => AccessDenied(denied.Message),

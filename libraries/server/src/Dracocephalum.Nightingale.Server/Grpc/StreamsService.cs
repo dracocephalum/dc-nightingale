@@ -51,7 +51,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        var scope = await call.AuthorizeOrRefuseAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false);
+        var scope = await call.AuthorizeAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false);
         var store = stores.GetStreams(scope);
         var tail = stores.GetTail(scope);
 
@@ -64,7 +64,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         var checkpointInterval = DefaultCheckpointInterval;
         if (request.Filter is not null)
         {
-            described.RequireSupport(StreamOperation.Filter);
+            described.Require(StreamOperation.Filter);
 
             try
             {
@@ -83,7 +83,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         // The kind of position the request states is the stream's own or, for a virtual stream,
         // ordinals; one the stream is not read in is refused before anything is read.
-        var ordinal = described.ResolveKind(request.StreamPositionKind.ToStreamPositionKind()) == StreamPositionKind.Ordinal;
+        var ordinal = described.ResolvePositionKind(request.StreamPositionKind.ToStreamPositionKind()) == StreamPositionKind.Ordinal;
         if (ordinal && !store.OrdinalsEnabled)
         {
             throw NightingaleErrors.OrdinalsNotEnabled(stream);
@@ -171,7 +171,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
 
         if (!await requestStream.MoveNext(context.CancellationToken).ConfigureAwait(false)
             || requestStream.Current.ContentCase != AppendRequest.ContentOneofCase.Options)
@@ -240,7 +240,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
 
         // The parts as they arrive: a header opens a stream's events, which run until the next
         // part that is not an event. Held in full until stored, so the count is refused at the
@@ -340,7 +340,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         // A write of metadata, authorized as a set of it is: it hides, removes nothing, and is
         // undone by setting the metadata, so no deletion level stands in its way.
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Reset).Name;
         var result = await RunDeletionAsync(stream, () => store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken)).ConfigureAwait(false);
         return new ResetResponse { Revision = result.Revision, Sequence = result.Sequence };
@@ -351,7 +351,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Archive).Name;
         RequireDeletionLevel(stream, DeletionLevel.Archive);
@@ -367,7 +367,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Delete).Name;
         RequireDeletionLevel(stream, DeletionLevel.Delete);
@@ -383,7 +383,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var result = await store.GetStreamMetadataAsync(stream, context.CancellationToken).ConfigureAwait(false);
@@ -401,7 +401,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
 
         var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
         var expected = ToStreamState(request.ExpectedRevision);
@@ -448,7 +448,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
+        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
 
         var described = StreamRequests.DescribeStream(request.Stream);
         var response = new GetStreamCapabilitiesResponse { DefaultPositionKind = described.PositionKind.ToWire() };
