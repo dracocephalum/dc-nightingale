@@ -620,28 +620,31 @@ retention the operator thinks is in force and is not.
 ## An append is limited by its number of events
 
 **Reference:** an append is limited in bytes: the whole append by a maximum
-append size the server is configured with, a megabyte unless told otherwise,
-and newer versions also limit a single record. There is no limit on how many
+append size and a single record by a maximum of its own, both set by the
+server's configuration and neither above what its log holds, one chunk file
+for an append and one log record for an event. There is no limit on how many
 events one append carries, and no way to commit several appends together to
 get past the size: the answer to an append too large is to split it.
 
-**Nightingale:** an append is limited in events: as many as the host sets in
-`Nightingale:MaxEventsPerAppend`; the server README's *Configuration* table
-has the default. One event too many is refused with
+**Nightingale:** an append is limited in events, and only where the host
+sets `Nightingale:MaxEventsPerAppend`: by default there is no limit on their
+number. With one set, one event too many is refused with
 `APPEND_SIZE_EXCEEDED` before anything is written, the limit in the answer,
 and the client raises `AppendSizeExceededException`. Splitting is the
 caller's to do, as it is with the reference: several appends, each under the
 limit, each committing by itself. Bytes are not limited beyond what one
 message of the transport may hold.
 
-**Why:** the limit is wanted for its own sake: an append is held in memory
-whole and written in one transaction, and live delivery waits behind that
-transaction until it commits. It is a count because the count was once the
-store's own ceiling, the database's 2100 parameters in the one command an
-append was; the store now writes an append in as many commands as it needs,
-so the backend sets no ceiling and the count stays only as the host's
-bound. A limit in bytes beside it is in `PLANNED.md`, *Larger appends, at
-the host's choice*.
+**Why:** the count was once the store's own ceiling, the database's 2100
+parameters in the one command an append was. The store now writes an append
+in as many commands as it needs, so the backend sets no ceiling, and a
+default kept for a reason that is gone would be a number nobody could
+explain. What a limit is still good for is the host's own: an append is
+held in memory whole and written in one transaction, and live delivery
+waits behind that transaction until it commits, which a host may want
+bounded. Whether the limits are tuned further, a limit in bytes among them,
+or the count removed, is in `PLANNED.md`, *Larger appends, at the host's
+choice*.
 
 ## An append to several streams is positioned stream by stream
 

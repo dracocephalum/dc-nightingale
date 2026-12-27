@@ -584,8 +584,13 @@ such a client appears.
 
 ## Larger appends, at the host's choice
 
-An append carries at most so many events (`VARIANCES.md`), and the default
-stays that. Two things a host could be allowed to turn on, both only if the
+An append carries as many events as its caller sends, unless the host sets a
+limit on their number (`VARIANCES.md`). To be decided before anything here
+is built: whether the limits are tuned, with a limit in bytes beside the
+count, or the count is removed and an append is bounded only by what the
+server can hold. A limit that adapts to the memory there is would be the
+useful one and is the complicated one; a fixed one may still be wanted for a
+reason of the business. Two things a host could be allowed to turn on, both only if the
 store offers the means, since the gateway never writes the store's event
 tables itself to get round it:
 
