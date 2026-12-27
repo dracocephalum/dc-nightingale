@@ -71,7 +71,7 @@ internal static class StreamAppends
         for (var i = 0; i < checks.Count; i++)
         {
             var check = checks[i];
-            if (check.Expected == StreamState.Any)
+            if (check.ExpectedState == StreamState.Any)
             {
                 problems.Add($"Check {i} on {check.Stream} expects any state, which asserts nothing.");
             }

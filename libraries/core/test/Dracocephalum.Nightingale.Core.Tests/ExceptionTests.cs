@@ -273,7 +273,7 @@ public sealed class ExceptionTests
 
         // Assert
         sut.Stream.ShouldBe(Stream);
-        sut.Expected.ShouldBe(StreamState.NoStream);
+        sut.ExpectedState.ShouldBe(StreamState.NoStream);
         sut.ActualRevision.ShouldBe(4);
         sut.Message.ShouldBe("Stream 'orders-1' was expected at NoStream but is at revision 4.");
     }

@@ -53,9 +53,9 @@ internal sealed class StreamStateChecker(string schema, string tenantId, bool pa
         for (var i = 0; i < checks.Count; i++)
         {
             var actual = found.GetValueOrDefault(checks[i].Stream);
-            if (!StreamAppends.Holds(checks[i].Expected, actual))
+            if (!StreamAppends.Holds(checks[i].ExpectedState, actual))
             {
-                conflicts.Add(new StreamConflict(firstIndex + i, checks[i].Stream, checks[i].Expected, actual));
+                conflicts.Add(new StreamConflict(firstIndex + i, checks[i].Stream, checks[i].ExpectedState, actual));
             }
         }
 

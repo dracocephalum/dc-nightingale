@@ -135,10 +135,10 @@ public sealed partial class StreamsServiceTests : IAsyncLifetime
 
         // Assert
         var events = appends.ShouldNotBeNull()[0].ShouldBeOfType<StreamAppend.OfEvents>();
-        (events.Stream, events.Expected).ShouldBe(("orders-1", StreamState.StreamRevision(3)));
+        (events.Stream, events.ExpectedState).ShouldBe(("orders-1", StreamState.StreamRevision(3)));
         events.Events.Select(e => e.Type).ShouldBe(["order_paid", "order_shipped"]);
         var metadata = appends[1].ShouldBeOfType<StreamAppend.OfMetadata>();
-        (metadata.Stream, metadata.Expected, metadata.Metadata.MaxCount).ShouldBe(("payments-1", StreamState.Any, 5));
+        (metadata.Stream, metadata.ExpectedState, metadata.Metadata.MaxCount).ShouldBe(("payments-1", StreamState.Any, 5));
         appends[2].ShouldBeOfType<StreamAppend.OfEvents>().Events.ShouldHaveSingleItem().Type.ShouldBe("refund_issued");
         checks.ShouldNotBeNull().ShouldBe([new StreamCheck("ledger-1", StreamState.NoStream)]);
         response.Appended.Select(appended => (appended.Stream, appended.Revision, appended.Sequence)).ShouldBe([("orders-1", 5L, 41L), ("$$payments-1", 0L, 42L), ("refunds-1", 0L, 43L)]);

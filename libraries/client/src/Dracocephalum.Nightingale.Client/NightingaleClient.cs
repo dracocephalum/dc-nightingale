@@ -142,7 +142,7 @@ public sealed class NightingaleClient : IAsyncDisposable
                     {
                         case StreamAppend.OfEvents events:
                             await call.RequestStream.WriteAsync(
-                                new AppendToStreamsRequest { Stream = new AppendStreamHeader { Stream = events.Stream, ExpectedRevision = events.Expected.ToInt64() } },
+                                new AppendToStreamsRequest { Stream = new AppendStreamHeader { Stream = events.Stream, ExpectedRevision = events.ExpectedState.ToInt64() } },
                                 cancellationToken).ConfigureAwait(false);
                             foreach (var eventData in events.Events)
                             {
@@ -152,7 +152,7 @@ public sealed class NightingaleClient : IAsyncDisposable
                             break;
                         case StreamAppend.OfMetadata metadata:
                             await call.RequestStream.WriteAsync(
-                                new AppendToStreamsRequest { Metadata = new AppendMetadata { Stream = metadata.Stream, ExpectedRevision = metadata.Expected.ToInt64(), Metadata = metadata.Metadata.ToWire() } },
+                                new AppendToStreamsRequest { Metadata = new AppendMetadata { Stream = metadata.Stream, ExpectedRevision = metadata.ExpectedState.ToInt64(), Metadata = metadata.Metadata.ToWire() } },
                                 cancellationToken).ConfigureAwait(false);
                             break;
                     }
@@ -161,7 +161,7 @@ public sealed class NightingaleClient : IAsyncDisposable
                 foreach (var check in checks ?? [])
                 {
                     await call.RequestStream.WriteAsync(
-                        new AppendToStreamsRequest { Check = new AppendCheck { Stream = check.Stream, ExpectedRevision = check.Expected.ToInt64() } },
+                        new AppendToStreamsRequest { Check = new AppendCheck { Stream = check.Stream, ExpectedRevision = check.ExpectedState.ToInt64() } },
                         cancellationToken).ConfigureAwait(false);
                 }
 

@@ -19,7 +19,7 @@ public sealed class NightingaleErrorMappingTests
         // Assert
         var conflict = mapped.ShouldBeOfType<RevisionConflictException>();
         conflict.Stream.ShouldBe("orders-1");
-        conflict.Expected.ShouldBe(StreamState.StreamRevision(3));
+        conflict.ExpectedState.ShouldBe(StreamState.StreamRevision(3));
         conflict.ActualRevision.ShouldBe(5);
     }
 
@@ -33,7 +33,7 @@ public sealed class NightingaleErrorMappingTests
         var mapped = NightingaleErrorMapping.ToException(failure);
 
         // Assert
-        mapped.ShouldBeOfType<RevisionConflictException>().Expected.ShouldBe(StreamState.NoStream);
+        mapped.ShouldBeOfType<RevisionConflictException>().ExpectedState.ShouldBe(StreamState.NoStream);
     }
 
     [Fact]

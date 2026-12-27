@@ -247,13 +247,13 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         // first event too many, before the rest is received.
         var appends = new List<StreamAppend>();
         var checks = new List<StreamCheck>();
-        (string Stream, StreamState Expected, List<EventData> Events)? open = null;
+        (string Stream, StreamState ExpectedState, List<EventData> Events)? open = null;
         var eventCount = 0;
         void Close()
         {
             if (open is { } stream)
             {
-                appends.Add(new StreamAppend.OfEvents(stream.Stream, stream.Expected, stream.Events));
+                appends.Add(new StreamAppend.OfEvents(stream.Stream, stream.ExpectedState, stream.Events));
                 open = null;
             }
         }

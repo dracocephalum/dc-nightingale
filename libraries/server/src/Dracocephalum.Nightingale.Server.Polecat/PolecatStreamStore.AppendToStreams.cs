@@ -80,9 +80,9 @@ internal sealed partial class PolecatStreamStore
 
             switch (appends[conflict.Index])
             {
-                case StreamAppend.OfMetadata { Expected: var expected } when expected == StreamState.Any:
+                case StreamAppend.OfMetadata { ExpectedState: var expected } when expected == StreamState.Any:
                     continue;
-                case StreamAppend.OfEvents { Expected: var expected } append when expected == StreamState.NoStream && conflict.ActualRevision is not null
+                case StreamAppend.OfEvents { ExpectedState: var expected } append when expected == StreamState.NoStream && conflict.ActualRevision is not null
                     && !continued.ContainsKey(conflict.Index) && !StreamNames.TryParseMetadataStream(append.Stream, out _):
                     var state = await streams.ReadMetadataStateAsync(append.Stream, cancellationToken).ConfigureAwait(false);
                     if (state.ContinuesFrom != conflict.ActualRevision + 1)
@@ -114,11 +114,11 @@ internal sealed partial class PolecatStreamStore
             switch (appends[i])
             {
                 case StreamAppend.OfEvents events:
-                    writes.Add(new Write(i, events, events.Stream, continued.TryGetValue(i, out var continues) ? continues : events.Expected, events.Events));
+                    writes.Add(new Write(i, events, events.Stream, continued.TryGetValue(i, out var continues) ? continues : events.ExpectedState, events.Events));
                     break;
                 case StreamAppend.OfMetadata metadata:
                     var state = await streams.ReadMetadataStateAsync(metadata.Stream, cancellationToken).ConfigureAwait(false);
-                    var expected = metadata.Expected == StreamState.Any ? ToExpected(state.MetadataRevision) : metadata.Expected;
+                    var expected = metadata.ExpectedState == StreamState.Any ? ToExpected(state.MetadataRevision) : metadata.ExpectedState;
                     writes.Add(new Write(i, metadata, metadata.Written, expected, ToMetadataEvents(ToMetadataBodies(state, metadata.Metadata))));
                     break;
             }
@@ -157,11 +157,11 @@ internal sealed partial class PolecatStreamStore
                 session.AddTransactionParticipant(new BinaryDataWriter(store.Options.DatabaseSchemaName, tenant, write.Stream, partitionedByTenant, binary));
             }
 
-            if (write.Expected == StreamState.NoStream)
+            if (write.ExpectedState == StreamState.NoStream)
             {
                 session.Events.StartStream(write.Stream, events);
             }
-            else if (write.Expected == StreamState.StreamExists)
+            else if (write.ExpectedState == StreamState.StreamExists)
             {
                 // As the single append checks it: before the write, without a lock. A stream that
                 // is not there is a conflict, reported with the others when every stream is read.
@@ -169,14 +169,14 @@ internal sealed partial class PolecatStreamStore
                 unmet |= state is null || state.Version == 0;
                 session.Events.Append(write.Stream, events);
             }
-            else if (write.Expected == StreamState.Any)
+            else if (write.ExpectedState == StreamState.Any)
             {
                 session.Events.Append(write.Stream, events);
             }
             else
             {
                 // The store's expected version is the version after the append, one-based.
-                session.Events.Append(write.Stream, write.Expected.ToInt64() + 1 + events.Length, events);
+                session.Events.Append(write.Stream, write.ExpectedState.ToInt64() + 1 + events.Length, events);
             }
         }
 
@@ -249,18 +249,18 @@ internal sealed partial class PolecatStreamStore
         foreach (var write in writes)
         {
             var actual = ActualOf(write.Stream);
-            if (!StreamAppends.Holds(write.Expected, actual))
+            if (!StreamAppends.Holds(write.ExpectedState, actual))
             {
-                conflicts.Add(new StreamConflict(write.Index, write.Stream, write.Append.Expected, actual));
+                conflicts.Add(new StreamConflict(write.Index, write.Stream, write.Append.ExpectedState, actual));
             }
         }
 
         for (var i = 0; i < checks.Count; i++)
         {
             var actual = ActualOf(checks[i].Stream);
-            if (!StreamAppends.Holds(checks[i].Expected, actual))
+            if (!StreamAppends.Holds(checks[i].ExpectedState, actual))
             {
-                conflicts.Add(new StreamConflict(writes.Count + i, checks[i].Stream, checks[i].Expected, actual));
+                conflicts.Add(new StreamConflict(writes.Count + i, checks[i].Stream, checks[i].ExpectedState, actual));
             }
         }
 
@@ -275,7 +275,7 @@ internal sealed partial class PolecatStreamStore
     /// </summary>
     private static async Task<IReadOnlyList<StreamAppendResult>?> TryFindWrittenAsync(PlainStreamReader streams, IReadOnlyList<Write> writes, Func<string, long?> actualOf, CancellationToken cancellationToken)
     {
-        if (writes.Any(write => write.Append is not StreamAppend.OfEvents || !(write.Expected.HasRevision || write.Expected == StreamState.NoStream)))
+        if (writes.Any(write => write.Append is not StreamAppend.OfEvents || !(write.ExpectedState.HasRevision || write.ExpectedState == StreamState.NoStream)))
         {
             return null;
         }
@@ -283,8 +283,8 @@ internal sealed partial class PolecatStreamStore
         var results = new StreamAppendResult[writes.Count];
         foreach (var write in writes)
         {
-            var first = write.Expected.HasRevision ? write.Expected.ToInt64() + 1 : 0;
-            if (write.Expected == StreamState.NoStream && actualOf(write.Stream) is not null
+            var first = write.ExpectedState.HasRevision ? write.ExpectedState.ToInt64() + 1 : 0;
+            if (write.ExpectedState == StreamState.NoStream && actualOf(write.Stream) is not null
                 && (await streams.ReadMetadataStateAsync(write.Stream, cancellationToken).ConfigureAwait(false)).ContinuesFrom is { } continuesFrom)
             {
                 first = continuesFrom;
@@ -306,7 +306,7 @@ internal sealed partial class PolecatStreamStore
     /// <param name="Index">Its place among the appends.</param>
     /// <param name="Append">The append as the caller gave it, whose expectation a conflict reports.</param>
     /// <param name="Stream">The stream written.</param>
-    /// <param name="Expected">The expectation sent to the store: the caller's, a metadata set's decided revision, or a reset stream's continuation.</param>
+    /// <param name="ExpectedState">The expectation sent to the store: the caller's, a metadata set's decided revision, or a reset stream's continuation.</param>
     /// <param name="Events">The events written.</param>
-    private sealed record Write(int Index, StreamAppend Append, string Stream, StreamState Expected, IReadOnlyList<EventData> Events);
+    private sealed record Write(int Index, StreamAppend Append, string Stream, StreamState ExpectedState, IReadOnlyList<EventData> Events);
 }
