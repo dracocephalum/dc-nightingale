@@ -443,6 +443,32 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         }
     }
 
+    /// <inheritdoc/>
+    public override async Task<GetStreamCapabilitiesResponse> GetStreamCapabilities(GetStreamCapabilitiesRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var store = stores.GetStreams(await call.AuthorizeOrRefuseAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
+
+        var described = StreamRequests.DescribeStream(request.Stream);
+        var response = new GetStreamCapabilitiesResponse { DefaultPositionKind = described.PositionKind.ToWire() };
+        response.SupportedPositionKinds.Add(response.DefaultPositionKind);
+        if (described.Supports(StreamOperation.ReadByOrdinal) && store.OrdinalsEnabled)
+        {
+            response.SupportedPositionKinds.Add(StreamPositionKind.Ordinal.ToWire());
+        }
+
+        // What the caller may do is asked of the authorizer, the one place that decides it, for
+        // the permission each operation takes.
+        response.CanAppend = described.Supports(StreamOperation.Append)
+            && await call.IsAuthorizedAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false);
+        var mayManage = options.Deletion.Allowed >= DeletionLevel.Archive
+            && await call.IsAuthorizedAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
+        response.CanArchive = mayManage && described.Supports(StreamOperation.Archive);
+        response.CanDelete = mayManage && described.Supports(StreamOperation.Delete) && options.Deletion.Allowed >= DeletionLevel.Delete;
+        return response;
+    }
+
     /// <summary>Refuses an operation the host's deletion level does not reach; each level allows what the levels below it allow.</summary>
     private void RequireDeletionLevel(string stream, DeletionLevel operation)
     {

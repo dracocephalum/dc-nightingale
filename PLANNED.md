@@ -1057,11 +1057,10 @@ is; this client is then free to be the better one.
 
 **What a stream can do: `GetCapabilitiesAsync()`.** For a caller that wants
 to look first. It asks the server each time and keeps nothing: the answer is
-what this stream supports for this caller at that moment, its kind and
-whether it can be appended to, read by ordinal, filtered. Nothing is cached,
+what this stream supports for this caller at that moment. Nothing is cached,
 so nothing has to be refreshed or found stale, and the answer may take in
-what only the server knows: the store's features, the sequencer's state,
-and, once there are access lists, what the caller may do. It is a snapshot
+what only the server knows: the store's ordinals, the deletion level, the
+caller's role and tenant, and, once there are access lists, what they allow. It is a snapshot
 and no promise: the call after it can still be refused, as a write to a
 file that said it could be written. An application that only reads and
 appends never makes this call.
@@ -1137,8 +1136,17 @@ the reference's protocol is not touched by any of it.
   description, a consumer's connection, and its parked messages and outbox.
   The flat calls are gone, and the examples and the tests use the new shape
   (`VARIANCES.md`, *The client has a client for each stream*). Left to build
-  of this entry: `GetCapabilitiesAsync()` and the `IfNotExists` and
-  `IfExists` pair.
+  of this entry: the `IfNotExists` and `IfExists` pair.
+- **`GetCapabilitiesAsync()` gives five values**, a `StreamCapabilities`:
+  `DefaultPositionKind`, the kind a bare number is taken as;
+  `SupportedPositionKinds`, every kind the stream is read in, ordinals among
+  them where the stream and the store have them; and `CanAppend`,
+  `CanArchive` and `CanDelete`, each true where the stream's shape, the
+  deletion level and the caller's role and tenant all allow it. The kind is
+  never required of a caller: a stream with one kind needs none stated, and
+  ordinals are always asked for by name. Left out as copies of another
+  answer or as knowable from the name: reset and metadata, which go with
+  append, and a filter and a persistent subscription. Built.
 - **The server's reason for an operation a stream does not take is
   `STREAM_OPERATION_NOT_SUPPORTED`**, with the stream and the operation,
   which the client gives as a `NotSupportedException`. Built: the server
@@ -1154,7 +1162,6 @@ the reference's protocol is not touched by any of it.
 
 **Not decided.**
 
-- The members of what `GetCapabilitiesAsync()` gives.
 - A helper a layer above, that folds a stream into an aggregate and appends
   with the revision it read: a feature of its own, and not what a stream's
   client is named for, since the store takes no view of what a stream holds.

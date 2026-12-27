@@ -211,6 +211,31 @@ public sealed class StreamClient
     }
 
     /// <summary>
+    /// Asks the server what the stream supports for this caller at this moment: the kinds of
+    /// position it is read in, and whether the caller can append to it, archive it and delete it.
+    /// Nothing is kept: each call asks again, so the answer is never stale and takes in what only
+    /// the server knows, the store's ordinals, its deletion level and the caller's role. It is a
+    /// snapshot and no promise, and a call made after it can still be refused; code that only
+    /// reads and appends has no need of it.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>What the stream supports.</returns>
+    /// <exception cref="ArgumentException">The server rejected the name.</exception>
+    public async Task<StreamCapabilities> GetCapabilitiesAsync(CancellationToken cancellationToken = default)
+    {
+        return await NightingaleErrorMapping.CallAsync(async () =>
+        {
+            var response = await _streams.GetStreamCapabilitiesAsync(new GetStreamCapabilitiesRequest { Stream = Name }, cancellationToken: cancellationToken).ConfigureAwait(false);
+            return new StreamCapabilities(
+                response.DefaultPositionKind.ToStreamPositionKind(),
+                response.SupportedPositionKinds.Select(kind => kind.ToStreamPositionKind()).ToList(),
+                response.CanAppend,
+                response.CanArchive,
+                response.CanDelete);
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Gets the client of a persistent subscription over this stream, by its name. Nothing is
     /// asked of the server: a subscription that is not there is the server's not-found on the
     /// first call made on its client, and <see cref="PersistentSubscriptionClient.CreateAsync"/>

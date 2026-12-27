@@ -118,4 +118,30 @@ public sealed class StreamClientTests
         result.ExpectedState.ShouldBe(StreamState.StreamRevision(3));
         result.Metadata.MaxCount.ShouldBe(7);
     }
+
+    [Fact]
+    public async Task GetCapabilitiesAsync_ShouldAskForTheStreamAndGiveWhatTheServerSays()
+    {
+        // Arrange
+        var asked = new List<GetStreamCapabilitiesRequest>();
+        var answer = new GetStreamCapabilitiesResponse
+        {
+            DefaultPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence,
+            SupportedPositionKinds = { Protocols.Grpc.V1.StreamPositionKind.Sequence, Protocols.Grpc.V1.StreamPositionKind.Ordinal },
+            CanArchive = true,
+        };
+        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, answer));
+        var sut = client.GetStream("$ce-orders");
+
+        // Act
+        var capabilities = await sut.GetCapabilitiesAsync(TestContext.Current.CancellationToken);
+        await sut.GetCapabilitiesAsync(TestContext.Current.CancellationToken);
+
+        // Assert: nothing is kept, so the second call asks again.
+        asked.Count.ShouldBe(2);
+        asked[0].Stream.ShouldBe("$ce-orders");
+        capabilities.DefaultPositionKind.ShouldBe(StreamPositionKind.Sequence);
+        capabilities.SupportedPositionKinds.ShouldBe([StreamPositionKind.Sequence, StreamPositionKind.Ordinal]);
+        (capabilities.CanAppend, capabilities.CanArchive, capabilities.CanDelete).ShouldBe((false, true, false));
+    }
 }

@@ -51,4 +51,26 @@ internal sealed class CallContext(Authorizer authorizer)
     /// <exception cref="InvalidOperationException">The call's transport did not open the context.</exception>
     public Task<TenantScope> AuthorizeAsync(Permission permission, CancellationToken cancellationToken) =>
         authorizer.AuthorizeAsync(Principal, permission, Tenant, cancellationToken);
+
+    /// <summary>
+    /// Says whether the call would be authorized for something it does not ask: what a caller is
+    /// told it may do, as <see cref="AuthorizeAsync"/> would decide it and by no second rule.
+    /// </summary>
+    /// <param name="permission">What a later call would ask to be allowed.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when it would be; <see langword="false"/> when access would be denied.</returns>
+    /// <exception cref="TenantNotFoundException">No tenant was named where one is needed, or the one named is unknown or not the caller's own.</exception>
+    /// <exception cref="TenantDisabledException">The tenant is disabled.</exception>
+    public async Task<bool> IsAuthorizedAsync(Permission permission, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await AuthorizeAsync(permission, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (AccessDeniedException)
+        {
+            return false;
+        }
+    }
 }

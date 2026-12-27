@@ -42,7 +42,7 @@ public sealed class AuthorizationTests : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
         builder.Services.AddNightingaleServer();
-        builder.Services.AddNightingaleOptions(new TestOptions { Auth = { AdminPassword = AdminPassword, AllowInsecureTransport = true, Iterations = 10_000 } });
+        builder.Services.AddNightingaleOptions(new TestOptions { Auth = { AdminPassword = AdminPassword, AllowInsecureTransport = true, Iterations = 10_000 }, Deletion = { Allowed = DeletionLevel.Delete } });
         builder.Services.AddNightingalePersistentSubscriptionRepository("nightingale", Tenant.DefaultStoreTenantId, options => options.UseInMemoryDatabase(_database));
         builder.Services.AddSingleton(_store);
         builder.Services.AddSingleton(_subscriptions);
@@ -132,6 +132,26 @@ public sealed class AuthorizationTests : IAsyncLifetime
         asReader.GetRpcStatus().ShouldNotBeNull().GetDetail<ErrorInfo>().ShouldNotBeNull().Metadata["required"].ShouldBe("ops");
         asOperator.PersistentSubscriptions.ShouldBeEmpty();
         asAdmin.PersistentSubscriptions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GetStreamCapabilities_ShouldSayWhatTheCallersRoleAndTenantAllow()
+    {
+        // Arrange: the host allows archive and delete, so what differs is the caller.
+        var client = new Streams.StreamsClient(_channel);
+        var request = new GetStreamCapabilitiesRequest { Stream = "orders-1" };
+
+        // Act
+        var asReader = await client.GetStreamCapabilitiesAsync(request, Headers("reader", "reader-password-12"), cancellationToken: TestContext.Current.CancellationToken);
+        var asOperator = await client.GetStreamCapabilitiesAsync(request, Headers("operator", "operator-password-12"), cancellationToken: TestContext.Current.CancellationToken);
+        var acrossTenants = await client.GetStreamCapabilitiesAsync(request, Headers("admin", AdminPassword, "*"), cancellationToken: TestContext.Current.CancellationToken);
+        var withoutCredentials = await Refusal(async () => await client.GetStreamCapabilitiesAsync(request, cancellationToken: TestContext.Current.CancellationToken));
+
+        // Assert: a user appends and manages nothing, ops does all three, and nobody writes under the wildcard.
+        (asReader.CanAppend, asReader.CanArchive, asReader.CanDelete).ShouldBe((true, false, false));
+        (asOperator.CanAppend, asOperator.CanArchive, asOperator.CanDelete).ShouldBe((true, true, true));
+        (acrossTenants.CanAppend, acrossTenants.CanArchive, acrossTenants.CanDelete).ShouldBe((false, false, false));
+        withoutCredentials.StatusCode.ShouldBe(StatusCode.Unauthenticated);
     }
 
     [Fact]
