@@ -13,7 +13,7 @@ namespace Dracocephalum.Nightingale.Client.Tests;
 public sealed class StreamMetadataCallsTests
 {
     [Fact]
-    public async Task SetStreamMetadataAsync_ShouldSendTheSettingsUnderTheMetadataStreamsExpectation()
+    public async Task SetMetadataAsync_ShouldSendTheSettingsUnderTheMetadataStreamsExpectation()
     {
         // Arrange
         SetStreamMetadataRequest? asked = null;
@@ -28,7 +28,7 @@ public sealed class StreamMetadataCallsTests
         var metadata = new Dracocephalum.Nightingale.StreamMetadata { MaxAge = TimeSpan.FromHours(1), Custom = new JsonObject { ["owner"] = "billing" } };
 
         // Act
-        var result = await sut.SetStreamMetadataAsync("orders-1", StreamState.NoStream, metadata, TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").SetMetadataAsync(StreamState.NoStream, metadata, TestContext.Current.CancellationToken);
 
         // Assert
         result.ShouldBe(new AppendResult(0, 41));
@@ -41,7 +41,7 @@ public sealed class StreamMetadataCallsTests
     }
 
     [Fact]
-    public async Task GetStreamMetadataAsync_ShouldGiveTheSettingsAndTheRevision()
+    public async Task GetMetadataAsync_ShouldGiveTheSettingsAndTheRevision()
     {
         // Arrange
         var invoker = A.Fake<CallInvoker>();
@@ -54,7 +54,7 @@ public sealed class StreamMetadataCallsTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var result = await sut.GetStreamMetadataAsync("orders-1", TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").GetMetadataAsync(TestContext.Current.CancellationToken);
 
         // Assert
         result.Stream.ShouldBe("orders-1");
@@ -67,7 +67,7 @@ public sealed class StreamMetadataCallsTests
     }
 
     [Fact]
-    public async Task GetStreamMetadataAsync_WhenNothingWasSet_ShouldSayTheNextSetExpectsNoStream()
+    public async Task GetMetadataAsync_WhenNothingWasSet_ShouldSayTheNextSetExpectsNoStream()
     {
         // Arrange: the server leaves the revision unset.
         var invoker = A.Fake<CallInvoker>();
@@ -76,7 +76,7 @@ public sealed class StreamMetadataCallsTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var result = await sut.GetStreamMetadataAsync("orders-1", TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").GetMetadataAsync(TestContext.Current.CancellationToken);
 
         // Assert
         result.ExpectedState.ShouldBe(StreamState.NoStream);
@@ -84,7 +84,7 @@ public sealed class StreamMetadataCallsTests
     }
 
     [Fact]
-    public async Task GetStreamMetadataAsync_WhenTheStreamIsReset_ShouldSaySoBesideTheTruncation()
+    public async Task GetMetadataAsync_WhenTheStreamIsReset_ShouldSaySoBesideTheTruncation()
     {
         // Arrange
         var invoker = A.Fake<CallInvoker>();
@@ -93,7 +93,7 @@ public sealed class StreamMetadataCallsTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var result = await sut.GetStreamMetadataAsync("orders-1", TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").GetMetadataAsync(TestContext.Current.CancellationToken);
 
         // Assert
         result.Reset.ShouldBeTrue();
@@ -101,7 +101,7 @@ public sealed class StreamMetadataCallsTests
     }
 
     [Fact]
-    public async Task ResetStreamAsync_ShouldSendTheStreamsExpectationAndGiveTheMetadataEvent()
+    public async Task ResetAsync_ShouldSendTheStreamsExpectationAndGiveTheMetadataEvent()
     {
         // Arrange
         var invoker = A.Fake<CallInvoker>();
@@ -112,7 +112,7 @@ public sealed class StreamMetadataCallsTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var result = await sut.ResetStreamAsync("orders-1", 5, TestContext.Current.CancellationToken);
+        var result = await sut.GetStream("orders-1").ResetAsync(5, TestContext.Current.CancellationToken);
 
         // Assert
         sent.ShouldNotBeNull().Stream.ShouldBe("orders-1");
@@ -121,7 +121,7 @@ public sealed class StreamMetadataCallsTests
     }
 
     [Fact]
-    public async Task SetStreamMetadataAsync_WhenTheMetadataStreamMovedOn_ShouldThrowTheConflict()
+    public async Task SetMetadataAsync_WhenTheMetadataStreamMovedOn_ShouldThrowTheConflict()
     {
         // Arrange
         var invoker = A.Fake<CallInvoker>();
@@ -130,7 +130,7 @@ public sealed class StreamMetadataCallsTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.SetStreamMetadataAsync("orders-1", StreamState.NoStream, Dracocephalum.Nightingale.StreamMetadata.Empty, TestContext.Current.CancellationToken));
+        var conflict = await Should.ThrowAsync<RevisionConflictException>(() => sut.GetStream("orders-1").SetMetadataAsync(StreamState.NoStream, Dracocephalum.Nightingale.StreamMetadata.Empty, TestContext.Current.CancellationToken));
 
         // Assert
         conflict.Stream.ShouldBe("$$orders-1");

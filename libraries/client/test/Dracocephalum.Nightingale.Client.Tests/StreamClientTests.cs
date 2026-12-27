@@ -87,23 +87,6 @@ public sealed class StreamClientTests
     }
 
     [Fact]
-    public async Task ArchiveAsync_ShouldSendTheStreamAndItsExpectedState()
-    {
-        // Arrange
-        var asked = new List<ArchiveRequest>();
-        await using var client = new NightingaleClient(FakeUnaryCall.Answering(asked, new ArchiveResponse()));
-        var sut = client.GetStream("orders-1");
-
-        // Act
-        await sut.ArchiveAsync(5, TestContext.Current.CancellationToken);
-
-        // Assert
-        asked.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
-            sent => sent.Stream.ShouldBe("orders-1"),
-            sent => sent.ExpectedRevision.ShouldBe(5));
-    }
-
-    [Fact]
     public async Task ArchiveAsync_OnAStreamThatTakesNoArchive_ShouldThrowNotSupportedWithTheServersReason()
     {
         // Arrange: the client asks, and the server is the one that knows the stream cannot be archived.

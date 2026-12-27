@@ -54,41 +54,42 @@ public static class Scenario
         var client = connection.Client;
 
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, ConsumerStrategy = ConsumerStrategy.Pinned };
-        await client.CreatePersistentSubscriptionAsync(Category, SubscriptionName, settings, cancellationToken).ConfigureAwait(false);
+        var billing = client.GetStream(Category).GetPersistentSubscription(SubscriptionName);
+        await billing.CreateAsync(settings, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Created the persistent subscription {SubscriptionName} over {Category} from its start, pinned: a stream's events always go to the same consumer.").ConfigureAwait(false);
 
         // Two consumers, connected before anything is appended, so the streams are shared out
         // over both from the first event.
         var received = new[] { new List<PersistentSubscriptionMessage.Recorded>(), new List<PersistentSubscriptionMessage.Recorded>() };
-        await using var first = await client.SubscribeToPersistentSubscriptionAsync(Category, SubscriptionName, bufferSize: 10, cancellationToken).ConfigureAwait(false);
-        await using var second = await client.SubscribeToPersistentSubscriptionAsync(Category, SubscriptionName, bufferSize: 10, cancellationToken).ConfigureAwait(false);
+        await using var first = await billing.ConnectAsync(bufferSize: 10, cancellationToken).ConfigureAwait(false);
+        await using var second = await billing.ConnectAsync(bufferSize: 10, cancellationToken).ConfigureAwait(false);
         var consuming = new[] { ConsumeAsync(first, received[0], cancellationToken), ConsumeAsync(second, received[1], cancellationToken) };
         await output.WriteLineAsync("4. Two consumers connected to the persistent subscription, each holding up to ten events.").ConfigureAwait(false);
 
         for (var order = 1; order <= 4; order++)
         {
-            await client.AppendToStreamAsync($"orders-{order}", StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+            await client.GetStream($"orders-{order}").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
         }
 
         await UntilAsync(() => received.Sum(list => list.Count) == 8, cancellationToken).ConfigureAwait(false);
         var pinnedStreams = received.Select(list => (IReadOnlyList<string>)list.Select(message => message.Record.Stream).Distinct().ToList()).ToList();
         await output.WriteLineAsync($"5. Appended two events to each of four streams; the first consumer received {Describe(pinnedStreams[0])} and the second {Describe(pinnedStreams[1])}: every stream with one consumer, in order.").ConfigureAwait(false);
 
-        var info = await client.GetPersistentSubscriptionInfoAsync(Category, SubscriptionName, cancellationToken).ConfigureAwait(false);
+        var info = await billing.GetInfoAsync(cancellationToken).ConfigureAwait(false);
         var live = info.Live ?? throw new InvalidOperationException("The server did not say how the running persistent subscription stands.");
         await output.WriteLineAsync($"6. Asked about the persistent subscription: {live.ConsumerCount} consumers, {live.InFlightCount} in flight, each holding up to {string.Join(" and ", live.Consumers.Select(consumer => consumer.BufferSize))}.").ConfigureAwait(false);
 
-        var updated = await client.UpdatePersistentSubscriptionAsync(Category, SubscriptionName, settings with { ConsumerStrategy = ConsumerStrategy.RoundRobin }, cancellationToken).ConfigureAwait(false);
+        var updated = await billing.UpdateAsync(settings with { ConsumerStrategy = ConsumerStrategy.RoundRobin }, cancellationToken).ConfigureAwait(false);
         var endedWith = await Task.WhenAll(consuming).ConfigureAwait(false);
         await output.WriteLineAsync($"7. Changed the persistent subscription to round robin: both consumers' calls ended with {string.Join(" and ", endedWith)}, to connect again under the new settings.").ConfigureAwait(false);
 
         // Under round robin a slow consumer, which holds the one event it may, and a quick one,
         // which acknowledges everything; the quick one takes what the slow one cannot.
-        await using var slow = await client.SubscribeToPersistentSubscriptionAsync(Category, SubscriptionName, bufferSize: 1, cancellationToken).ConfigureAwait(false);
-        await using var quick = await client.SubscribeToPersistentSubscriptionAsync(Category, SubscriptionName, bufferSize: 1, cancellationToken).ConfigureAwait(false);
+        await using var slow = await billing.ConnectAsync(bufferSize: 1, cancellationToken).ConfigureAwait(false);
+        await using var quick = await billing.ConnectAsync(bufferSize: 1, cancellationToken).ConfigureAwait(false);
         var quickReceived = new List<PersistentSubscriptionMessage.Recorded>();
         var consumingQuickly = ConsumeAsync(quick, quickReceived, cancellationToken);
-        await client.AppendToStreamAsync("orders-5", StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid"), CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("orders-5").AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid"), CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
         var held = await slow.Messages.OfType<PersistentSubscriptionMessage.Recorded>().FirstAsync(cancellationToken).ConfigureAwait(false);
         await UntilAsync(() => quickReceived.Count == 2, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"8. Connected a slow and a quick consumer, each holding one event, and appended three to orders-5: the slow one holds revision {held.Record.Revision} unacknowledged, and the quick one received and acknowledged revisions {string.Join(" and ", quickReceived.Select(message => message.Record.Revision))}.").ConfigureAwait(false);
@@ -100,7 +101,7 @@ public static class Scenario
 
         await quick.DisposeAsync().ConfigureAwait(false);
         await consumingQuickly.ConfigureAwait(false);
-        await client.DeletePersistentSubscriptionAsync(Category, SubscriptionName, cancellationToken).ConfigureAwait(false);
+        await billing.DeleteAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("10. The quick consumer left; deleted the persistent subscription.").ConfigureAwait(false);
 
         return new Report(

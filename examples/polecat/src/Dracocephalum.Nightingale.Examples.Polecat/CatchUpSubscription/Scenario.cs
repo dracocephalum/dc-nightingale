@@ -61,10 +61,10 @@ public static class Scenario
         var orders = "orders-" + suffix;
         var shipments = "shipments-" + suffix;
 
-        var appended = await client.AppendToStreamAsync(orders, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+        var appended = await client.GetStream(orders).AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended two events to {orders} before anyone subscribed; the last sits at position {appended.Sequence}.").ConfigureAwait(false);
 
-        await using var streamSubscription = client.SubscribeToStreamAsync(orders, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var streamSubscription = client.GetStream(orders).SubscribeAsync(StreamPosition.Start, cancellationToken: cancellationToken);
         var streamMessages = streamSubscription.Messages.GetAsyncEnumerator(cancellationToken);
         var confirmed = await streamSubscription.Confirmed.ConfigureAwait(false);
         var caughtUp = new List<string>();
@@ -72,14 +72,14 @@ public static class Scenario
         await output.WriteLineAsync($"4. Subscribed to {orders} from the start: confirmed with the stream's last, {confirmed.StreamLast?.Value}; caught up after {string.Join(", ", caughtUp)}; the stream's last, {caughtUpNote.StreamLast?.Value}.").ConfigureAwait(false);
 
         await ExampleMark.WaitUntilCoversAsync(client, appended.Sequence, cancellationToken).ConfigureAwait(false);
-        await using var allSubscription = client.SubscribeToAllAsync(StreamPosition.End, cancellationToken: cancellationToken);
+        await using var allSubscription = client.GetStream(StreamNames.All).SubscribeAsync(StreamPosition.End, cancellationToken: cancellationToken);
         var allMessages = allSubscription.Messages.GetAsyncEnumerator(cancellationToken);
         var allConfirmed = await allSubscription.Confirmed.ConfigureAwait(false);
         await ReadUntil<SubscriptionMessage.CaughtUp>(allMessages, []).ConfigureAwait(false);
         await output.WriteLineAsync($"5. Once the store's mark covered position {appended.Sequence}, subscribed to $all from the end: confirmed at position {allConfirmed.StreamLast?.Value}; nothing to catch up on.").ConfigureAwait(false);
 
-        await client.AppendToStreamAsync(orders, 1, [CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
-        await client.AppendToStreamAsync(shipments, StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream(orders).AppendAsync(1, [CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream(shipments).AppendAsync(StreamState.NoStream, [CreateEvent("shipment_dispatched")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"6. Appended one event to {orders} and one to {shipments} while both subscriptions were live.").ConfigureAwait(false);
 
         var live = new List<string>();
@@ -96,7 +96,7 @@ public static class Scenario
 
         // A filter keeps, of $all, the events whose stream name or type begins with a prefix;
         // the shipment's position is examined and not delivered, and a checkpoint carries it.
-        await using var filteredSubscription = client.SubscribeToAllAsync(StreamPosition.Start, EventTypeFilter.Prefix("order_"), checkpointInterval: 1, cancellationToken: cancellationToken);
+        await using var filteredSubscription = client.GetStream(StreamNames.All).SubscribeAsync(StreamPosition.Start, EventTypeFilter.Prefix("order_"), checkpointInterval: 1, cancellationToken: cancellationToken);
         var filteredMessages = filteredSubscription.Messages.GetAsyncEnumerator(cancellationToken);
         var filteredCaughtUp = new List<string>();
         StreamPosition? checkpointed = null;
@@ -121,9 +121,9 @@ public static class Scenario
         // A persistent persistent subscription takes the same filter, fixed when it is created; its checkpoint
         // advances over what the filter did not keep, so a consumer coming back reads nothing twice.
         const string name = "orders-only";
-        await client.CreatePersistentSubscriptionAsync(StreamNames.All, name, PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, Filter = StreamFilter.Prefix("orders-"), CheckpointUpperBound = 1, CheckpointLowerBound = 1 }, cancellationToken).ConfigureAwait(false);
+        await client.GetStream(StreamNames.All).GetPersistentSubscription(name).CreateAsync(PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, Filter = StreamFilter.Prefix("orders-"), CheckpointUpperBound = 1, CheckpointLowerBound = 1 }, cancellationToken).ConfigureAwait(false);
         var persistentDelivered = new List<string>();
-        await using (var persistentSubscription = await client.SubscribeToPersistentSubscriptionAsync(StreamNames.All, name, bufferSize: 5, cancellationToken).ConfigureAwait(false))
+        await using (var persistentSubscription = await client.GetStream(StreamNames.All).GetPersistentSubscription(name).ConnectAsync(bufferSize: 5, cancellationToken).ConfigureAwait(false))
         {
             var persistentMessages = persistentSubscription.GetAsyncEnumerator(cancellationToken);
             while (persistentDelivered.Count < 3 && await persistentMessages.MoveNextAsync().ConfigureAwait(false))
@@ -151,7 +151,7 @@ public static class Scenario
         var deadline = TimeProvider.System.GetUtcNow() + TimeSpan.FromSeconds(10);
         while (true)
         {
-            var info = await client.GetPersistentSubscriptionInfoAsync(StreamNames.All, name, cancellationToken).ConfigureAwait(false);
+            var info = await client.GetStream(StreamNames.All).GetPersistentSubscription(name).GetInfoAsync(cancellationToken).ConfigureAwait(false);
             if (info.Checkpoint >= expected || TimeProvider.System.GetUtcNow() > deadline)
             {
                 return info.Checkpoint;

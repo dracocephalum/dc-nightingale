@@ -28,7 +28,7 @@ public readonly record struct StreamState
     /// <summary>Gets the revision this state names, or <see langword="null"/> when it is one of the named states.</summary>
     public long? Revision => HasRevision ? _value : null;
 
-    /// <summary>A bare number as the revision a stream is expected at: <c>AppendToStreamAsync(stream, 4, events)</c>.</summary>
+    /// <summary>A bare number as the revision a stream is expected at: <c>stream.AppendAsync(4, events)</c>.</summary>
     /// <param name="revision">The zero-based revision. A named state is never written as a number: say <see cref="NoStream"/>, <see cref="Any"/> or <see cref="StreamExists"/>.</param>
     /// <exception cref="ArgumentOutOfRangeException">The revision is negative.</exception>
     public static implicit operator StreamState(long revision) => StreamRevision(revision);

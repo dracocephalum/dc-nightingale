@@ -51,17 +51,19 @@ public static class Scenario
         var client = connection.Client;
         const string stream = "orders-1";
         const string name = "billing";
+        var orders = client.GetStream(stream);
+        var billing = orders.GetPersistentSubscription(name);
 
-        await client.AppendToStreamAsync(stream, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid"), CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
+        await orders.AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid"), CreateEvent("order_shipped")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended three events to {stream}.").ConfigureAwait(false);
 
         var settings = PersistentSubscriptionSettings.Default with { Start = StreamPosition.Start, MaxRetryCount = 1, CheckpointUpperBound = 1, CheckpointLowerBound = 1 };
-        await client.CreatePersistentSubscriptionAsync(stream, name, settings, cancellationToken).ConfigureAwait(false);
+        await billing.CreateAsync(settings, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"4. Created the persistent subscription {name} over {stream} from its start, one retry before parking.").ConfigureAwait(false);
 
         var delivered = new List<string>();
         var retryOnRedelivery = -1;
-        await using (var subscription = await client.SubscribeToPersistentSubscriptionAsync(stream, name, bufferSize: 5, cancellationToken))
+        await using (var subscription = await billing.ConnectAsync(bufferSize: 5, cancellationToken))
         {
             var confirmed = await subscription.Confirmed.ConfigureAwait(false);
             await output.WriteLineAsync($"5. Consumer connected; the persistent subscription's checkpoint is {confirmed.Checkpoint}, nothing acknowledged yet.").ConfigureAwait(false);
@@ -99,17 +101,17 @@ public static class Scenario
         PersistentSubscriptionInfo info;
         int listed;
         IReadOnlyList<ParkedMessageInfo> parked;
-        await using (var subscription = await client.SubscribeToPersistentSubscriptionAsync(stream, name, bufferSize: 5, cancellationToken))
+        await using (var subscription = await billing.ConnectAsync(bufferSize: 5, cancellationToken))
         {
             checkpointOnReturn = (await subscription.Confirmed.ConfigureAwait(false)).Checkpoint;
             await output.WriteLineAsync($"7. A new consumer was confirmed at checkpoint {checkpointOnReturn}; everything is acknowledged or parked, so it waits.").ConfigureAwait(false);
 
-            info = await client.GetPersistentSubscriptionInfoAsync(stream, name, cancellationToken).ConfigureAwait(false);
+            info = await billing.GetInfoAsync(cancellationToken).ConfigureAwait(false);
             listed = (await client.ListPersistentSubscriptionsAsync(stream, cancellationToken).ConfigureAwait(false)).Count;
-            parked = await client.ListParkedMessagesAsync(stream, name, cancellationToken: cancellationToken).ConfigureAwait(false);
+            parked = await billing.ListParkedAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync($"8. Asked about the persistent subscription: running at {info.OwnerAddress}, checkpoint {info.Checkpoint} of {info.LastKnownPosition}, {info.ParkedCount} parked, {info.OutboxCount} on the outbox, {info.Live?.InFlightCount} in flight; the stream's listing holds {listed} persistent subscription. The parked message is revision {parked[0].Position}, redelivered {parked[0].RetryCount} time before it was parked: {parked[0].Reason}.").ConfigureAwait(false);
 
-            replayed = await client.ReplayParkedMessagesAsync(stream, name, position: 1, cancellationToken).ConfigureAwait(false);
+            replayed = await billing.ReplayParkedAsync(position: 1, cancellationToken).ConfigureAwait(false);
             var messages = subscription.GetAsyncEnumerator(cancellationToken);
             if (!await messages.MoveNextAsync().ConfigureAwait(false))
             {
@@ -122,7 +124,7 @@ public static class Scenario
             await output.WriteLineAsync($"9. Replayed the one parked message at revision 1 while the consumer was connected: {replayed} moved to the persistent subscription's outbox, and the consumer received the {replayedType} at once and acknowledged it.").ConfigureAwait(false);
         }
 
-        await client.DeletePersistentSubscriptionAsync(stream, name, cancellationToken).ConfigureAwait(false);
+        await billing.DeleteAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync("10. Deleted the persistent subscription.").ConfigureAwait(false);
 
         return new Report(delivered, retryOnRedelivery, replayed, replayedType, checkpointOnReturn, info, listed, parked);

@@ -25,7 +25,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var messages = new List<SubscriptionMessage>();
         await foreach (var message in subscription.Messages.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -43,7 +43,7 @@ public sealed class StreamSubscriptionTests
     }
 
     [Fact]
-    public async Task SubscribeToStreamAsync_ByOrdinal_ShouldSendTheNumberingAndKeepEachEventsOrdinal()
+    public async Task SubscribeAsync_ByOrdinal_ShouldSendTheNumberingAndKeepEachEventsOrdinal()
     {
         // Arrange
         var numbered = Recorded("orders-1", 0, 10);
@@ -56,7 +56,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("$ce-orders", StreamPosition.Ordinal.Start, TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream("$ce-orders").SubscribeAsync(StreamPosition.Ordinal.Start, cancellationToken: TestContext.Current.CancellationToken);
         var records = new List<EventRecord>();
         await foreach (var record in subscription.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -82,7 +82,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var revisions = new List<long>();
         await foreach (var record in subscription.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -94,14 +94,14 @@ public sealed class StreamSubscriptionTests
     }
 
     [Fact]
-    public async Task SubscribeToAllAsync_ShouldAskForAllFromTheEndAsASubscription()
+    public async Task SubscribeAsync_ToAll_ShouldAskForAllFromTheEndAsASubscription()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-2", StreamLast = 40, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToAllAsync(StreamPosition.End, cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream(StreamNames.All).SubscribeAsync(StreamPosition.End, cancellationToken: TestContext.Current.CancellationToken);
         var confirmed = await subscription.Confirmed;
 
         // Assert
@@ -113,7 +113,7 @@ public sealed class StreamSubscriptionTests
     }
 
     [Fact]
-    public async Task SubscribeToAllAsync_WithAFilter_ShouldSendItWithTheIntervalAndYieldTheCheckpoints()
+    public async Task SubscribeAsync_ToAllWithAFilter_ShouldSendItWithTheIntervalAndYieldTheCheckpoints()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
@@ -125,7 +125,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToAllAsync(StreamPosition.Start, EventTypeFilter.Prefix("Order"), checkpointInterval: 7, cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream(StreamNames.All).SubscribeAsync(StreamPosition.Start, EventTypeFilter.Prefix("Order"), checkpointInterval: 7, cancellationToken: TestContext.Current.CancellationToken);
         var messages = new List<SubscriptionMessage>();
         await foreach (var message in subscription.Messages.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -141,14 +141,14 @@ public sealed class StreamSubscriptionTests
     }
 
     [Fact]
-    public async Task ReadAllAsync_WithAFilter_ShouldSendIt()
+    public async Task ReadAsync_OfAllWithAFilter_ShouldSendIt()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Sequence } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var read = sut.ReadAllAsync(Direction.Backwards, StreamPosition.End, 5, StreamFilter.RegularExpression("^orders-"), TestContext.Current.CancellationToken);
+        await using var read = sut.GetStream(StreamNames.All).ReadAsync(Direction.Backwards, StreamPosition.End, 5, StreamFilter.RegularExpression("^orders-"), TestContext.Current.CancellationToken);
         await read.StreamRange;
 
         // Assert
@@ -158,14 +158,14 @@ public sealed class StreamSubscriptionTests
     }
 
     [Fact]
-    public async Task SubscribeToStreamAsync_WhenFromAPosition_ShouldSendItInclusive()
+    public async Task SubscribeAsync_WhenFromAPosition_ShouldSendItInclusive()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read([]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.From(7), cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.From(7), cancellationToken: TestContext.Current.CancellationToken);
         var delivered = 0;
         await foreach (var record in subscription.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -186,7 +186,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         var exception = await Should.ThrowAsync<RpcException>(() => subscription.Confirmed);
@@ -206,7 +206,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var messages = await subscription.Messages.ToListAsync(TestContext.Current.CancellationToken);
 
         // Assert
@@ -220,7 +220,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Confirmed = new SubscriptionConfirmed { SubscriptionId = "s-1", StreamLast = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } }]);
         await using var sut = new NightingaleClient(invoker);
-        var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await subscription.DisposeAsync();
 
         // Act & Assert
@@ -228,7 +228,7 @@ public sealed class StreamSubscriptionTests
     }
 
     [Fact]
-    public async Task ReadAllAsync_ShouldReadAllAndReportTheHead()
+    public async Task ReadAsync_OfAll_ShouldReadAllAndReportTheHead()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
@@ -240,7 +240,7 @@ public sealed class StreamSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var read = sut.ReadAllAsync(Direction.Forwards, StreamPosition.Start, 2, cancellationToken: TestContext.Current.CancellationToken);
+        await using var read = sut.GetStream(StreamNames.All).ReadAsync(Direction.Forwards, StreamPosition.Start, 2, cancellationToken: TestContext.Current.CancellationToken);
         var positions = new List<long>();
         await foreach (var record in read.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -265,7 +265,7 @@ public sealed class StreamSubscriptionTests
             new ReadResponse { Event = Recorded("orders-1", 1, 11) },
         ]);
         await using var sut = new NightingaleClient(invoker);
-        var subscription = sut.SubscribeToStreamAsync("orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        var subscription = sut.GetStream("orders-1").SubscribeAsync(StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await subscription.Confirmed;
 
         // Act & Assert: disposal stops the pump where it waits for the slot.
@@ -284,7 +284,7 @@ public sealed class StreamSubscriptionTests
             new ReadResponse { Event = Recorded("orders-1", 2, 12) },
         ]);
         await using var sut = new NightingaleClient(invoker);
-        var read = sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        var read = sut.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await read.StreamRange;
 
         // Act & Assert
@@ -304,14 +304,14 @@ public sealed class StreamSubscriptionTests
     };
 
     [Fact]
-    public async Task ReadStreamAsync_ShouldSendTheKindAsStatedAndTakeTheReadsKindFromTheAnswer()
+    public async Task ReadAsync_ShouldSendTheKindAsStatedAndTakeTheReadsKindFromTheAnswer()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } }]);
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using (var read = sut.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.From(0), cancellationToken: TestContext.Current.CancellationToken))
+        await using (var read = sut.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.From(0), cancellationToken: TestContext.Current.CancellationToken))
         {
             (await read.StreamRange).ShouldBe(StreamRange.From(StreamPositionKind.Revision, 0, 0));
         }

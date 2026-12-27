@@ -25,7 +25,7 @@ public static class ExampleMark
         {
             // Consumed to its end, so the server completes the call itself.
             StreamRange? head;
-            await using (var read = client.ReadAllAsync(Direction.Backwards, StreamPosition.End, maxCount: 1, cancellationToken: cancellationToken))
+            await using (var read = client.GetStream(StreamNames.All).ReadAsync(Direction.Backwards, StreamPosition.End, maxCount: 1, cancellationToken: cancellationToken))
             {
                 head = await read.StreamRange.ConfigureAwait(false);
                 await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))

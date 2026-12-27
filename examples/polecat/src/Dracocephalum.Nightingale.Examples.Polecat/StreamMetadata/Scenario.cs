@@ -59,24 +59,25 @@ public static class Scenario
         await using var connection = run.Server.Connect(tenant);
         var client = connection.Client;
         const string stream = "orders-1";
+        var orders = client.GetStream(stream);
 
         var retention = new Nightingale.StreamMetadata { MaxAge = TimeSpan.FromDays(30), Custom = new JsonObject { ["owner"] = "billing" } };
-        var first = await client.SetStreamMetadataAsync(stream, StreamState.NoStream, retention, cancellationToken).ConfigureAwait(false);
+        var first = await orders.SetMetadataAsync(StreamState.NoStream, retention, cancellationToken).ConfigureAwait(false);
         ReadState beforeAppend;
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = orders.ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             beforeAppend = await read.ReadState.ConfigureAwait(false);
         }
 
         await output.WriteLineAsync($"2. Set {stream}'s metadata before its first event: a 30-day $maxAge and an owner of the application's; the metadata stream $${stream} is at revision {first.Revision}, and {stream} itself still reads as {beforeAppend}.").ConfigureAwait(false);
 
-        await client.AppendToStreamAsync(stream, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
+        await orders.AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid")], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"3. Appended two events to {stream}; the metadata stream's revision and the stream's are counted apart.").ConfigureAwait(false);
 
         long conflictActual;
         try
         {
-            await client.SetStreamMetadataAsync(stream, StreamState.NoStream, new Nightingale.StreamMetadata { MaxCount = 1 }, cancellationToken).ConfigureAwait(false);
+            await orders.SetMetadataAsync(StreamState.NoStream, new Nightingale.StreamMetadata { MaxCount = 1 }, cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException("A set expecting no metadata was accepted over existing metadata.");
         }
         catch (RevisionConflictException conflict)
@@ -85,12 +86,12 @@ public static class Scenario
             await output.WriteLineAsync($"4. A set expecting no metadata was refused: {conflict.Stream} is at revision {conflictActual}.").ConfigureAwait(false);
         }
 
-        var second = await client.SetStreamMetadataAsync(stream, first.Revision, retention with { MaxCount = 10 }, cancellationToken).ConfigureAwait(false);
-        var final = await client.GetStreamMetadataAsync(stream, cancellationToken).ConfigureAwait(false);
+        var second = await orders.SetMetadataAsync(first.Revision, retention with { MaxCount = 10 }, cancellationToken).ConfigureAwait(false);
+        var final = await orders.GetMetadataAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"5. Set it again expecting revision {first.Revision}, adding a $maxCount of 10; read back at revision {final.ExpectedState}: $maxAge {final.Metadata.MaxAge?.TotalDays} days, $maxCount {final.Metadata.MaxCount}, owner {final.Metadata.Custom?["owner"]}.").ConfigureAwait(false);
 
         var history = new List<string>();
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, StreamNames.ToMetadataStream(stream), StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = client.GetStream(StreamNames.ToMetadataStream(stream)).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
@@ -100,7 +101,7 @@ public static class Scenario
 
         await output.WriteLineAsync($"6. Read $${stream} as a stream: {history.Count} events, {string.Join(", ", history)}, the history of who changed the stream's retention.").ConfigureAwait(false);
 
-        var aclRefusal = await CaptureFailureAsync(() => client.SetStreamMetadataAsync(stream, StreamState.Any, new Nightingale.StreamMetadata { Custom = new JsonObject { ["$acl"] = new JsonObject { ["$r"] = "$all" } } }, cancellationToken)).ConfigureAwait(false);
+        var aclRefusal = await CaptureFailureAsync(() => orders.SetMetadataAsync(StreamState.Any, new Nightingale.StreamMetadata { Custom = new JsonObject { ["$acl"] = new JsonObject { ["$r"] = "$all" } } }, cancellationToken)).ConfigureAwait(false);
         await output.WriteLineAsync($"7. A set carrying $acl was refused with {aclRefusal}: this server does not enforce stream access control lists, and does not store one as if it did.").ConfigureAwait(false);
 
         await ExampleMark.WaitUntilCoversAsync(client, second.Sequence, cancellationToken).ConfigureAwait(false);
@@ -110,10 +111,10 @@ public static class Scenario
         await output.WriteLineAsync($"8. The tenant's $all holds {all} events, the metadata events among them; $de, the data events, holds {dataEvents}; $mde, the metadata events, holds {metadataEvents}.").ConfigureAwait(false);
 
         const string trimmed = "orders-2";
-        await client.AppendToStreamAsync(trimmed, StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid"), CreateEvent("order_packed"), CreateEvent("order_shipped"), CreateEvent("order_delivered")], cancellationToken).ConfigureAwait(false);
-        var trim = await client.SetStreamMetadataAsync(trimmed, StreamState.NoStream, new Nightingale.StreamMetadata { MaxCount = 2 }, cancellationToken).ConfigureAwait(false);
+        await client.GetStream(trimmed).AppendAsync(StreamState.NoStream, [CreateEvent("order_placed"), CreateEvent("order_paid"), CreateEvent("order_packed"), CreateEvent("order_shipped"), CreateEvent("order_delivered")], cancellationToken).ConfigureAwait(false);
+        var trim = await client.GetStream(trimmed).SetMetadataAsync(StreamState.NoStream, new Nightingale.StreamMetadata { MaxCount = 2 }, cancellationToken).ConfigureAwait(false);
         var kept = new List<long>();
-        await using (var read = client.ReadStreamAsync(Direction.Forwards, trimmed, StreamPosition.Start, cancellationToken: cancellationToken))
+        await using (var read = client.GetStream(trimmed).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken))
         {
             await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
             {
@@ -131,7 +132,7 @@ public static class Scenario
     private static async Task<int> CountAsync(NightingaleClient client, string stream, CancellationToken cancellationToken)
     {
         var count = 0;
-        await using var read = client.ReadStreamAsync(Direction.Forwards, stream, StreamPosition.Start, cancellationToken: cancellationToken);
+        await using var read = client.GetStream(stream).ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: cancellationToken);
         await foreach (var record in read.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             _ = record;

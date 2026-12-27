@@ -12,7 +12,7 @@ public sealed class ReadStreamResultTests
     private static readonly DateTimeOffset At = new(2026, 9, 20, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task ReadStreamAsync_ShouldAskForTheStreamInTheDirectionAndYieldTheEventsAfterTheHead()
+    public async Task ReadAsync_ShouldAskForTheStreamInTheDirectionAndYieldTheEventsAfterTheHead()
     {
         // Arrange
         var (invoker, request) = FakeStreamsCall.Read(
@@ -24,7 +24,7 @@ public sealed class ReadStreamResultTests
         await using var client = new NightingaleClient(invoker);
 
         // Act
-        await using var sut = client.ReadStreamAsync(Direction.Backwards, "orders-1", StreamPosition.End, 2, cancellationToken: TestContext.Current.CancellationToken);
+        await using var sut = client.GetStream("orders-1").ReadAsync(Direction.Backwards, StreamPosition.End, 2, cancellationToken: TestContext.Current.CancellationToken);
         var revisions = new List<long>();
         await foreach (var record in sut.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -41,14 +41,14 @@ public sealed class ReadStreamResultTests
     }
 
     [Fact]
-    public async Task ReadStreamAsync_WhenTheStreamIsNotFound_ShouldSaySoAndThrowOnlyWhenEnumerated()
+    public async Task ReadAsync_WhenTheStreamIsNotFound_ShouldSaySoAndThrowOnlyWhenEnumerated()
     {
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { StreamNotFound = new StreamNotFound() }]);
         await using var client = new NightingaleClient(invoker);
 
         // Act
-        await using var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var sut = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var state = await sut.ReadState;
         var head = await sut.StreamRange;
         var thrown = await Should.ThrowAsync<StreamNotFoundException>(async () => await sut.FirstAsync(TestContext.Current.CancellationToken));
@@ -60,14 +60,14 @@ public sealed class ReadStreamResultTests
     }
 
     [Fact]
-    public async Task ReadStreamAsync_WhenTheServerRefusesWithAReason_ShouldFaultTheStateTheHeadAndTheEnumeration()
+    public async Task ReadAsync_WhenTheServerRefusesWithAReason_ShouldFaultTheStateTheHeadAndTheEnumeration()
     {
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read([], FakeUnaryCall.Failure(StatusCode.FailedPrecondition, "STREAM_DELETED", ("stream", "orders-1")));
         await using var client = new NightingaleClient(invoker);
 
         // Act
-        await using var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var sut = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         (await Should.ThrowAsync<StreamDeletedException>(() => sut.ReadState)).Stream.ShouldBe("orders-1");
@@ -76,7 +76,7 @@ public sealed class ReadStreamResultTests
     }
 
     [Fact]
-    public async Task ReadStreamAsync_WhenTheServerFailsPartWay_ShouldYieldWhatCameAndThenThrowTheReason()
+    public async Task ReadAsync_WhenTheServerFailsPartWay_ShouldYieldWhatCameAndThenThrowTheReason()
     {
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read(
@@ -86,7 +86,7 @@ public sealed class ReadStreamResultTests
             ],
             FakeUnaryCall.Failure(StatusCode.FailedPrecondition, "STREAM_DELETED", ("stream", "orders-1")));
         await using var client = new NightingaleClient(invoker);
-        await using var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var sut = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var revisions = new List<long>();
 
         // Act
@@ -104,14 +104,14 @@ public sealed class ReadStreamResultTests
     }
 
     [Fact]
-    public async Task ReadStreamAsync_WhenTheReadEndsBeforeAFirstMessage_ShouldFaultAndNotLeaveTheConsumerWaiting()
+    public async Task ReadAsync_WhenTheReadEndsBeforeAFirstMessage_ShouldFaultAndNotLeaveTheConsumerWaiting()
     {
         // Arrange: a server that breaks the contract, ending the call having said nothing.
         var (invoker, _) = FakeStreamsCall.Read([]);
         await using var client = new NightingaleClient(invoker);
 
         // Act
-        await using var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var sut = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
 
         // Assert
         await Should.ThrowAsync<InvalidOperationException>(() => sut.ReadState);
@@ -119,7 +119,7 @@ public sealed class ReadStreamResultTests
     }
 
     [Fact]
-    public async Task ReadStreamAsync_WhenTheServerSendsSomethingAReadDoesNotCarry_ShouldPassOverIt()
+    public async Task ReadAsync_WhenTheServerSendsSomethingAReadDoesNotCarry_ShouldPassOverIt()
     {
         // Arrange: a message with no content this build knows, as a newer server might send.
         var (invoker, _) = FakeStreamsCall.Read(
@@ -131,7 +131,7 @@ public sealed class ReadStreamResultTests
         await using var client = new NightingaleClient(invoker);
 
         // Act
-        await using var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        await using var sut = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         var records = await sut.ToListAsync(TestContext.Current.CancellationToken);
 
         // Assert
@@ -144,7 +144,7 @@ public sealed class ReadStreamResultTests
         // Arrange
         var (invoker, _) = FakeStreamsCall.Read([new ReadResponse { Range = new Protocols.Grpc.V1.StreamRange { First = 0, Last = 0, StreamPositionKind = Protocols.Grpc.V1.StreamPositionKind.Revision } }]);
         await using var client = new NightingaleClient(invoker);
-        var sut = client.ReadStreamAsync(Direction.Forwards, "orders-1", StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
+        var sut = client.GetStream("orders-1").ReadAsync(Direction.Forwards, StreamPosition.Start, cancellationToken: TestContext.Current.CancellationToken);
         await sut.DisposeAsync();
 
         // Act & Assert

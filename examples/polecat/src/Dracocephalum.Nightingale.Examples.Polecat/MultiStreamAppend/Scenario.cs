@@ -66,7 +66,7 @@ public static class Scenario
         var stale = await RefuseAsync(client, CreateTransfer(20, 0), notFrozen, cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"4. Sent a second transfer, of 20, decided on the revisions read before the first, both accounts at 0: refused for {string.Join(" and ", stale)}, every stream that had moved on, and nothing was written.").ConfigureAwait(false);
 
-        await client.AppendToStreamAsync("freeze-alice", StreamState.NoStream, [CreateEvent("account_frozen", "{\"reason\":\"review\"}")], cancellationToken).ConfigureAwait(false);
+        await client.GetStream("freeze-alice").AppendAsync(StreamState.NoStream, [CreateEvent("account_frozen", "{\"reason\":\"review\"}")], cancellationToken).ConfigureAwait(false);
         var frozen = (await RefuseAsync(client, CreateTransfer(10, 1), notFrozen, cancellationToken).ConfigureAwait(false)).Single();
         await output.WriteLineAsync($"5. Froze alice's account, then sent the next transfer on current revisions: refused for {frozen}, the check, numbered after the two appends.").ConfigureAwait(false);
 
@@ -77,7 +77,7 @@ public static class Scenario
             ],
             cancellationToken: cancellationToken).ConfigureAwait(false);
         var withMetadataText = withMetadata.Select(result => $"{result.Stream}:{result.Revision}").ToList();
-        var metadata = await client.GetStreamMetadataAsync("account-carol", cancellationToken).ConfigureAwait(false);
+        var metadata = await client.GetStream("account-carol").GetMetadataAsync(cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync($"6. Opened carol's account and set its metadata in one commit: {string.Join(", ", withMetadataText)}; its $maxCount reads back as {metadata.Metadata.MaxCount}.").ConfigureAwait(false);
 
         string resetRefusal;

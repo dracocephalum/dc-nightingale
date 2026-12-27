@@ -1007,12 +1007,12 @@ top of it, and before a first release, after which a rename costs an alias.
 
 ## A client for each stream, in place of the flat calls
 
-The client has one class of two dozen methods, and fifteen of them take the
+The client had one class of two dozen methods, and fifteen of them took the
 stream as a string: `ReadStreamAsync(direction, stream, from)`,
 `AppendToStreamAsync(stream, ...)`, and five calls about a persistent
-subscription's parked messages that each repeat the stream and the
-subscription. That shape is the reference client's, taken to build quickly. It
-is replaced by a client for the stream itself, got once and then worked with,
+subscription's parked messages that each repeated the stream and the
+subscription. That shape was the reference client's, taken to build quickly. It
+is replaced, in the code already, by a client for the stream itself, got once and then worked with,
 as a file is opened and then read.
 
 This changes a goal: `VARIANCES.md` opens by saying the client keeps the
@@ -1135,7 +1135,10 @@ the reference's protocol is not touched by any of it.
   append, metadata, reset, archive and delete; `GetPersistentSubscription(name)`
   and `PersistentSubscriptionClient`, with create, update, delete, its
   description, a consumer's connection, and its parked messages and outbox.
-  The flat calls of the same go through them until they are removed.
+  The flat calls are gone, and the examples and the tests use the new shape
+  (`VARIANCES.md`, *The client has a client for each stream*). Left to build
+  of this entry: `GetCapabilitiesAsync()` and the `IfNotExists` and
+  `IfExists` pair.
 - **The server's reason for an operation a stream does not take is
   `STREAM_OPERATION_NOT_SUPPORTED`**, with the stream and the operation,
   which the client gives as a `NotSupportedException`. Built: the server

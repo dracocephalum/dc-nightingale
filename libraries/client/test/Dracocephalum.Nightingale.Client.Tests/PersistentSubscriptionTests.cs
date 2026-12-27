@@ -28,7 +28,7 @@ public sealed class PersistentSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = await sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", 7, TestContext.Current.CancellationToken);
+        await using var subscription = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ConnectAsync(7, TestContext.Current.CancellationToken);
         var delivered = new List<PersistentSubscriptionMessage.Recorded>();
         await foreach (var message in subscription.WithCancellation(TestContext.Current.CancellationToken))
         {
@@ -59,7 +59,7 @@ public sealed class PersistentSubscriptionTests
             ended.Task));
         writer.Completed = ended.SetResult;
         await using var sut = new NightingaleClient(invoker);
-        var subscription = await sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", 7, TestContext.Current.CancellationToken);
+        var subscription = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ConnectAsync(7, TestContext.Current.CancellationToken);
         var first = await subscription.Messages.OfType<PersistentSubscriptionMessage.Recorded>().FirstAsync(TestContext.Current.CancellationToken);
 
         // Act
@@ -80,7 +80,7 @@ public sealed class PersistentSubscriptionTests
         // Arrange
         var (invoker, requests) = DuplexRead([new PersistentReadResponse { Confirmed = new PersistentSubscriptionConfirmed { SubscriptionId = "p-1" } }]);
         await using var sut = new NightingaleClient(invoker);
-        await using var subscription = await sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ConnectAsync(cancellationToken: TestContext.Current.CancellationToken);
         var id = Guid.NewGuid();
 
         // Act
@@ -106,7 +106,7 @@ public sealed class PersistentSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        await using var subscription = await sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ConnectAsync(cancellationToken: TestContext.Current.CancellationToken);
         var messages = await subscription.Messages.ToListAsync(TestContext.Current.CancellationToken);
 
         // Assert
@@ -122,7 +122,7 @@ public sealed class PersistentSubscriptionTests
         await using var sut = new NightingaleClient(invoker);
 
         // Act
-        var exception = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(() => sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken));
+        var exception = await Should.ThrowAsync<PersistentSubscriptionOwnedElsewhereException>(() => sut.GetStream("orders-1").GetPersistentSubscription("billing").ConnectAsync(cancellationToken: TestContext.Current.CancellationToken));
 
         // Assert
         exception.Owner.ShouldBe("node-2");
@@ -144,7 +144,7 @@ public sealed class PersistentSubscriptionTests
         });
 
         // Act
-        await using var subscription = await sut.SubscribeToPersistentSubscriptionAsync("orders-1", "billing", cancellationToken: TestContext.Current.CancellationToken);
+        await using var subscription = await sut.GetStream("orders-1").GetPersistentSubscription("billing").ConnectAsync(cancellationToken: TestContext.Current.CancellationToken);
         var confirmed = await subscription.Confirmed;
 
         // Assert
