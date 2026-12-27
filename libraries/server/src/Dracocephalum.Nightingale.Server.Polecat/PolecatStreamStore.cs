@@ -188,7 +188,7 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         {
             // The store's columns hold so many bytes of the encoded text, and the database is what
             // measures: it refuses the write, names the column, and nothing is stored cut short.
-            throw new ValueTooLongException(exception.DescribeColumn(), exception);
+            throw ToValueTooLong(exception, stream);
         }
 
         // Committed, so the tail finds the rows the moment it looks; an append resolved as a
@@ -485,6 +485,13 @@ internal sealed partial class PolecatStreamStore(IDocumentStore store, string? t
         AppendAsync(StreamNames.ToMetadataStream(stream), expected, ToMetadataEvents(bodies), cancellationToken);
 
     /// <summary>The expected state of a stream found at a revision: that revision, or no stream when none was found.</summary>
+    // What the database refused as too long, with the stream's name where that is what it was.
+    private static ValueTooLongException ToValueTooLong(SqlException exception, string stream)
+    {
+        var what = exception.DescribeColumn();
+        return what == ValueTooLongException.StreamName ? new ValueTooLongException(what, stream, exception) : new ValueTooLongException(what, exception);
+    }
+
     private static StreamState ToExpected(long? revision) => revision is { } found ? StreamState.StreamRevision(found) : StreamState.NoStream;
 
     /// <summary>The expected state against a stream's last revision, none when it has no events.</summary>

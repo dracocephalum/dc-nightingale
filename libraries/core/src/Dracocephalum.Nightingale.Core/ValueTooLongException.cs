@@ -19,8 +19,24 @@ public sealed class ValueTooLongException : ArgumentException
         What = what;
     }
 
+    /// <summary>Initializes a new instance of the <see cref="ValueTooLongException"/> class for a stream name that was too long.</summary>
+    /// <param name="what">What was too long, as a caller would call it: <see cref="StreamName"/>.</param>
+    /// <param name="stream">The stream name that was too long.</param>
+    /// <param name="innerException">What the store said.</param>
+    public ValueTooLongException(string what, string stream, Exception? innerException = null)
+        : this(what, innerException)
+    {
+        Stream = stream ?? string.Empty;
+    }
+
     /// <summary>Gets what was too long.</summary>
     public string What { get; }
+
+    /// <summary>
+    /// Gets the stream name that was too long, where a stream name is what was too long and the
+    /// store could tell which; empty otherwise.
+    /// </summary>
+    public string Stream { get; } = string.Empty;
 
     /// <summary>What a too-long stream name is called.</summary>
     public const string StreamName = "stream name";

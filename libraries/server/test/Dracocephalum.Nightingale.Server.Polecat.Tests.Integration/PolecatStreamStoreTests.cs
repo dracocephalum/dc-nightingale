@@ -37,6 +37,8 @@ public sealed class PolecatStreamStoreTests(SqlServerTestDatabase database)
         stored.Revision.ShouldBe(0);
         stream.What.ShouldBe(ValueTooLongException.StreamName);
         bytes.What.ShouldBe(ValueTooLongException.StreamName);
+        (stream.Stream, bytes.Stream).ShouldBe((tooLong, tooManyBytes));
+        type.Stream.ShouldBeEmpty();
         type.What.ShouldBe("event type");
         (await sut.ReadAsync(tooLong, Direction.Forwards, null, 1, TestContext.Current.CancellationToken)).ShouldBeNull();
     }

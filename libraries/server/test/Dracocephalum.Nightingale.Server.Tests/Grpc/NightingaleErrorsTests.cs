@@ -113,4 +113,62 @@ public sealed class NightingaleErrorsTests
         said.Select(conflict => (conflict.Index, conflict.Stream, conflict.HasActualRevision)).ShouldBe([(0, "orders-1", true), (1, "ledger-1", false)]);
         said[0].ActualRevision.ShouldBe(5);
     }
+
+    [Fact]
+    public void TryTranslate_WhenTheStoreRefusesAWrite_ShouldGiveTheReasonEachRefusalPromises()
+    {
+        // Act
+        NightingaleErrors.TryTranslate(new RevisionConflictException("orders-1", StreamState.StreamRevision(3), 5), out var conflict).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(new StreamConflictsException([new StreamConflict(0, "orders-1", StreamState.NoStream, 2)]), out var conflicts).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(new StreamDeletedException("orders-1"), out var deleted).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(new StreamNotFoundException("orders-1"), out var missing).ShouldBeTrue();
+
+        // Assert
+        ReasonOf(conflict).ShouldBe("REVISION_CONFLICT");
+        ReasonOf(conflicts).ShouldBe("STREAM_CONFLICTS");
+        ReasonOf(deleted).ShouldBe("STREAM_DELETED");
+        ReasonOf(missing).ShouldBe("STREAM_NOT_FOUND");
+        deleted!.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["stream"].ShouldBe("orders-1");
+        missing!.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["stream"].ShouldBe("orders-1");
+    }
+
+    [Fact]
+    public void TryTranslate_WhenAnAppendIsTooLargeForTheStore_ShouldGiveTheStoresOwnLimitAndNotTakeItForAnArgument()
+    {
+        // Act: the refusal is an ArgumentException, which the table's row for an argument would take.
+        var translated = NightingaleErrors.TryTranslate(new AppendSizeExceededException("orders-1", 100), out var status);
+
+        // Assert
+        translated.ShouldBeTrue();
+        ReasonOf(status).ShouldBe("APPEND_SIZE_EXCEEDED");
+        status!.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["limit"].ShouldBe("100");
+    }
+
+    [Fact]
+    public void TryTranslate_WhenAStreamNameIsTooLong_ShouldRefuseTheNameWhereTheStoreSaysWhichAndTheArgumentWhereItDoesNot()
+    {
+        // Act
+        NightingaleErrors.TryTranslate(new ValueTooLongException(ValueTooLongException.StreamName, "orders-1"), out var named).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(new ValueTooLongException(ValueTooLongException.StreamName), out var unnamed).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(new ValueTooLongException("event type", "orders-1"), out var type).ShouldBeTrue();
+
+        // Assert
+        ReasonOf(named).ShouldBe("INVALID_STREAM_NAME");
+        named!.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["stream"].ShouldBe("orders-1");
+        ReasonOf(unnamed).ShouldBe("INVALID_ARGUMENT");
+        ReasonOf(type).ShouldBe("INVALID_ARGUMENT");
+    }
+
+    [Fact]
+    public void TryTranslate_WhenTheServerItselfPassedANull_ShouldNotCallItTheCallersArgument()
+    {
+        // Act
+        var translated = NightingaleErrors.TryTranslate(new ArgumentNullException("store"), out var status);
+
+        // Assert
+        translated.ShouldBeFalse();
+        status.ShouldBeNull();
+    }
+
+    private static string? ReasonOf(RpcException? status) => status?.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason;
 }

@@ -43,6 +43,27 @@ public sealed class AppendToStreamsTests(SqlServerTestDatabase database)
     }
 
     [Fact]
+    public async Task AppendToStreams_WhenAStreamNameIsLongerThanTheStoreHolds_ShouldNameThatStreamAndWriteNothing()
+    {
+        // Arrange: the database says which column was too small and not which row, so the stream
+        // named is the longest of those written.
+        var sut = database.Store;
+        var fits = NewName("orders");
+        var tooLong = NewName("payments") + "-" + new string('a', 250);
+
+        // Act
+        var refusal = await Should.ThrowAsync<ValueTooLongException>(() => sut.AppendToStreamsAsync(
+            [new StreamAppend.OfEvents(fits, StreamState.NoStream, [TestEvents.Event()]), new StreamAppend.OfEvents(tooLong, StreamState.NoStream, [TestEvents.Event()])],
+            [],
+            TestContext.Current.CancellationToken));
+
+        // Assert
+        refusal.What.ShouldBe(ValueTooLongException.StreamName);
+        refusal.Stream.ShouldBe(tooLong);
+        (await sut.ReadAsync(fits, Direction.Forwards, null, 1, TestContext.Current.CancellationToken)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task AppendToStreams_WithMoreEventsInEachStreamThanOneCommandOfTheStoreHolds_ShouldCommitThemAll()
     {
         // Arrange: two streams, each of more events than the database's 2100 parameters in a
