@@ -31,6 +31,7 @@ The repository's own documents sit at the root, each answering one question.
 | [`GLOSSARY.md`](GLOSSARY.md) | what a term means here |
 | [`VARIANCES.md`](VARIANCES.md) | where the behaviour differs from the reference event store on purpose, and why |
 | [`PLANNED.md`](PLANNED.md) | what is deferred, with its approach decided |
+| [`IDEAS.md`](IDEAS.md) | what might be worth doing, with nothing decided |
 | [`UNSUPPORTED.md`](UNSUPPORTED.md) | what was weighed and set aside, and what would make it worth doing |
 | [`UPSTREAM.md`](UPSTREAM.md) | what only the store's maintainers can change, and the workaround meanwhile |
 | [`TODO.md`](TODO.md) | what is owed soon |
