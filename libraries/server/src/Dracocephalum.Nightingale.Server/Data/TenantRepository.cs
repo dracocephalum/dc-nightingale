@@ -68,7 +68,7 @@ internal sealed class TenantRepository(IDbContextFactory<NightingaleDbContext> c
         {
             if (await context.Tenants.AnyAsync(row => row.Name == name && row.Id != id, cancellationToken).ConfigureAwait(false))
             {
-                throw new TenantExistsException($"A tenant named '{name}' exists.");
+                throw TenantExistsException.ForName(name);
             }
 
             tenant.Name = name;
@@ -86,7 +86,7 @@ internal sealed class TenantRepository(IDbContextFactory<NightingaleDbContext> c
         }
         catch (DbUpdateException exception)
         {
-            throw new TenantExistsException($"A tenant named '{name}' exists.", exception);
+            throw TenantExistsException.ForName(name ?? tenant.Name, exception);
         }
 
         return tenant;

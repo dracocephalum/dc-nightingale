@@ -68,7 +68,7 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
         // The store reads an empty id as "make it global" and null as "keep".
         Guid? tenant = changes.Tenant is { } change ? change.TenantId ?? Guid.Empty : null;
         var updated = await credentials.UpdateAsync(row.Id, changes.Role, tenant, changes.Disabled, null, cancellationToken).ConfigureAwait(false)
-            ?? throw new CredentialNotFoundException($"No credential named '{name}'.");
+            ?? throw CredentialNotFoundException.ForName(name);
         basic?.Forget(updated.Name);
         return updated;
     }
@@ -85,7 +85,7 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
         var row = await FindManagedAsync(call.Principal, name, cancellationToken).ConfigureAwait(false);
         RequirePassword(password);
         var updated = await credentials.UpdateAsync(row.Id, null, null, null, hasher.Hash(password), cancellationToken).ConfigureAwait(false)
-            ?? throw new CredentialNotFoundException($"No credential named '{name}'.");
+            ?? throw CredentialNotFoundException.ForName(name);
         basic?.Forget(updated.Name);
         return updated;
     }
@@ -101,7 +101,7 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
         var row = await FindManagedAsync(call.Principal, name, cancellationToken).ConfigureAwait(false);
         if (!await credentials.DeleteAsync(row.Id, cancellationToken).ConfigureAwait(false))
         {
-            throw new CredentialNotFoundException($"No credential named '{name}'.");
+            throw CredentialNotFoundException.ForName(name);
         }
 
         basic?.Forget(row.Name);
@@ -180,7 +180,7 @@ internal sealed class CredentialManager(ICredentialRepository credentials, Passw
         var row = await credentials.FindAsync(name, cancellationToken).ConfigureAwait(false);
         if (row is null || (caller.TenantId is { } own && row.TenantId != own))
         {
-            throw new CredentialNotFoundException($"No credential named '{name}'.");
+            throw CredentialNotFoundException.ForName(name);
         }
 
         return row;

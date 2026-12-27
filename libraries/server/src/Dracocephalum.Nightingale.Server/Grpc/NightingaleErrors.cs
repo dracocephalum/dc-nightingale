@@ -296,6 +296,11 @@ internal static class NightingaleErrors
 
             ConsumerLimitReachedException { Limit: { } limit } full => ConsumerLimitReached(full.Stream, full.PersistentSubscription, limit),
 
+            // What the managers of credentials and tenants refuse, each by the name it is about.
+            CredentialExistsException exists => CredentialExists(exists.Name),
+            CredentialNotFoundException missing => CredentialNotFound(missing.Name),
+            TenantExistsException exists => TenantExists(exists.Name),
+
             // What a running persistent subscription ends its consumers with when its settings change under them.
             PersistentSubscriptionUpdatedException updated => PersistentSubscriptionUpdated(updated.Stream, updated.PersistentSubscription),
 

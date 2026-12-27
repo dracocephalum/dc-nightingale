@@ -170,5 +170,19 @@ public sealed class NightingaleErrorsTests
         status.ShouldBeNull();
     }
 
+    [Fact]
+    public void TryTranslate_WhenACredentialOrATenantIsRefusedByName_ShouldGiveTheReasonAndTheName()
+    {
+        // Act
+        NightingaleErrors.TryTranslate(CredentialExistsException.ForName("reader"), out var exists).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(CredentialNotFoundException.ForName("reader"), out var missing).ShouldBeTrue();
+        NightingaleErrors.TryTranslate(TenantExistsException.ForName("billing"), out var taken).ShouldBeTrue();
+
+        // Assert
+        (ReasonOf(exists), exists!.StatusCode, exists.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["name"]).ShouldBe(("CREDENTIAL_EXISTS", StatusCode.AlreadyExists, "reader"));
+        (ReasonOf(missing), missing!.StatusCode, missing.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["name"]).ShouldBe(("CREDENTIAL_NOT_FOUND", StatusCode.NotFound, "reader"));
+        (ReasonOf(taken), taken!.StatusCode, taken.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata["name"]).ShouldBe(("TENANT_EXISTS", StatusCode.AlreadyExists, "billing"));
+    }
+
     private static string? ReasonOf(RpcException? status) => status?.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Reason;
 }

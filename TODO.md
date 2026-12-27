@@ -109,13 +109,6 @@ done: one place in the server that judges a stream's name
 manager that holds the rules of persistent subscriptions, a consumer's
 connection among them.
 
-- **Three refusals are still mapped to their status by hand.**
-  `ErrorInterceptor` applies `NightingaleErrors.TryTranslate` to every call,
-  and the table has what the store refuses of a write. A credential that
-  exists, a credential that is not found and a tenant that exists are still
-  caught in their two services, which add the name the exception lacks. Close
-  by: the name on each of the three exceptions and a row for each; the
-  catches left are then those that give a parser's failure its message.
 - **The server reads a stream by its shape in six places.** Plain, `$all`,
   virtual and by ordinal are told apart in the bounded reads, the subscription
   loops, the catch-up subscription, the persistent subscription's runtime and

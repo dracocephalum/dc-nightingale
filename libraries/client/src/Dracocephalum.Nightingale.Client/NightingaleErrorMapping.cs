@@ -74,9 +74,9 @@ internal static class NightingaleErrorMapping
             ErrorReason.AuthenticationFailed => new AuthenticationFailedException(exception.Status.Detail),
             ErrorReason.AccessDenied => Enum.TryParse<CredentialRole>(info.GetText("required"), true, out var required) ? new AccessDeniedException(exception.Status.Detail, required) : new AccessDeniedException(exception.Status.Detail),
             ErrorReason.TenantNotFound => new TenantNotFoundException(Guid.TryParse(info.GetText("tenant"), out var missing) ? missing : null),
-            ErrorReason.CredentialExists => new CredentialExistsException(exception.Status.Detail),
-            ErrorReason.CredentialNotFound => new CredentialNotFoundException(exception.Status.Detail),
-            ErrorReason.TenantExists => new TenantExistsException(exception.Status.Detail),
+            ErrorReason.CredentialExists => info.GetText("name") is { Length: > 0 } existing ? CredentialExistsException.ForName(existing) : new CredentialExistsException(exception.Status.Detail),
+            ErrorReason.CredentialNotFound => info.GetText("name") is { Length: > 0 } missing ? CredentialNotFoundException.ForName(missing) : new CredentialNotFoundException(exception.Status.Detail),
+            ErrorReason.TenantExists => info.GetText("name") is { Length: > 0 } taken ? TenantExistsException.ForName(taken) : new TenantExistsException(exception.Status.Detail),
             ErrorReason.TenantDisabled => new TenantDisabledException(Guid.TryParse(info.GetText("tenant"), out var disabled) ? disabled : Guid.Empty),
 
             // What a stream of that name never takes, as a stream that cannot be written to says it.
