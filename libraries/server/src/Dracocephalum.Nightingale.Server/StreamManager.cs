@@ -283,8 +283,9 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
         var scope = await call.AuthorizeAsync(Permission.ReadEvents, cancellationToken).ConfigureAwait(false);
         var store = stores.GetStreams(scope);
         var described = StreamDescriptor.Parse(stream);
-        RequireReadable(described, from.Kind, filter, store, stores.GetTail(scope));
-        return new StreamSubscription(store, routers.For(scope), described, from, timeProvider);
+        var tail = stores.GetTail(scope);
+        RequireReadable(described, from.Kind, filter, store, tail);
+        return new StreamSubscription(store, tail, routers.For(scope), described, from, filter, checkpointInterval > 0 ? checkpointInterval : DefaultCheckpointInterval, timeProvider);
     }
 
     /// <summary>

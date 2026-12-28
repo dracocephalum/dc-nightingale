@@ -808,7 +808,7 @@ that one too large is refused before the rest is received. A bounded read
 is the manager's too: it finds the stream's range, or that a plain stream
 is not there, before the first event is handed over, and hands the events
 on as the store's pages are read. A subscription is the manager's as
-well, for a plain stream so far (`TODO.md`): `StreamSubscription` yields
+well, all but the one by ordinal so far (`TODO.md`): `StreamSubscription` yields
 Core's `SubscriptionMessage`, the events and the notes that tell a client
 where it stands, and the service writes each in the wire's own. The
 managers are so the whole of what a caller may ask, in the domain's types.

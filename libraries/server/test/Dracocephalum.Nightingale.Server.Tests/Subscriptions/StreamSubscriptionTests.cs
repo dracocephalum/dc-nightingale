@@ -10,7 +10,7 @@ namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
 /// <summary>
 /// The subscription a client is served, read with no wire in between: what it says and in which
 /// order, for a plain stream that has events, that is followed from its end, and that is not
-/// there yet.
+/// there yet; and for <c>$all</c>, <c>$all</c> under a filter and a virtual stream by sequence.
 /// </summary>
 public sealed class StreamSubscriptionTests
 {
@@ -27,7 +27,7 @@ public sealed class StreamSubscriptionTests
         await using var router = new StreamRouter(_store, _tail, StringComparer.Ordinal);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, StreamManager.PageSize, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 1), [Recorded(0, 10), Recorded(1, 11)]));
-        var sut = new StreamSubscription(_store, router, StreamDescriptor.Parse("orders-1"), StreamPosition.Start, _time);
+        var sut = Subscribe(router, "orders-1", StreamPosition.Start);
 
         // Act
         var messages = await TakeAsync(sut, 4);
@@ -50,7 +50,7 @@ public sealed class StreamSubscriptionTests
             .Returns([new EventPointer("orders-1", 6, 20, "order_placed")]);
         A.CallTo(() => _store.ReadAsStoredAsync("orders-1", 6, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 6), [Recorded(6, 20)]));
-        var sut = new StreamSubscription(_store, router, StreamDescriptor.Parse("orders-1"), StreamPosition.End, _time);
+        var sut = Subscribe(router, "orders-1", StreamPosition.End);
         using var abandon = Abandon();
         var feed = sut.ReadAsync(abandon.Token).GetAsyncEnumerator(abandon.Token);
 
@@ -84,7 +84,7 @@ public sealed class StreamSubscriptionTests
         // Arrange
         await using var router = new StreamRouter(_store, _tail, StringComparer.Ordinal);
         A.CallTo(() => _store.ReadAsync("orders-1", Direction.Forwards, 0, StreamManager.PageSize, A<CancellationToken>._)).Returns((StreamSlice?)null);
-        var sut = new StreamSubscription(_store, router, StreamDescriptor.Parse("orders-1"), StreamPosition.Start, _time);
+        var sut = Subscribe(router, "orders-1", StreamPosition.Start);
 
         // Act
         var messages = await TakeAsync(sut, 2);
@@ -93,6 +93,65 @@ public sealed class StreamSubscriptionTests
         messages[0].ShouldBeOfType<SubscriptionMessage.Confirmed>().StreamLast.ShouldBeNull();
         messages[1].ShouldBe(new SubscriptionMessage.CaughtUp(null, Now));
     }
+
+    [Fact]
+    public async Task ReadAsync_WhenAllIsFollowedFromTheStart_ShouldConfirmWithTheHeadCatchUpToItAndSayItHasCaughtUp()
+    {
+        // Arrange
+        _tail.Advance(20);
+        await using var router = new StreamRouter(_store, _tail, StringComparer.Ordinal);
+        A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 0, 20, StreamManager.PageSize, A<CancellationToken>._)).Returns([Recorded(0, 5), Recorded(1, 20)]);
+        var sut = Subscribe(router, "$all", StreamPosition.Start);
+
+        // Act
+        var messages = await TakeAsync(sut, 4);
+
+        // Assert
+        sut.PositionKind.ShouldBe(StreamPositionKind.Sequence);
+        messages[0].ShouldBeOfType<SubscriptionMessage.Confirmed>().StreamLast.ShouldBe(StreamPosition.Sequence.From(20));
+        messages.OfType<SubscriptionMessage.Recorded>().Select(message => message.Record.Sequence).ShouldBe([5, 20]);
+        messages[3].ShouldBe(new SubscriptionMessage.CaughtUp(StreamPosition.Sequence.From(20), Now));
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAllIsFollowedUnderAFilter_ShouldCheckpointAStretchThatHeldNothingForIt()
+    {
+        // Arrange: twenty positions, none kept, and a checkpoint asked for every ten examined.
+        _tail.Advance(20);
+        await using var router = new StreamRouter(_store, _tail, StringComparer.Ordinal);
+        var kept = EventTypeFilter.Prefix("invoice_");
+        A.CallTo(() => _store.ScanAllAsync(kept, Direction.Forwards, 0, 20, StreamManager.ScanWindow, StreamManager.PageSize, A<CancellationToken>._)).Returns(new ScannedSlice([], 20));
+        var sut = Subscribe(router, "$all", StreamPosition.Start, kept, checkpointInterval: 10);
+
+        // Act
+        var messages = await TakeAsync(sut, 3);
+
+        // Assert
+        messages[1].ShouldBe(new SubscriptionMessage.Checkpoint(StreamPosition.Sequence.From(20), Now));
+        messages[2].ShouldBe(new SubscriptionMessage.CaughtUp(StreamPosition.Sequence.From(20), Now));
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAVirtualStreamIsFollowed_ShouldConfirmAndCatchUpWithItsOwnLastAndNotTheStores()
+    {
+        // Arrange: the store's head is at 20, and the category's last event at 17.
+        var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
+        _tail.Advance(20);
+        await using var router = new StreamRouter(_store, _tail, StringComparer.Ordinal);
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 3, 17));
+        A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Forwards, 0, 20, StreamManager.PageSize, A<CancellationToken>._)).Returns([Recorded(0, 3), Recorded(1, 17)]);
+        var sut = Subscribe(router, "$ce-orders", StreamPosition.Start);
+
+        // Act
+        var messages = await TakeAsync(sut, 4);
+
+        // Assert
+        messages[0].ShouldBeOfType<SubscriptionMessage.Confirmed>().StreamLast.ShouldBe(StreamPosition.Sequence.From(17));
+        messages[3].ShouldBe(new SubscriptionMessage.CaughtUp(StreamPosition.Sequence.From(17), Now));
+    }
+
+    private StreamSubscription Subscribe(StreamRouter router, string stream, StreamPosition from, EventFilter? filter = null, int checkpointInterval = StreamManager.DefaultCheckpointInterval) =>
+        new(_store, _tail, router, StreamDescriptor.Parse(stream), from, filter, checkpointInterval, _time);
 
     private static async Task<List<SubscriptionMessage>> TakeAsync(StreamSubscription subscription, int count)
     {

@@ -76,13 +76,12 @@ undecided adds it here rather than mentioning it once in a conversation.
 - **The streams service still holds the rules of a subscription.** A protocol's
   service is to be a translator and nothing more (`DESIGN.md`, seam 9), so
   that a second protocol repeats no rule. `StreamManager` holds the calls
-  that are not reads, a bounded read, and a subscription to a plain
-  stream, as Core's `SubscriptionMessage` from `StreamSubscription`. Left,
-  in this order:
-  1. **The other subscriptions from the manager**: the service's loops for
-     `$all`, for `$all` under a filter and for a virtual stream by sequence
-     move into `StreamSubscription` as they are, then the one by ordinal.
-     The service's tests hold what a client sees.
+  that are not reads, a bounded read, and a subscription by revision or by
+  sequence, as Core's `SubscriptionMessage` from `StreamSubscription`.
+  Left, in this order:
+  1. **The subscription by ordinal from the manager**: the service's last
+     loop moves into `StreamSubscription` as it is, with the service's
+     tests holding what a client sees.
   2. **A test that holds the rule**: nothing in `Server.Grpc` takes a
      store, a tail, a router or the host's settings, only a manager and the
      call's context.
