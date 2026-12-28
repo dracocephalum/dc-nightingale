@@ -73,19 +73,16 @@ undecided adds it here rather than mentioning it once in a conversation.
   append to several streams, held today to one append's count though the
   store writes each stream as its own command (`PLANNED.md`).
 
-- **The streams service still holds the rules of a subscription.** A protocol's
-  service is to be a translator and nothing more (`DESIGN.md`, seam 9), so
-  that a second protocol repeats no rule. `StreamManager` holds the calls
-  that are not reads, a bounded read, and a subscription by revision or by
-  sequence, as Core's `SubscriptionMessage` from `StreamSubscription`.
-  Left, in this order:
-  1. **The subscription by ordinal from the manager**: the service's last
-     loop moves into `StreamSubscription` as it is, with the service's
-     tests holding what a client sees.
-  2. **A test that holds the rule**: nothing in `Server.Grpc` takes a
-     store, a tail, a router or the host's settings, only a manager and the
-     call's context.
-  3. **To be judged then, with both in the one layer**: whether
+- **One service of the protocol is not a translator yet, and a client's
+  subscription is written twice.** A protocol's service is a translator and
+  nothing more (`DESIGN.md`, seam 9), so that a second protocol repeats no
+  rule, and `ProtocolServiceTests` holds every service to it: made from
+  managers and the call's context, and from nothing below them. Left:
+  1. **`ServerFeaturesService`** takes the stores and the host's settings
+     to say what the server supports, and is the one service the test
+     lists as not yet a translator. Close by: what it works out, in a
+     manager or beside one, and the listing removed.
+  2. **To be judged, with both in the one layer**: whether
      `StreamSubscription` and `CatchUpSubscription`, which a persistent
      subscription reads its stream through, can be one. They catch up and
      follow alike, a shape at a time. They differ in what they say: a
@@ -125,9 +122,8 @@ connection among them.
   under a filter through the scan with checkpoints, and by ordinal on the
   sequencer's numbering with no router. A reader for each shape would
   leave all four, so none is built, and a plain stream is not put behind
-  the extensions. Close by: the streams service's subscription loops on
-  `CatchUpSubscription`, the entry above, which is where the shapes are
-  still told apart twice.
+  the extensions. The shapes are still told apart twice, in
+  `CatchUpSubscription` and in `StreamSubscription`: the entry above.
 - **A reset and a stream's metadata are worked in the backend's adapter.**
   About 150 lines of read, decide, write and try again in
   `PolecatStreamStore` call nothing of the store library's. Close by: move

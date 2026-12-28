@@ -14,7 +14,7 @@ namespace Dracocephalum.Nightingale.Server.Subscriptions;
 /// skipped (<c>TODO.md</c>).
 /// </remarks>
 /// <param name="store">The store the catch-up pages are read from.</param>
-/// <param name="tail">The tail whose head a catch-up of <c>$all</c> or of a virtual stream reads up to.</param>
+/// <param name="tail">The tail whose head a catch-up of <c>$all</c> or of a virtual stream reads up to, and whose numbering a subscription by ordinal waits on.</param>
 /// <param name="router">The router the stream's events come through once the subscription has caught up.</param>
 /// <param name="stream">The stream.</param>
 /// <param name="from">Where to begin, inclusive; the end for only what comes after. Of the stream's own kind where it states none.</param>
@@ -38,9 +38,7 @@ internal sealed class StreamSubscription(IStreamStore store, IStoreTail tail, St
 
         if (stream.Shape == StreamShape.Virtual)
         {
-            return PositionKind == StreamPositionKind.Ordinal
-                ? throw new NotSupportedException($"A subscription to '{stream.Name}' by ordinal is not served from here yet.")
-                : FollowVirtualStream(cancellationToken);
+            return PositionKind == StreamPositionKind.Ordinal ? FollowByOrdinal(cancellationToken) : FollowVirtualStream(cancellationToken);
         }
 
         return FollowPlainStream(cancellationToken);
@@ -49,6 +47,8 @@ internal sealed class StreamSubscription(IStreamStore store, IStoreTail tail, St
     private static StreamPosition? ToRevision(long? revision) => revision is { } value ? StreamPosition.Revision.From(value) : null;
 
     private static StreamPosition? ToSequence(long? sequence) => sequence is { } value ? StreamPosition.Sequence.From(value) : null;
+
+    private static StreamPosition? ToOrdinal(long? ordinal) => ordinal is { } value ? StreamPosition.Ordinal.From(value) : null;
 
     /// <summary>
     /// A plain stream: confirm with the stream's last, deliver what is there, say so, then deliver
@@ -403,6 +403,77 @@ internal sealed class StreamSubscription(IStreamStore store, IStoreTail tail, St
         finally
         {
             following.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// A subscription to a virtual stream by ordinal. Every number is an ordinal: the confirmation
+    /// carries the highest one assigned, or none when none is, and from the end means after that.
+    /// The catch-up drains the numbered rows; the live phase waits on the tail like every other
+    /// subscription, then looks for newly numbered rows, and while the sequencer is still behind
+    /// the head it woke for, waits for the numbering to reach it rather than for an advance that
+    /// a quiet store would never bring. A store advance that brings this stream nothing is
+    /// silent, as under global numbering.
+    /// </summary>
+    private async IAsyncEnumerable<SubscriptionMessage> FollowByOrdinal([EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var virtualStream = stream.Virtual;
+        var id = Guid.NewGuid().ToString("D");
+        var observed = tail.Head;
+        var range = await store.GetOrdinalRangeAsync(virtualStream, cancellationToken).ConfigureAwait(false);
+        var own = range?.Last.Value;
+        var next = from.IsEnd ? own is { } assigned ? assigned + 1 : 0 : from.Value;
+        yield return new SubscriptionMessage.Confirmed(id, ToOrdinal(own));
+
+        var delivered = true;
+        while (true)
+        {
+            var behind = false;
+            var numbered = tail.Numbered;
+            while (true)
+            {
+                var page = await store.ReadByOrdinalAsync(virtualStream, Direction.Forwards, next, StreamManager.PageSize, cancellationToken).ConfigureAwait(false);
+                if (page.Count == 0)
+                {
+                    break;
+                }
+
+                if (page.Count == StreamManager.PageSize && !behind)
+                {
+                    // Ordinals are dense, so the distance to the highest assigned one is the count,
+                    // holes included.
+                    var head = (await store.GetOrdinalRangeAsync(virtualStream, cancellationToken).ConfigureAwait(false))?.Last.Value;
+                    if (head is { } highest && highest > page[^1].RequireOrdinal())
+                    {
+                        behind = true;
+                        yield return new SubscriptionMessage.FellBehind(StreamPosition.Ordinal.From(highest), highest - next + 1, timeProvider.GetUtcNow());
+                    }
+                }
+
+                foreach (var record in page)
+                {
+                    yield return new SubscriptionMessage.Recorded(record);
+                    own = record.RequireOrdinal();
+                    delivered = true;
+                }
+
+                next = page[^1].RequireOrdinal() + 1;
+                if (page.Count < StreamManager.PageSize)
+                {
+                    break;
+                }
+            }
+
+            if (delivered)
+            {
+                yield return new SubscriptionMessage.CaughtUp(ToOrdinal(own), timeProvider.GetUtcNow());
+                delivered = false;
+            }
+
+            // If everything up to the observed head was numbered before the read began, the read
+            // saw it all and the next thing to wait for is an advance; otherwise the sequencer
+            // is behind, and the next look follows its progress.
+            observed = await tail.WaitForMoreNumberedAsync(numbered, observed, cancellationToken).ConfigureAwait(false);
         }
     }
 }

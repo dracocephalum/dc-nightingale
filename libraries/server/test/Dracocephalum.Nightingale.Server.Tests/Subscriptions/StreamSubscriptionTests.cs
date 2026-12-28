@@ -10,7 +10,7 @@ namespace Dracocephalum.Nightingale.Server.Tests.Subscriptions;
 /// <summary>
 /// The subscription a client is served, read with no wire in between: what it says and in which
 /// order, for a plain stream that has events, that is followed from its end, and that is not
-/// there yet; and for <c>$all</c>, <c>$all</c> under a filter and a virtual stream by sequence.
+/// there yet; and for <c>$all</c>, <c>$all</c> under a filter and a virtual stream, by sequence and by ordinal.
 /// </summary>
 public sealed class StreamSubscriptionTests
 {
@@ -148,6 +148,29 @@ public sealed class StreamSubscriptionTests
         // Assert
         messages[0].ShouldBeOfType<SubscriptionMessage.Confirmed>().StreamLast.ShouldBe(StreamPosition.Sequence.From(17));
         messages[3].ShouldBe(new SubscriptionMessage.CaughtUp(StreamPosition.Sequence.From(17), Now));
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAVirtualStreamIsFollowedByOrdinalFromItsEnd_ShouldConfirmWithTheHighestOrdinalAndDeliverTheNextOneNumbered()
+    {
+        // Arrange: ordinals go to 7, with everything up to the head numbered; the next read finds ordinal 8.
+        var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
+        _tail.Advance(20);
+        _tail.Number(20);
+        await using var router = new StreamRouter(_store, _tail, StringComparer.Ordinal);
+        A.CallTo(() => _store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 7));
+        A.CallTo(() => _store.ReadByOrdinalAsync(orders, Direction.Forwards, 8, StreamManager.PageSize, A<CancellationToken>._))
+            .Returns([Recorded(0, 20) with { Ordinal = 8 }]);
+        var sut = Subscribe(router, "$ce-orders", StreamPosition.Ordinal.End);
+
+        // Act
+        var messages = await TakeAsync(sut, 3);
+
+        // Assert
+        sut.PositionKind.ShouldBe(StreamPositionKind.Ordinal);
+        messages[0].ShouldBeOfType<SubscriptionMessage.Confirmed>().StreamLast.ShouldBe(StreamPosition.Ordinal.From(7));
+        messages[1].ShouldBeOfType<SubscriptionMessage.Recorded>().Record.Ordinal.ShouldBe(8);
+        messages[2].ShouldBe(new SubscriptionMessage.CaughtUp(StreamPosition.Ordinal.From(8), Now));
     }
 
     private StreamSubscription Subscribe(StreamRouter router, string stream, StreamPosition from, EventFilter? filter = null, int checkpointInterval = StreamManager.DefaultCheckpointInterval) =>
