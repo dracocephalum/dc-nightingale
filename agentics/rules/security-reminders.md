@@ -76,6 +76,54 @@ is begun again:
 [`organization/organization.md`](organization/organization.md), *A
 repository begun again*.
 
+### A role, a name, and which is used
+
+A role and a name answer two questions. A role says what a thing is to
+the work; a name says which thing was seen. The rule above is for what
+is internal. A repository that sets its work beside products anyone can
+get, a compiler, a library, a runtime, needs both words, and a way to
+tell which a sentence wants.
+
+| What is spoken of | Called | |
+|---|---|---|
+| what has a part in how the work is done: the one a result is held to | by its role, "the reference compiler" | said once, in its row as the list below has it, with its name where the name may be used |
+| a product anyone can get, in a sentence that says what it was seen to do | by its name, and its version where the sentence is of a run | on the owner's word for that product, the first time |
+| what may not be named: by its terms, because it is internal, or because the owner keeps it out | by a role alone | one a reader cannot work the name out from |
+
+- **The test above still stands**: a name that is in the tracked files
+  was published deliberately and is free to use, a package, a tool or a
+  host among them, and needs no row. What follows is for a name that is
+  not there yet.
+- **A role is the default for a name that is not yet tracked.** It is
+  called by what it is, a role or a kind, and the owner is asked before
+  its name is written the first time. That a product is well known is
+  no answer: the question is one line, and the decision is the owner's.
+- **A role has one holder and is not given to another in passing.**
+  Where a passage sets the work against something else, that thing is
+  named, or the passage says at its head what it holds the role for
+  there.
+- **No role by count.** "The second" and "a third" say nothing of what a
+  thing is. Where two are told apart and may not be named, each is
+  called by its kind, "a commercial compiler", "one of another family".
+  Where a kind would give the name away, the comparison is not written.
+- **What stands behind a role that may not be named is in no tracked
+  file**, as the test above has it for a list of internal terms. It is
+  kept by the owner or in an agent's local notes.
+- **What is said of a named product is what it was seen to do, or what
+  its maker published**, with where: never what its maker thinks, means
+  or will do. *Communications that are not yours to publish*, below, has
+  the rest.
+- **Whether a measurement of a product may be published is a question
+  of its own**, asked of its terms, which may let a product be named
+  and still restrict what is published of how fast it is. A product
+  that may not be named has no measurement published either.
+- **A product the work is set beside, or held to, has a row**: what it
+  is called, what it is to the work, how what is said of it is known,
+  run as a program or read as published, and whether measurements of it
+  are published. A dependency, a tool or a host that is only used has
+  none. The rows are in the glossary where the repository has one, and
+  in its own rules where it has not.
+
 ## Communications that are not yours to publish
 
 Governed by `repository.publish-safe` as names are. When it is `true`,
