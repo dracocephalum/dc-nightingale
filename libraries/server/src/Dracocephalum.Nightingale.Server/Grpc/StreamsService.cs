@@ -35,12 +35,8 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
     /// </summary>
     public const int ScanWindow = CatchUpSubscription.ScanWindow;
 
-    /// <summary>
-    /// After how many positions examined without an event to deliver a filtered subscription is
-    /// sent a checkpoint, unless the filter says otherwise: the reference's window times its
-    /// multiplier, sized for a scan window rather than for its batch of thirty-two.
-    /// </summary>
-    public const int DefaultCheckpointInterval = 1024;
+    /// <summary>After how many positions examined without an event to deliver a filtered subscription is sent a checkpoint, unless it says otherwise.</summary>
+    public const int DefaultCheckpointInterval = StreamManager.DefaultCheckpointInterval;
 
     /// <inheritdoc/>
     public override async Task Read(ReadRequest request, IServerStreamWriter<ReadResponse> responseStream, ServerCallContext context)
@@ -128,7 +124,7 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
                 }
                 else
                 {
-                    await SubscribeStream(store, routers.For(scope), stream, request, responseStream, cancellationToken).ConfigureAwait(false);
+                    await Subscribe(request, responseStream, cancellationToken).ConfigureAwait(false);
                 }
 
                 return;
@@ -238,21 +234,8 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
     /// </summary>
     private async Task ReadBounded(ReadRequest request, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
     {
-        var kind = request.StreamPositionKind.ToStreamPositionKind();
         var direction = request.Direction.ToDirection();
-        var start = StreamPosition.From(0, kind);
-        StreamPosition end = StreamPosition.End;
-        end = kind == StreamPositionKind.Any ? end : end.ToKind(kind);
-        var from = request.FromCase switch
-        {
-            ReadRequest.FromOneofCase.Position when request.Position < 0 => throw NightingaleErrors.InvalidArgument("A position is never negative."),
-            ReadRequest.FromOneofCase.Position => StreamPosition.From(request.Position, kind),
-            ReadRequest.FromOneofCase.Start => start,
-            ReadRequest.FromOneofCase.End => end,
-
-            // Where nothing is said, a read begins where its direction does.
-            _ => direction == Direction.Forwards ? start : end,
-        };
+        var from = ToFrom(request, direction);
 
         ReadStreamResult read;
         try
@@ -271,6 +254,44 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
             await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
         }
     }
+
+    /// <summary>A subscription, written as the manager hands it over: each message in the wire's own.</summary>
+    private async Task Subscribe(ReadRequest request, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
+    {
+        var checkpointInterval = request.Filter is { CheckpointInterval: > 0 } filter ? (int)Math.Min(filter.CheckpointInterval, int.MaxValue) : 0;
+        var subscription = await manager.SubscribeAsync(request.Stream, ToFrom(request, Direction.Forwards), request.Filter?.ToEventFilter(), checkpointInterval, cancellationToken).ConfigureAwait(false);
+        await foreach (var message in subscription.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            await responseStream.WriteAsync(ToResponse(message, subscription.PositionKind), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Where a request begins, as a position of the kind it states; where it says nothing, where its direction begins.</summary>
+    private static StreamPosition ToFrom(ReadRequest request, Direction direction)
+    {
+        var kind = request.StreamPositionKind.ToStreamPositionKind();
+        var start = StreamPosition.From(0, kind);
+        StreamPosition end = StreamPosition.End;
+        end = kind == StreamPositionKind.Any ? end : end.ToKind(kind);
+        return request.FromCase switch
+        {
+            ReadRequest.FromOneofCase.Position when request.Position < 0 => throw NightingaleErrors.InvalidArgument("A position is never negative."),
+            ReadRequest.FromOneofCase.Position => StreamPosition.From(request.Position, kind),
+            ReadRequest.FromOneofCase.Start => start,
+            ReadRequest.FromOneofCase.End => end,
+            _ => direction == Direction.Forwards ? start : end,
+        };
+    }
+
+    private static ReadResponse ToResponse(SubscriptionMessage message, StreamPositionKind kind) => message switch
+    {
+        SubscriptionMessage.Recorded recorded => new ReadResponse { Event = recorded.Record.ToRecordedEvent() },
+        SubscriptionMessage.Confirmed confirmed => ConfirmedAt(confirmed.SubscriptionId, confirmed.StreamLast?.Value, kind),
+        SubscriptionMessage.CaughtUp caughtUp => CaughtUpAt(caughtUp.StreamLast?.Value, caughtUp.At),
+        SubscriptionMessage.FellBehind fellBehind => FellBehindAt(fellBehind.StreamLast.Value, fellBehind.EventsBehind, fellBehind.At),
+        SubscriptionMessage.Checkpoint checkpoint => CheckpointAt(checkpoint.Position.Value, checkpoint.At),
+        _ => throw new InvalidOperationException($"A subscription sent a message this wire has no words for: {message.GetType().Name}."),
+    };
 
     /// <summary>The events of an append as they arrive, each read from its message.</summary>
     private static async IAsyncEnumerable<EventData> ReadEvents(IAsyncStreamReader<AppendRequest> requestStream, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -377,110 +398,6 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
 
     private static ReadResponse FellBehindAt(long streamLast, long behind, DateTimeOffset at) =>
         new() { FellBehind = new FellBehind { StreamLast = streamLast, EventsBehind = behind, At = Timestamp.FromDateTimeOffset(at) } };
-
-    /// <summary>
-    /// A subscription to a plain stream: confirm with the head, deliver what is there, say so, then
-    /// deliver what the router brings, in revision order, saying so after each batch. A stream that
-    /// does not exist yet is confirmed with no head and waited for. The router is followed before
-    /// the first read, so an event the read does not see yet is one the router brings; what the
-    /// router brings ahead of the next revision, or a lapse for leaving too much unread, means the
-    /// stream is read again from where the delivery stands, under a fresh following.
-    /// </summary>
-    private async Task SubscribeStream(IStreamStore store, StreamRouter router, string stream, ReadRequest request, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
-    {
-        var id = Guid.NewGuid().ToString("D");
-        var liveOnly = request.FromCase == ReadRequest.FromOneofCase.End;
-        var next = request.FromCase == ReadRequest.FromOneofCase.Position ? request.Position : 0;
-
-        var following = router.Follow(stream);
-        try
-        {
-            var page = await ReadPage(store, stream, Direction.Forwards, liveOnly ? long.MaxValue : next, PageSize, cancellationToken).ConfigureAwait(false);
-            var head = page?.StreamRange.Last.Value;
-            await responseStream.WriteAsync(ConfirmedAt(id, head, StreamPositionKind.Revision), cancellationToken).ConfigureAwait(false);
-            if (liveOnly)
-            {
-                next = head is { } last ? last + 1 : 0;
-                page = null;
-            }
-
-            while (true)
-            {
-                var behind = false;
-                while (page is not null)
-                {
-                    if (page.Events.Count == PageSize && page.StreamRange.Last.Value > page.Events[^1].Revision && !behind)
-                    {
-                        behind = true;
-                        await responseStream.WriteAsync(FellBehindAt(page.StreamRange.Last.Value, page.StreamRange.Last.Value - Math.Max(next, page.StreamRange.First.Value) + 1, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
-                    }
-
-                    foreach (var record in page.Events)
-                    {
-                        await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    if (page.Events.Count > 0)
-                    {
-                        next = page.Events[^1].Revision + 1;
-                    }
-
-                    var last = page.StreamRange.Last.Value;
-                    head = last;
-                    if (page.Events.Count < PageSize)
-                    {
-                        // Read through the head, whatever the stream's metadata hid after the
-                        // last event, so what the router brings next is not ahead of it.
-                        next = Math.Max(next, last + 1);
-                        page = null;
-                    }
-                    else
-                    {
-                        page = await ReadPage(store, stream, Direction.Forwards, next, PageSize, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-
-                await responseStream.WriteAsync(CaughtUpAt(head, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
-
-                var ahead = false;
-                while (!ahead && await following.Events.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
-                {
-                    var delivered = false;
-                    while (following.Events.TryRead(out var record))
-                    {
-                        if (record.Revision < next)
-                        {
-                            continue;
-                        }
-
-                        if (record.Revision > next)
-                        {
-                            ahead = true;
-                            break;
-                        }
-
-                        await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-                        next = record.Revision + 1;
-                        head = record.Revision;
-                        delivered = true;
-                    }
-
-                    if (delivered && !ahead)
-                    {
-                        await responseStream.WriteAsync(CaughtUpAt(head, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
-                    }
-                }
-
-                following.Dispose();
-                following = router.Follow(stream);
-                page = await ReadPage(store, stream, Direction.Forwards, next, PageSize, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            following.Dispose();
-        }
-    }
 
     /// <summary>
     /// A subscription to <c>$all</c>: the same shape as a stream's, with the store's head as the
@@ -802,13 +719,5 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
             // is behind, and the next look follows its progress.
             observed = await tail.WaitForMoreNumberedAsync(numbered, observed, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>One page of a plain stream; a bounded read accepts a view that may lag, a subscription does not.</summary>
-    private static async Task<StreamSlice?> ReadPage(IStreamStore store, string stream, Direction direction, long? from, int count, CancellationToken cancellationToken, bool eventual = false)
-    {
-        return eventual
-            ? await store.ReadEventualAsync(stream, direction, from, count, cancellationToken).ConfigureAwait(false)
-            : await store.ReadAsync(stream, direction, from, count, cancellationToken).ConfigureAwait(false);
     }
 }

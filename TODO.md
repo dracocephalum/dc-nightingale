@@ -76,20 +76,25 @@ undecided adds it here rather than mentioning it once in a conversation.
 - **The streams service still holds the rules of a subscription.** A protocol's
   service is to be a translator and nothing more (`DESIGN.md`, seam 9), so
   that a second protocol repeats no rule. `StreamManager` holds the calls
-  that are not reads, and a bounded read. Left, in this order:
-  1. **Subscriptions from the manager**, as Core's `SubscriptionMessage`,
-     built on `CatchUpSubscription`, which a persistent subscription reads
-     its stream through already. The service's loops, one for each kind of
-     stream, do the same again and also say where the stream ends, when
-     the subscription has caught up and when it has fallen behind; the
-     subscription then says what those notes need. A plain stream first,
-     then by sequence and under a filter, then by ordinal, with the
-     service's tests holding what a client sees. A persistent subscription
-     keeps the server's own `CatchUpSubscriptionMessage`: a recorded event
-     becomes a delivery there and a checkpoint is consumed in the server.
+  that are not reads, a bounded read, and a subscription to a plain
+  stream, as Core's `SubscriptionMessage` from `StreamSubscription`. Left,
+  in this order:
+  1. **The other subscriptions from the manager**: the service's loops for
+     `$all`, for `$all` under a filter and for a virtual stream by sequence
+     move into `StreamSubscription` as they are, then the one by ordinal.
+     The service's tests hold what a client sees.
   2. **A test that holds the rule**: nothing in `Server.Grpc` takes a
      store, a tail, a router or the host's settings, only a manager and the
      call's context.
+  3. **To be judged then, with both in the one layer**: whether
+     `StreamSubscription` and `CatchUpSubscription`, which a persistent
+     subscription reads its stream through, can be one. They catch up and
+     follow alike, a shape at a time. They differ in what they say: a
+     client is told where the stream ends, that it has caught up, that it
+     has fallen behind, and a checkpoint at its own interval, which for a
+     virtual stream costs two more reads of the store; a persistent
+     subscription is told every stretch that was skipped and none of the
+     rest.
 
 - **Allocations have not been looked at.** Features come first; a pass over
   what the hot paths allocate comes after, by measurement
