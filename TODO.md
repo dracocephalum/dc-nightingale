@@ -109,14 +109,19 @@ done: one place in the server that judges a stream's name
 manager that holds the rules of persistent subscriptions, a consumer's
 connection among them.
 
-- **The server reads a stream by its shape in six places.** Plain, `$all`,
-  virtual and by ordinal are told apart in the bounded reads, the subscription
-  loops, the catch-up subscription, the persistent subscription's runtime and
-  a subscription's description, and four bounded reads are near copies. Close
-  by: a reader for each shape behind one small surface (a page, the range, a
-  record's number), chosen once. `CatchUpSubscription` takes a
-  `StreamPosition` and finds the end itself, which the entry on the streams
-  service's loops, above, needs first.
+- **The server reads a stream by its shape in several places.** `$all`, a
+  virtual stream and one by ordinal are one read where a caller asks the
+  store by the stream and the kind of position (`StreamStoreExtensions`, and
+  a record's `GetPosition`): the bounded reads, a persistent subscription's
+  read of one event and a subscription's description tell a plain stream
+  from the rest and nothing more. Still told apart shape by shape: the
+  catch-up subscription and the streams service's subscription loops. Close
+  by: `CatchUpSubscription` on the same extensions, taking a
+  `StreamPosition` and finding the end itself, which the entry on the
+  streams service's loops, above, needs first. To be judged then, with the
+  callers in view: whether a plain stream can be read behind the same
+  surface, which it is not while its page brings its range and a stream
+  that is not there is an answer of its own.
 - **A reset and a stream's metadata are worked in the backend's adapter.**
   About 150 lines of read, decide, write and try again in
   `PolecatStreamStore` call nothing of the store library's. Close by: move

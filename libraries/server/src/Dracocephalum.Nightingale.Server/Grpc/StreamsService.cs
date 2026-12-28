@@ -76,7 +76,8 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         // The kind of position the request states is the stream's own or, for a virtual stream,
         // ordinals; one the stream is not read in is refused before anything is read.
-        var ordinal = described.ResolvePositionKind(request.StreamPositionKind.ToStreamPositionKind()) == StreamPositionKind.Ordinal;
+        var kind = described.ResolvePositionKind(request.StreamPositionKind.ToStreamPositionKind());
+        var ordinal = kind == StreamPositionKind.Ordinal;
         if (ordinal && !store.OrdinalsEnabled)
         {
             throw NightingaleErrors.OrdinalsNotEnabled(stream);
@@ -99,17 +100,9 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         switch (request.ModeCase)
         {
             case ReadRequest.ModeOneofCase.Count when request.Count > 0:
-                if (all)
+                if (all || isVirtual)
                 {
-                    await ReadAllBounded(store, tail, request, direction, filter, responseStream, cancellationToken).ConfigureAwait(false);
-                }
-                else if (ordinal)
-                {
-                    await ReadOrdinalBounded(store, virtualStream, request, direction, responseStream, cancellationToken).ConfigureAwait(false);
-                }
-                else if (isVirtual)
-                {
-                    await ReadVirtualBounded(store, tail, virtualStream, request, direction, responseStream, cancellationToken).ConfigureAwait(false);
+                    await ReadAcrossStreamsBounded(store, tail, described, kind, request, direction, filter, responseStream, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
@@ -549,26 +542,40 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     }
 
     /// <summary>
-    /// A bounded read of <c>$all</c> is a snapshot: the head is brought up to date once, before the
-    /// first page, so an append that returned before the read is in it, and no page reads past it,
-    /// so events committed during the read are not delivered.
+    /// A bounded read of a stream that spans streams, <c>$all</c> or a virtual stream, is a
+    /// snapshot. By sequence the head is brought up to date once, before the first page, so an
+    /// append that returned before the read is in it, and no page reads past it, so events
+    /// committed during the read are not delivered. By ordinal no head is refreshed, because
+    /// ordinals are assigned in atomic batches after commit and every assigned one is readable;
+    /// what the sequencer has not reached yet is not in the snapshot. The range is the stream's
+    /// own: zero to the head for <c>$all</c>, a virtual stream's first and last events, the lowest
+    /// and highest ordinal assigned. A stream with nothing in it reads as empty, with a range of
+    /// zero, never as not found.
     /// </summary>
-    private static async Task ReadAllBounded(IStreamStore store, IStoreTail tail, ReadRequest request, Direction direction, EventFilter? filter, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
+    private static async Task ReadAcrossStreamsBounded(IStreamStore store, IStoreTail tail, StreamDescriptor stream, StreamPositionKind kind, ReadRequest request, Direction direction, EventFilter? filter, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
     {
-        var head = await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var head = kind == StreamPositionKind.Ordinal ? 0 : await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var range = await store.GetRangeAsync(stream, kind, head, cancellationToken).ConfigureAwait(false);
+        await responseStream.WriteAsync(RangeOf(kind, range?.First.Value ?? 0, range?.Last.Value ?? 0), cancellationToken).ConfigureAwait(false);
+        if (range is null)
+        {
+            return;
+        }
+
+        var first = range.First.Value;
+        var last = range.Last.Value;
         var from = request.FromCase switch
         {
             ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? head : head + 1,
-            _ => direction == Direction.Forwards ? 0 : head,
+            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? last : last + 1,
+            _ => direction == Direction.Forwards ? first : last,
         };
 
-        await responseStream.WriteAsync(RangeOf(StreamPositionKind.Sequence, 0, head), cancellationToken).ConfigureAwait(false);
         var remaining = request.Count;
         if (filter is not null)
         {
             // Stretch by stretch to the end, whatever each keeps; the scan says how far it looked.
-            while (remaining > 0 && head > 0 && (direction == Direction.Forwards ? from <= head : from >= 1))
+            while (remaining > 0 && (direction == Direction.Forwards ? from <= last : from >= 1))
             {
                 var slice = await store.ScanAllAsync(filter, direction, from, head, ScanWindow, (int)Math.Min(remaining, PageSize), cancellationToken).ConfigureAwait(false);
                 foreach (var record in slice.Events)
@@ -585,13 +592,13 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
 
         while (remaining > 0)
         {
-            if (head == 0 || (direction == Direction.Forwards ? from > head : from <= 0))
+            if (direction == Direction.Forwards ? from > last : from < first)
             {
                 return;
             }
 
             var pageSize = (int)Math.Min(remaining, PageSize);
-            var page = await store.ReadAllAsync(direction, from, head, pageSize, cancellationToken).ConfigureAwait(false);
+            var page = await store.ReadPageAsync(stream, kind, direction, from, head, pageSize, cancellationToken).ConfigureAwait(false);
             foreach (var record in page)
             {
                 await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
@@ -603,7 +610,8 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
                 return;
             }
 
-            from = direction == Direction.Forwards ? page[^1].Sequence + 1 : page[^1].Sequence - 1;
+            var reached = page[^1].GetPosition(kind).Value;
+            from = direction == Direction.Forwards ? reached + 1 : reached - 1;
         }
     }
 
@@ -870,53 +878,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     }
 
     /// <summary>
-    /// A bounded read of a virtual stream: a snapshot up to the refreshed global head, whose range
-    /// are the stream's own first and last events. A virtual stream with no events reads as empty,
-    /// with a range of zero, never as not found.
-    /// </summary>
-    private static async Task ReadVirtualBounded(IStreamStore store, IStoreTail tail, VirtualStreamName stream, ReadRequest request, Direction direction, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
-    {
-        var head = await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
-        var range = await store.GetVirtualStreamRangeAsync(stream, head, cancellationToken).ConfigureAwait(false);
-        await responseStream.WriteAsync(RangeOf(StreamPositionKind.Sequence, range?.First.Value ?? 0, range?.Last.Value ?? 0), cancellationToken).ConfigureAwait(false);
-        if (range is null)
-        {
-            return;
-        }
-
-        var from = request.FromCase switch
-        {
-            ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? range.Last.Value : range.Last.Value + 1,
-            _ => direction == Direction.Forwards ? range.First.Value : range.Last.Value,
-        };
-
-        var remaining = request.Count;
-        while (remaining > 0)
-        {
-            if (direction == Direction.Forwards ? from > range.Last.Value : from < range.First.Value)
-            {
-                return;
-            }
-
-            var pageSize = (int)Math.Min(remaining, PageSize);
-            var page = await store.ReadVirtualAsync(stream, direction, from, head, pageSize, cancellationToken).ConfigureAwait(false);
-            foreach (var record in page)
-            {
-                await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-            }
-
-            remaining -= (ulong)page.Count;
-            if (page.Count < pageSize)
-            {
-                return;
-            }
-
-            from = direction == Direction.Forwards ? page[^1].Sequence + 1 : page[^1].Sequence - 1;
-        }
-    }
-
-    /// <summary>
     /// A subscription to a virtual stream: the shape of <c>$all</c>'s, over the predicate, which the
     /// router evaluates through the store too. The head it reports is always the stream's own
     /// last event, so a quiet category keeps a stable head while the store moves on, and an
@@ -1002,54 +963,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         finally
         {
             following.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// A bounded read of a virtual stream by ordinal: a snapshot of what is numbered, whose range
-    /// are the lowest and highest ordinal assigned. No head is refreshed, because ordinals are
-    /// assigned in atomic batches after commit and every assigned one is readable; what the
-    /// sequencer has not reached yet is not in the snapshot. A stream with nothing numbered reads
-    /// as empty, with a range of zero.
-    /// </summary>
-    private static async Task ReadOrdinalBounded(IStreamStore store, VirtualStreamName stream, ReadRequest request, Direction direction, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
-    {
-        var range = await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false);
-        await responseStream.WriteAsync(RangeOf(StreamPositionKind.Ordinal, range?.First.Value ?? 0, range?.Last.Value ?? 0), cancellationToken).ConfigureAwait(false);
-        if (range is null)
-        {
-            return;
-        }
-
-        var from = request.FromCase switch
-        {
-            ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => direction == Direction.Backwards ? range.Last.Value : range.Last.Value + 1,
-            _ => direction == Direction.Forwards ? range.First.Value : range.Last.Value,
-        };
-
-        var remaining = request.Count;
-        while (remaining > 0)
-        {
-            if (direction == Direction.Forwards ? from > range.Last.Value : from < range.First.Value)
-            {
-                return;
-            }
-
-            var pageSize = (int)Math.Min(remaining, PageSize);
-            var page = await store.ReadByOrdinalAsync(stream, direction, from, pageSize, cancellationToken).ConfigureAwait(false);
-            foreach (var record in page)
-            {
-                await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-            }
-
-            remaining -= (ulong)page.Count;
-            if (page.Count < pageSize)
-            {
-                return;
-            }
-
-            from = direction == Direction.Forwards ? page[^1].RequireOrdinal() + 1 : page[^1].RequireOrdinal() - 1;
         }
     }
 

@@ -23,7 +23,6 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     private readonly string _owner;
     private readonly TimeProvider _time;
     private readonly PersistentSubscriptionDefinition _definition;
-    private readonly bool _bySequence;
     private readonly StreamPositionKind _positionKind;
     private readonly bool _byOrdinal;
     private readonly StreamDescriptor _stream;
@@ -75,7 +74,6 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         _stream = StreamDescriptor.Parse(definition.Stream);
         _positionKind = definition.GetPositionKind();
         _byOrdinal = _positionKind == StreamPositionKind.Ordinal;
-        _bySequence = _positionKind == StreamPositionKind.Sequence;
 
         // Where the feed starts is settled now, not on the reader's thread: from the end of $all or
         // a virtual stream by position means after the head as it is at this moment. A plain stream
@@ -85,7 +83,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
             ? checkpoint + 1
             : !definition.Settings.Start.IsEnd
                 ? definition.Settings.Start.Value
-                : _bySequence
+                : _positionKind == StreamPositionKind.Sequence
                     ? tail.Head + 1
                     : null;
 
@@ -413,12 +411,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
 
     private StreamPosition? ToPosition(long? number) => number is { } value ? StreamPosition.From(value, _positionKind) : null;
 
-    private long GetKey(EventRecord record) =>
-        _byOrdinal
-            ? record.RequireOrdinal()
-            : _bySequence
-                ? record.Sequence
-                : record.Revision;
+    private long GetKey(EventRecord record) => record.GetPosition(_positionKind).Value;
 
     private void MarkDone(long key)
     {
@@ -944,27 +937,16 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
 
     private async Task<EventRecord?> ReadOneAsync(SubscriptionOutboxMessage message, CancellationToken cancellationToken)
     {
-        if (_byOrdinal)
+        if (_stream.Shape != StreamShape.Plain)
         {
-            if (message.Ordinal is not { } ordinal)
+            if (_byOrdinal && message.Ordinal is null)
             {
                 return null;
             }
 
-            var page = await _store.ReadByOrdinalAsync(_stream.Virtual, Direction.Forwards, ordinal, 1, cancellationToken).ConfigureAwait(false);
-            return page.Count == 1 && page[0].Ordinal == ordinal ? page[0] : null;
-        }
-
-        if (_stream.Shape == StreamShape.All)
-        {
-            var page = await _store.ReadAllAsync(Direction.Forwards, message.Sequence, message.Sequence, 1, cancellationToken).ConfigureAwait(false);
-            return page.Count == 1 ? page[0] : null;
-        }
-
-        if (_stream.Shape == StreamShape.Virtual)
-        {
-            var page = await _store.ReadVirtualAsync(_stream.Virtual, Direction.Forwards, message.Sequence, message.Sequence, 1, cancellationToken).ConfigureAwait(false);
-            return page.Count == 1 ? page[0] : null;
+            var position = message.GetPosition(_positionKind).Value;
+            var page = await _store.ReadPageAsync(_stream, _positionKind, Direction.Forwards, position, position, 1, cancellationToken).ConfigureAwait(false);
+            return page.Count == 1 && page[0].GetPosition(_positionKind).Value == position ? page[0] : null;
         }
 
         var slice = await _store.ReadAsync(_definition.Stream, Direction.Forwards, message.Revision, 1, cancellationToken).ConfigureAwait(false);
