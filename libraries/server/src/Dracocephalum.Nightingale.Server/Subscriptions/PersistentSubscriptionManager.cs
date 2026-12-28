@@ -628,17 +628,9 @@ internal sealed class PersistentSubscriptionManager(CallContext call, ITenantSto
         var store = stores.GetStreams(tenant);
         var tail = stores.GetTail(tenant);
         var stream = StreamDescriptor.Parse(definition.Stream);
-        if (stream.Shape == StreamShape.Virtual)
+        if (stream.Shape != StreamShape.Plain)
         {
-            var head = definition.GetPositionKind() == StreamPositionKind.Ordinal
-                ? await store.GetOrdinalRangeAsync(stream.Virtual, cancellationToken).ConfigureAwait(false)
-                : await store.GetVirtualStreamRangeAsync(stream.Virtual, tail.Head, cancellationToken).ConfigureAwait(false);
-            return head?.Last;
-        }
-
-        if (stream.Shape == StreamShape.All)
-        {
-            return tail.Head > 0 ? StreamPosition.Sequence.From(tail.Head) : null;
+            return (await store.GetRangeAsync(stream, definition.GetPositionKind(), tail.Head, cancellationToken).ConfigureAwait(false))?.Last;
         }
 
         try

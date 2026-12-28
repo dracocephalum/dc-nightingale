@@ -16,4 +16,17 @@ internal static class EventRecordExtensions
     /// <summary>The event's ordinal, which an ordinal read always brings.</summary>
     public static long RequireOrdinal(this EventRecord record) =>
         record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.");
+
+    /// <summary>The event's position in one kind: its revision in its stream, its sequence in the store, or the ordinal an ordinal read brought.</summary>
+    /// <param name="record">The event.</param>
+    /// <param name="kind">The kind of position; not <see cref="StreamPositionKind.Any"/>.</param>
+    /// <returns>The position.</returns>
+    /// <exception cref="InvalidOperationException">The kind is an ordinal and the event has none.</exception>
+    public static StreamPosition GetPosition(this EventRecord record, StreamPositionKind kind) => kind switch
+    {
+        StreamPositionKind.Revision => StreamPosition.Revision.From(record.Revision),
+        StreamPositionKind.Sequence => StreamPosition.Sequence.From(record.Sequence),
+        StreamPositionKind.Ordinal => StreamPosition.Ordinal.From(record.RequireOrdinal()),
+        _ => throw new ArgumentException("An event has a position of a kind a stream is read in, never of Any.", nameof(kind)),
+    };
 }
