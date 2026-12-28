@@ -196,6 +196,7 @@ session and is never written back.
 | Commit | agent | agent, locally | ask |
 | Push | agent | ask | ask |
 | Open the change request | agent, as a draft | ask | ask |
+| Start a check on demand | agent, reports | ask | ask |
 | Merge | never | never | never |
 
 *Ask* means show the exact command and wait for a yes; *agent* means run it

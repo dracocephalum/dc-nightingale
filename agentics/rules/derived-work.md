@@ -5,7 +5,8 @@ what is not its own to license: a translation or a port of another's code,
 another's data, files generated from another's sources. It applies where
 their terms are not a permissive licence with an identifier, or are not
 clear. A dependency that is only referred to is not this:
-[`dependencies.md`](dependencies.md).
+[`dependencies.md`](dependencies.md). Nor is another's work kept word
+for word, to be run and not built upon: [`saved-copy.md`](saved-copy.md).
 
 A repository's own work is released as [`delivery/delivery.md`](delivery/delivery.md)
 says, and needs none of what follows. A tool that makes derived work from

@@ -167,14 +167,25 @@ host's page or with `gh workflow run`, and by nothing else. That file is
 read first, *A suite that is another's* above all, before one is written
 that fetches anything.
 
-**Not yet verified:** the template below, on any runner; the shared
-build's steps on a Windows or a macOS runner.
+**The template below has run**, with a repository's whole build and its
+tests: on the host's runners of Linux on x64 and on 64-bit Arm, of
+Windows on x64 and of macOS, and with a job added for an emulated
+machine. Not yet verified: the runner of Windows on Arm, which the
+template offers; and a part of the tests asked for on a Windows runner,
+for the reason given under `platforms.yml` below, at *What is typed for
+`only`*.
 
 - **It has no `paths:` and no other trigger**, so no change starts it and
   a pull request shows no check of it. The scrub's check of trigger
   lists passes over it, as it does one that another workflow calls.
 - **It can be started once it is on the default branch.** The host lists
   no workflow of another branch to start by hand.
+- **Once it is there, a branch's copy of it is started from that
+  branch**, `gh workflow run <file> --ref <branch>`, and runs the
+  branch's file and the branch's code: that is how a change to one is
+  tried before it is merged. One that is new on a branch cannot be tried
+  so. Its first run is after its merge, and the change that adds it says
+  that it has not run.
 - **Only someone who may write to the repository can start one**, and it
   runs the code of the branch it is started on.
 - **Its permissions are `contents: read`** and nothing more. One that
@@ -188,6 +199,19 @@ build's steps on a Windows or a macOS runner.
 - **What it uploads is public where the repository is**, and so is its
   log. It prints names and counts, and no source of a suite that is
   another's.
+- **It reads no other private repository.** The run's token is for the
+  repository it runs in: a checkout of another repository succeeds where
+  that one is public, and fails where it is private, the same owner's
+  too. A check that fetches a suite kept in a repository of its own is
+  first run when that repository is public, so the order is: make it,
+  look it over, make it public, then run.
+- **A failure that is the host's is run again, not mended.** A registry
+  that refuses a pull, `toomanyrequests`, a download that times out, a
+  runner that is lost: it fails in a step that fetches, before a step of
+  the repository's own, and the same commit passes when run again.
+  `gh run rerun <run> --failed` starts the failed jobs alone and keeps
+  the others' results. A step that fails the same way twice is looked
+  at.
 - **Two runs of the same thing cancel the older**; runs of different
   suites or machines go on together. The `concurrency` group is made of
   the branch and the inputs, so that the same run on two branches is two
@@ -228,6 +252,49 @@ needs differs too much from one repository to the next. Each is written
 to the same shape: the inputs of
 [`checks-on-demand.md`](checks-on-demand.md), `contents: read`, and the
 rules above.
+
+### Starting one, and reading what it found
+
+**Which checks a repository has is read from its workflows**, and
+declared nowhere else: those whose only trigger is `workflow_dispatch`.
+
+    gh workflow list
+    gh workflow view <file> --yaml      # its inputs, with what each may be
+    gh run list --workflow <file> --limit 5
+
+- **It is started with the inputs that were asked for**, each by its
+  name, `gh workflow run <file> -f <input>=<value>`, and from a branch
+  with `--ref <branch>` where a change to it or to the code is being
+  tried. An input left out is the file's default, and the report says
+  which were given.
+- **The run is the one whose address the command prints**, where it
+  prints one, as a `gh` of late does: the number at the end of it is the
+  run's. Where it prints none, the run is looked for a few seconds
+  later, `gh run list --workflow <file> --limit 5`, by the branch and
+  the time it was started, and not taken to be the newest: two runs of
+  one workflow started close together are told apart only so. It is
+  waited for with `gh run watch <run>`, and never by starting it again.
+- **Starting a run is an action on the host, and asks as one does**:
+  [`../source-control/source-control.md`](../source-control/source-control.md),
+  *For an agent*, has the row.
+- **What it found is its summary and what it kept**, and not its log: a
+  check writes its counts to the run's page and keeps its results as
+  an artifact, `gh run download <run> -n <name>`. The log is read for a
+  step that failed, `gh run view <run> --log-failed`.
+- **A run that failed is one of three**, told apart before anything is
+  said of the code: the host's, which is run again, as the list above
+  has it; the check's own, a script or a tool that broke; or a finding,
+  which is what the check is for.
+- **A run is set beside the one before it**, case by case, where the
+  results are a file of lines: what changed its result is the report,
+  and a count that stayed the same may hide two that changed places.
+- **The report says** what was run, the commit and the inputs; how long
+  it took; the counts; each case whose result changed, with what the
+  check said of it; and what was not looked at. A figure that was
+  worked out and not measured is said to be so.
+- **A run nobody asked for is not started.** A check costs minutes of
+  many machines; one is started when it is asked for, or as the step of
+  a procedure that names it, a refresh of a pinned version say.
 
 ## No stored secret
 

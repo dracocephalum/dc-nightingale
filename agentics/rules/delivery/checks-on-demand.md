@@ -133,6 +133,9 @@ one and not the next:
 - **A public repository's logs and artifacts are public.** A run that
   prints a suite's source, or uploads it, has published it. A pipeline
   prints names and counts, and uploads what the record allows.
+- **A suite the owner has said may be committed is kept as it was
+  published**, and a change a run needs is a patch and no edit of it:
+  [`../saved-copy.md`](../saved-copy.md).
 - **A reference implementation is used as a program**: it is installed
   and run, and its sources are not read into the repository's code where
   its licence is not permissive.
@@ -148,8 +151,19 @@ one and not the next:
   a person: [`../security-reminders.md`](../security-reminders.md).
 - **A result names what it ran**: the commit, the suite and its version,
   and the sample.
+- **A run that is always red says nothing.** A case known to fail for a
+  reason that is not the code's, one that compares two times by the
+  clock say, is listed in a file the runner reads, with why. Its failure
+  is printed as any other and counted apart, and fails no run, so that a
+  red run is one where something else failed.
+- **A check that sets two programs beside each other records how long
+  each took**, and gives each the same limit. A case that is slow is
+  then known to be slow on which side, and a limit that is too near the
+  slowest fails now and then for time alone: three times the slowest is
+  a limit that still stops what hangs.
 
 ## On a host
 
-How a pipeline is started by hand, and the template for `platforms`: the
-host file, [`github.md`](github.md), *A check that is started by hand*.
+How a pipeline is started by hand, how its run is read, and the template
+for `platforms`: the host file, [`github.md`](github.md), *A check that
+is started by hand*.
