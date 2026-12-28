@@ -73,23 +73,26 @@ undecided adds it here rather than mentioning it once in a conversation.
   append to several streams, held today to one append's count though the
   store writes each stream as its own command (`PLANNED.md`).
 
-- **The server has a catch-up subscription and the streams service does not
-  use it.** `CatchUpSubscription` is what a persistent subscription reads its
-  stream through: catch up in pages, then what the router brings. The streams
-  service serves a client's catch-up subscription by loops of its own, one for
-  each kind of stream, that do the same and also tell the client where the
-  stream ends, when it has caught up and when it has fallen behind; the two
-  share only the scan window and the tail's wait for the numbering. Close by:
-  the service's loops built on the one subscription, which then says what the
-  notes need, the stream's last at each catch-up among it, with the service's
-  tests holding what a client sees. To be decided with it: whether the
-  subscription then delivers Core's own `SubscriptionMessage`, whose
-  `Recorded` and `Checkpoint` the server's `CatchUpSubscriptionMessage`
-  repeats. On the client's path the message would be the same from the
-  subscription to the client, and one type would save a translation; on a
-  subscription's path a recorded event becomes a delivery and a checkpoint is
-  consumed in the server, so the public type would pass through code that is
-  none of the client's contract.
+- **The streams service still holds the rules of a read.** A protocol's
+  service is to be a translator and nothing more (`DESIGN.md`, seam 9), so
+  that a second protocol repeats no rule. `StreamManager` holds the calls
+  that are not reads. Left, in this order:
+  1. **Bounded reads from the manager**: the range, or that there is no
+     such stream, then the events as they are read; the service writes
+     them.
+  2. **Subscriptions from the manager**, as Core's `SubscriptionMessage`,
+     built on `CatchUpSubscription`, which a persistent subscription reads
+     its stream through already. The service's loops, one for each kind of
+     stream, do the same again and also say where the stream ends, when
+     the subscription has caught up and when it has fallen behind; the
+     subscription then says what those notes need. A plain stream first,
+     then by sequence and under a filter, then by ordinal, with the
+     service's tests holding what a client sees. A persistent subscription
+     keeps the server's own `CatchUpSubscriptionMessage`: a recorded event
+     becomes a delivery there and a checkpoint is consumed in the server.
+  3. **A test that holds the rule**: nothing in `Server.Grpc` takes a
+     store, a tail, a router or the host's settings, only a manager and the
+     call's context.
 
 - **Allocations have not been looked at.** Features come first; a pass over
   what the hot paths allocate comes after, by measurement

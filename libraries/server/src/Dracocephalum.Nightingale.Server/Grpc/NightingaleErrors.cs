@@ -99,17 +99,17 @@ internal static class NightingaleErrors
 
     /// <summary>The host's deletion level does not reach this operation.</summary>
     /// <param name="stream">The stream.</param>
-    /// <param name="operation">What was refused: archive or delete.</param>
-    /// <param name="allowed">The level the host set.</param>
+    /// <param name="operation">What was refused, as the host's setting names it: Archive or Delete.</param>
+    /// <param name="allowed">The level the host set, as its setting names it.</param>
     /// <returns>The exception to throw.</returns>
-    public static RpcException DeletionDisabled(string stream, DeletionLevel operation, DeletionLevel allowed) =>
+    public static RpcException DeletionDisabled(string stream, string operation, string allowed) =>
         Build(
             StatusCode.PermissionDenied,
             ErrorReason.DeletionDisabled,
             $"{operation} is disabled on this server: Nightingale:Deletion:Allowed is {allowed}, and {operation} needs {operation} or above.",
             ("stream", stream),
-            ("operation", operation.ToString()),
-            ("allowed", allowed.ToString()));
+            ("operation", operation),
+            ("allowed", allowed));
 
     /// <summary>A persistent subscription with that name exists on the stream.</summary>
     /// <param name="stream">The stream.</param>
@@ -273,6 +273,7 @@ internal static class NightingaleErrors
             StreamDeletedException deleted => StreamDeleted(deleted.Stream),
             StreamNotFoundException missing => StreamNotFound(missing.Stream),
             AppendSizeExceededException exceeded => AppendSizeExceeded(exceeded.Stream, exceeded.Limit),
+            DeletionDisabledException { Operation.Length: > 0 } disabled => DeletionDisabled(disabled.Stream, disabled.Operation, disabled.Allowed),
             ValueTooLongException { What: ValueTooLongException.StreamName, Stream: { Length: > 0 } stream } => InvalidStreamName(stream, "it is longer than the store holds"),
 
             // A null is nothing a caller sent: it is the server's own mistake, and is left to be

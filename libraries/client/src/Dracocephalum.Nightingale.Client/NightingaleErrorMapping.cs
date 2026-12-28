@@ -54,7 +54,9 @@ internal static class NightingaleErrorMapping
                 info.GetNumberOrNull("actual")),
             ErrorReason.StreamDeleted => new StreamDeletedException(stream),
             ErrorReason.StreamNotFound => new StreamNotFoundException(stream),
-            ErrorReason.DeletionDisabled => new DeletionDisabledException(exception.Status.Detail),
+            ErrorReason.DeletionDisabled => info.GetText("operation") is { Length: > 0 } operation
+                ? DeletionDisabledException.ForOperation(stream, operation, info.GetText("allowed"), exception.Status.Detail)
+                : new DeletionDisabledException(exception.Status.Detail),
             ErrorReason.PersistentSubscriptionExists => info.GetText("differing_settings") is { Length: > 0 } differing
                 ? new PersistentSubscriptionExistsException(stream, info.GetText("persistent_subscription"), differing.Split(','))
                 : new PersistentSubscriptionExistsException(stream, info.GetText("persistent_subscription")),
