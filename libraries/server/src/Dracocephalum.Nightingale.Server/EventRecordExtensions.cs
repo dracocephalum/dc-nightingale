@@ -18,9 +18,7 @@ internal static class EventRecordExtensions
         record.Ordinal ?? throw new InvalidOperationException("The store returned an event without its ordinal from an ordinal read.");
 
     /// <summary>The event's position in one kind: its revision in its stream, its sequence in the store, or the ordinal an ordinal read brought.</summary>
-    /// <param name="record">The event.</param>
     /// <param name="kind">The kind of position; not <see cref="StreamPositionKind.Any"/>.</param>
-    /// <returns>The position.</returns>
     /// <exception cref="InvalidOperationException">The kind is an ordinal and the event has none.</exception>
     public static StreamPosition GetPosition(this EventRecord record, StreamPositionKind kind) => kind switch
     {

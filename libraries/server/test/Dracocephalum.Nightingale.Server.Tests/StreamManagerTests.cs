@@ -16,7 +16,7 @@ public sealed class StreamManagerTests
     private static readonly NightingalePrincipal User = new("writer", CredentialRole.User, null, "Basic");
     private static readonly NightingalePrincipal Ops = new("ops", CredentialRole.Ops, null, "Basic");
 
-    private readonly IStreamStore _store = A.Fake<IStreamStore>();
+    private readonly IStreamStore _store = A.Fake<IStreamStore>(options => options.Strict());
     private readonly TestOptions _options = new();
 
     [Fact]
@@ -90,19 +90,21 @@ public sealed class StreamManagerTests
     [Fact]
     public async Task AppendAsync_WhenTheStreamIsNotOneToAppendTo_ShouldRefuseBeforeAnEventIsTaken()
     {
+        // Arrange
+        var taken = 0;
+
         // Act
-        var act = async () => await As(User).AppendAsync("$all", StreamState.Any, Failing(), TestContext.Current.CancellationToken);
+        var refused = await Should.ThrowAsync<StreamOperationNotSupportedException>(async () => await As(User).AppendAsync("$all", StreamState.Any, Counted(), TestContext.Current.CancellationToken));
 
         // Assert
-        (await act.ShouldThrowAsync<StreamOperationNotSupportedException>()).Operation.ShouldBe(StreamOperation.Append);
+        refused.Operation.ShouldBe(StreamOperation.Append);
+        taken.ShouldBe(0);
 
-        static async IAsyncEnumerable<EventData> Failing()
+        async IAsyncEnumerable<EventData> Counted()
         {
+            taken++;
             await Task.Yield();
-            throw new InvalidOperationException("An event was asked for.");
-#pragma warning disable CS0162 // Unreachable code: the iterator needs a yield to be one.
-            yield break;
-#pragma warning restore CS0162
+            yield return Event();
         }
     }
 
@@ -172,6 +174,8 @@ public sealed class StreamManagerTests
     {
         // Arrange
         _options.Deletion.Allowed = allowed;
+        A.CallTo(() => _store.ArchiveAsync("orders-1", StreamState.Any, A<CancellationToken>._)).Returns(Task.CompletedTask);
+        A.CallTo(() => _store.DeleteAsync("orders-1", StreamState.Any, A<CancellationToken>._)).Returns(Task.CompletedTask);
         var sut = As(Ops);
 
         // Act
@@ -248,7 +252,7 @@ public sealed class StreamManagerTests
     {
         var call = new CallContext(new Authorizer());
         call.Open(caller, TenantSelection.None);
-        return new StreamManager(call, new TenantStores(_store, A.Fake<IPersistentSubscriptionRepository>(), new FakeTail()), _options);
+        return new StreamManager(_options, call, new TenantStores(_store, A.Fake<IPersistentSubscriptionRepository>(options => options.Strict()), new FakeTail()));
     }
 
     private sealed class TestOptions : NightingaleOptionsBase

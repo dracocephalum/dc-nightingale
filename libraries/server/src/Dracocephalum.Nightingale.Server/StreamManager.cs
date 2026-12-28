@@ -9,20 +9,18 @@ namespace Dracocephalum.Nightingale.Server;
 /// knows no transport. A protocol's service parses a request into the types here, calls, and
 /// writes the answer; it decides nothing itself.
 /// </summary>
+/// <param name="options">The host's settings.</param>
 /// <param name="call">The call being served, which says who asks and for which tenant.</param>
 /// <param name="stores">The stores of each tenant.</param>
-/// <param name="options">The host's settings.</param>
-internal sealed class StreamManager(CallContext call, ITenantStores stores, NightingaleOptionsBase options)
+internal sealed class StreamManager(NightingaleOptionsBase options, CallContext call, ITenantStores stores)
 {
     /// <summary>
     /// Appends events to a stream. The events are taken as they arrive and held in full until
     /// stored, so where the host set a limit the append is refused at the first event too many,
     /// before the rest is received or anything is written.
     /// </summary>
-    /// <param name="stream">The stream.</param>
     /// <param name="expected">The state the stream is expected to be in.</param>
     /// <param name="events">The events, in order.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Where the append ended.</returns>
     /// <exception cref="AppendSizeExceededException">The append carries more events than the host allows.</exception>
     /// <exception cref="ArgumentException">The append carries no event, or one that is not well formed.</exception>
@@ -57,7 +55,6 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     /// written. Held in full until stored, so the count is refused at the first event too many.
     /// </summary>
     /// <param name="parts">The parts, in order.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Where each stream's append ended, in the order the streams were given.</returns>
     /// <exception cref="AppendSizeExceededException">The append carries more events than the host allows.</exception>
     /// <exception cref="ArgumentException">The parts are not in order, or the append as a whole is not well formed.</exception>
@@ -130,9 +127,7 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     /// Resets a stream: a write of metadata, authorized as a set of it is. It hides, removes
     /// nothing, and is undone by setting the metadata, so no deletion level stands in its way.
     /// </summary>
-    /// <param name="stream">The stream.</param>
     /// <param name="expected">The state the stream is expected to be in.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Where the write ended.</returns>
     public async Task<AppendResult> ResetAsync(string stream, StreamState expected, CancellationToken cancellationToken)
     {
@@ -142,10 +137,7 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     }
 
     /// <summary>Archives a stream, where the host's deletion level reaches archiving.</summary>
-    /// <param name="stream">The stream.</param>
     /// <param name="expected">The state the stream is expected to be in.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the stream is archived.</returns>
     /// <exception cref="DeletionDisabledException">The host does not allow archiving.</exception>
     public async Task ArchiveAsync(string stream, StreamState expected, CancellationToken cancellationToken)
     {
@@ -156,10 +148,7 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     }
 
     /// <summary>Deletes a stream, where the host's deletion level reaches deleting.</summary>
-    /// <param name="stream">The stream.</param>
     /// <param name="expected">The state the stream is expected to be in.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the stream is deleted.</returns>
     /// <exception cref="DeletionDisabledException">The host does not allow deleting.</exception>
     public async Task DeleteAsync(string stream, StreamState expected, CancellationToken cancellationToken)
     {
@@ -170,8 +159,6 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     }
 
     /// <summary>Gets a stream's metadata.</summary>
-    /// <param name="stream">The stream.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The metadata, and the state to expect of it in a set.</returns>
     public async Task<StreamMetadataResult> GetMetadataAsync(string stream, CancellationToken cancellationToken)
     {
@@ -181,10 +168,7 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     }
 
     /// <summary>Sets a stream's metadata.</summary>
-    /// <param name="stream">The stream.</param>
     /// <param name="expected">The state the stream's metadata is expected to be in.</param>
-    /// <param name="metadata">The metadata.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Where the write ended.</returns>
     /// <exception cref="ArgumentException">A setting of the metadata is not one it may have.</exception>
     public async Task<AppendResult> SetMetadataAsync(string stream, StreamState expected, StreamMetadata metadata, CancellationToken cancellationToken)
@@ -200,9 +184,6 @@ internal sealed class StreamManager(CallContext call, ITenantStores stores, Nigh
     /// Says what a stream supports for this caller: the kinds of position it is read in, and
     /// whether the caller may append to it, archive it and delete it here.
     /// </summary>
-    /// <param name="stream">The stream.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The capabilities.</returns>
     public async Task<StreamCapabilities> GetCapabilitiesAsync(string stream, CancellationToken cancellationToken)
     {
         var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ReadEvents, cancellationToken).ConfigureAwait(false));
