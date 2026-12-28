@@ -13,11 +13,9 @@ internal static class StreamStoreExtensions
     /// zero to the head for <c>$all</c> and a virtual stream's own first and last events at or
     /// below the head; by ordinal, the lowest and highest ordinal assigned.
     /// </summary>
-    /// <param name="store">The store.</param>
     /// <param name="stream">The stream; <c>$all</c> or a virtual stream.</param>
     /// <param name="kind">The kind of position the stream is read in: a sequence or an ordinal.</param>
     /// <param name="head">The head of the sequence the range ends at; not used by ordinal.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The range, or <see langword="null"/> where the stream has nothing in that kind of position.</returns>
     public static async Task<StreamRange?> GetRangeAsync(this IStreamStore store, StreamDescriptor stream, StreamPositionKind kind, long head, CancellationToken cancellationToken)
     {
@@ -41,14 +39,11 @@ internal static class StreamStoreExtensions
     /// <paramref name="from"/> upwards, backwards from it downwards. By sequence a forwards page
     /// holds nothing above <paramref name="head"/>; by ordinal no head bounds it.
     /// </summary>
-    /// <param name="store">The store.</param>
     /// <param name="stream">The stream; <c>$all</c> or a virtual stream.</param>
     /// <param name="kind">The kind of position the stream is read in: a sequence or an ordinal.</param>
-    /// <param name="direction">The direction to read in.</param>
     /// <param name="from">Where to begin, inclusive, in the reading direction.</param>
     /// <param name="head">The highest sequence a forwards page may hold; not used by ordinal.</param>
     /// <param name="count">The most events to return. Positive.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The events of the page, in the reading direction; fewer than asked means the end was reached.</returns>
     public static Task<IReadOnlyList<EventRecord>> ReadPageAsync(this IStreamStore store, StreamDescriptor stream, StreamPositionKind kind, Direction direction, long from, long head, int count, CancellationToken cancellationToken)
     {

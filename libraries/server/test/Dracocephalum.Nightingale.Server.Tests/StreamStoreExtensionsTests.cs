@@ -19,7 +19,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task GetRangeAsync_WhenTheStreamIsAllAndTheStoreHasEvents_ShouldBeZeroToTheHead()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
 
         // Act
         var range = await sut.GetRangeAsync(All, StreamPositionKind.Sequence, 42, TestContext.Current.CancellationToken);
@@ -32,7 +32,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task GetRangeAsync_WhenTheStreamIsAllAndTheStoreIsEmpty_ShouldBeNull()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
 
         // Act
         var range = await sut.GetRangeAsync(All, StreamPositionKind.Sequence, 0, TestContext.Current.CancellationToken);
@@ -45,7 +45,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task GetRangeAsync_WhenAVirtualStreamIsReadBySequence_ShouldAskTheStoreForItsRangeUpToTheHead()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
         var expected = StreamRange.From(StreamPositionKind.Sequence, 3, 40);
         A.CallTo(() => sut.GetVirtualStreamRangeAsync(Category.Virtual, 42, A<CancellationToken>._)).Returns(expected);
 
@@ -60,7 +60,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task GetRangeAsync_WhenAVirtualStreamIsReadByOrdinal_ShouldAskTheStoreForItsOrdinals()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
         var expected = StreamRange.From(StreamPositionKind.Ordinal, 0, 7);
         A.CallTo(() => sut.GetOrdinalRangeAsync(Category.Virtual, A<CancellationToken>._)).Returns(expected);
 
@@ -75,7 +75,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task GetRangeAsync_WhenTheStreamIsPlain_ShouldThrow()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
 
         // Act
         var act = () => sut.GetRangeAsync(Plain, StreamPositionKind.Sequence, 42, TestContext.Current.CancellationToken);
@@ -88,7 +88,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task ReadPageAsync_WhenTheStreamIsAll_ShouldReadAllUpToTheHead()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
         IReadOnlyList<EventRecord> expected = [Record(sequence: 5)];
         A.CallTo(() => sut.ReadAllAsync(Direction.Forwards, 5, 42, 10, A<CancellationToken>._)).Returns(expected);
 
@@ -103,7 +103,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task ReadPageAsync_WhenAVirtualStreamIsReadBySequence_ShouldReadTheVirtualStreamUpToTheHead()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
         IReadOnlyList<EventRecord> expected = [Record(sequence: 5)];
         A.CallTo(() => sut.ReadVirtualAsync(Category.Virtual, Direction.Backwards, 5, 42, 10, A<CancellationToken>._)).Returns(expected);
 
@@ -118,7 +118,7 @@ public sealed class StreamStoreExtensionsTests
     public async Task ReadPageAsync_WhenAVirtualStreamIsReadByOrdinal_ShouldReadByOrdinal()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
         IReadOnlyList<EventRecord> expected = [Record(sequence: 5) with { Ordinal = 2 }];
         A.CallTo(() => sut.ReadByOrdinalAsync(Category.Virtual, Direction.Forwards, 2, 10, A<CancellationToken>._)).Returns(expected);
 
@@ -133,7 +133,7 @@ public sealed class StreamStoreExtensionsTests
     public void ReadPageAsync_WhenTheStreamIsPlain_ShouldThrow()
     {
         // Arrange
-        var sut = A.Fake<IStreamStore>();
+        var sut = A.Fake<IStreamStore>(options => options.Strict());
 
         // Act
         Action act = () => _ = sut.ReadPageAsync(Plain, StreamPositionKind.Sequence, Direction.Forwards, 0, 42, 10, TestContext.Current.CancellationToken);
