@@ -807,8 +807,16 @@ for its caller. An append's events are handed to it as they arrive, so
 that one too large is refused before the rest is received. A bounded read
 is the manager's too: it finds the stream's range, or that a plain stream
 is not there, before the first event is handed over, and hands the events
-on as the store's pages are read. The subscriptions of a stream are still
-the gRPC service's own (`TODO.md`). A consumer is connected by the manager too:
+on as the store's pages are read. A subscription is the manager's as
+well, for a plain stream so far (`TODO.md`): `StreamSubscription` yields
+Core's `SubscriptionMessage`, the events and the notes that tell a client
+where it stands, and the service writes each in the wire's own. The
+managers are so the whole of what a caller may ask, in the domain's types.
+A protocol exposes some of it over a wire, and a client is one protocol's
+view of it made convenient: what a manager returns or throws is what the
+client returns or throws, which is why the two ends share names, and a
+client that needs two calls and a rule of its own to do one thing has
+found a rule on the wrong side. A consumer is connected by the manager too:
 it takes the subscription's lease, starts the subscription in the instance
 for its first consumer and stops it after its last, and hands back a
 `PersistentSubscriptionConnection`, which the gRPC read carries, events

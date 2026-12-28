@@ -353,6 +353,27 @@ public sealed class StreamManagerTests
         refused.Message.ShouldBe("A read needs a positive count.");
     }
 
+    [Fact]
+    public async Task SubscribeAsync_ShouldGiveASubscriptionInTheStreamsOwnKindAndReadNothingYet()
+    {
+        // Act
+        var subscription = await As(User).SubscribeAsync("orders-1", StreamPosition.Start, null, 0, TestContext.Current.CancellationToken);
+
+        // Assert
+        subscription.PositionKind.ShouldBe(StreamPositionKind.Revision);
+        A.CallTo(_store).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task SubscribeAsync_WhenAFilterIsGivenForAStreamThatIsNotAll_ShouldRefuse()
+    {
+        // Act
+        var refused = await Should.ThrowAsync<StreamOperationNotSupportedException>(async () => await As(User).SubscribeAsync("orders-1", StreamPosition.Start, EventTypeFilter.Prefix("order_"), 0, TestContext.Current.CancellationToken));
+
+        // Assert
+        refused.Operation.ShouldBe(StreamOperation.Filter);
+    }
+
     private static EventRecord Recorded(long revision, long sequence) =>
         new(Guid.NewGuid(), "orders-1", revision, sequence, "order_placed", DateTimeOffset.UnixEpoch, Encoding.UTF8.GetBytes("{}"), new JsonObject());
 
@@ -374,7 +395,8 @@ public sealed class StreamManagerTests
     {
         var call = new CallContext(new Authorizer());
         call.Open(caller, TenantSelection.None);
-        return new StreamManager(_options, call, new TenantStores(_store, A.Fake<IPersistentSubscriptionRepository>(options => options.Strict()), _tail));
+        var stores = new TenantStores(_store, A.Fake<IPersistentSubscriptionRepository>(options => options.Strict()), _tail);
+        return new StreamManager(_options, call, stores, new StreamRouters(stores), TimeProvider.System);
     }
 
     private sealed class TestOptions : NightingaleOptionsBase

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Dracocephalum.Nightingale.Server.Auth;
+using Dracocephalum.Nightingale.Server.Subscriptions;
 
 namespace Dracocephalum.Nightingale.Server;
 
@@ -13,7 +14,9 @@ namespace Dracocephalum.Nightingale.Server;
 /// <param name="options">The host's settings.</param>
 /// <param name="call">The call being served, which says who asks and for which tenant.</param>
 /// <param name="stores">The stores of each tenant.</param>
-internal sealed class StreamManager(NightingaleOptionsBase options, CallContext call, ITenantStores stores)
+/// <param name="routers">The routers a subscription takes its live events through, one per tenant.</param>
+/// <param name="timeProvider">The clock a subscription's notes are stamped with.</param>
+internal sealed class StreamManager(NightingaleOptionsBase options, CallContext call, ITenantStores stores, StreamRouters routers, TimeProvider timeProvider)
 {
     /// <summary>
     /// How many events one store call asks for. Small enough that a slow consumer never makes the
@@ -22,7 +25,14 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
     public const int PageSize = 512;
 
     /// <summary>The most positions one scan of <c>$all</c> under a filter examines, which bounds a call over a stretch the filter keeps nothing of.</summary>
-    public const int ScanWindow = Subscriptions.CatchUpSubscription.ScanWindow;
+    public const int ScanWindow = CatchUpSubscription.ScanWindow;
+
+    /// <summary>
+    /// After how many positions examined without an event to deliver a filtered subscription is
+    /// sent a checkpoint, unless it says otherwise: the reference's window times its multiplier,
+    /// sized for a scan window rather than for its batch of thirty-two.
+    /// </summary>
+    public const int DefaultCheckpointInterval = 1024;
 
     /// <summary>
     /// Appends events to a stream. The events are taken as they arrive and held in full until
@@ -246,28 +256,7 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
         var store = stores.GetStreams(scope);
         var tail = stores.GetTail(scope);
         var described = StreamDescriptor.Parse(stream);
-        if (filter is not null)
-        {
-            described.Require(StreamOperation.Filter);
-        }
-
-        // The kind of position the read states is the stream's own or, for a virtual stream,
-        // ordinals; one the stream is not read in is refused before anything is read.
-        var kind = described.ResolvePositionKind(from.Kind);
-        if (kind == StreamPositionKind.Ordinal)
-        {
-            if (!store.OrdinalsEnabled)
-            {
-                throw new OrdinalsNotEnabledException(described.Name);
-            }
-
-            // Nothing numbered meanwhile: refused with the reason rather than served what was
-            // numbered before.
-            if (tail.NumberingStopped is { } stopped)
-            {
-                throw stopped;
-            }
-        }
+        var kind = RequireReadable(described, from.Kind, filter, store, tail);
 
         if (described.Shape is not (StreamShape.All or StreamShape.Virtual))
         {
@@ -277,6 +266,25 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
         var head = kind == StreamPositionKind.Ordinal ? 0 : await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
         var range = await store.GetRangeAsync(described, kind, head, cancellationToken).ConfigureAwait(false);
         return new ReadStreamResult(kind, range, range is null ? ReadNothing() : ReadAcrossStreams(store, described, kind, range, direction, from, head, maxCount, filter, cancellationToken));
+    }
+
+    /// <summary>
+    /// Begins a subscription to a stream: its events from <paramref name="from"/>, in order and
+    /// without end, with the notes that tell a client where it stands. Nothing is read until the
+    /// subscription is.
+    /// </summary>
+    /// <param name="from">Where to begin, inclusive; the end for only what comes after. Of the stream's own kind where it states none, an ordinal for a virtual stream followed by ordinal.</param>
+    /// <param name="filter">What to keep of <c>$all</c>; <see langword="null"/> for everything, and for any other stream.</param>
+    /// <param name="checkpointInterval">Under a filter, after how many positions examined without an event to deliver a checkpoint is sent; zero or less for <see cref="DefaultCheckpointInterval"/>.</param>
+    /// <returns>The subscription, to be read once.</returns>
+    /// <exception cref="OrdinalsNotEnabledException">The subscription is by ordinal on a store without ordinals.</exception>
+    public async Task<StreamSubscription> SubscribeAsync(string stream, StreamPosition from, EventFilter? filter, int checkpointInterval, CancellationToken cancellationToken)
+    {
+        var scope = await call.AuthorizeAsync(Permission.ReadEvents, cancellationToken).ConfigureAwait(false);
+        var store = stores.GetStreams(scope);
+        var described = StreamDescriptor.Parse(stream);
+        RequireReadable(described, from.Kind, filter, store, stores.GetTail(scope));
+        return new StreamSubscription(store, routers.For(scope), described, from, timeProvider);
     }
 
     /// <summary>
@@ -419,6 +427,36 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
     {
         await Task.CompletedTask.ConfigureAwait(false);
         yield break;
+    }
+
+    /// <summary>
+    /// Says the kind of position a read or a subscription is in, and refuses one the stream or
+    /// the store does not serve: a filter on a stream that takes none, a kind the stream is not
+    /// read in, ordinals on a store without them, or with their numbering stopped, where nothing
+    /// new would come.
+    /// </summary>
+    private static StreamPositionKind RequireReadable(StreamDescriptor stream, StreamPositionKind stated, EventFilter? filter, IStreamStore store, IStoreTail tail)
+    {
+        if (filter is not null)
+        {
+            stream.Require(StreamOperation.Filter);
+        }
+
+        var kind = stream.ResolvePositionKind(stated);
+        if (kind == StreamPositionKind.Ordinal)
+        {
+            if (!store.OrdinalsEnabled)
+            {
+                throw new OrdinalsNotEnabledException(stream.Name);
+            }
+
+            if (tail.NumberingStopped is { } stopped)
+            {
+                throw stopped;
+            }
+        }
+
+        return kind;
     }
 
     /// <summary>Refuses an operation the host's deletion level does not reach; each level allows what the levels below it allow.</summary>
