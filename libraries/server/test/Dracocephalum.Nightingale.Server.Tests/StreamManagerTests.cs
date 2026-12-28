@@ -18,6 +18,7 @@ public sealed class StreamManagerTests
 
     private readonly IStreamStore _store = A.Fake<IStreamStore>(options => options.Strict());
     private readonly TestOptions _options = new();
+    private readonly FakeTail _tail = new();
 
     [Fact]
     public async Task AppendAsync_ShouldStoreTheEventsUnderTheExpectedState()
@@ -234,6 +235,127 @@ public sealed class StreamManagerTests
         (ofAll.DefaultPositionKind, ofAll.CanAppend, ofAll.CanArchive).ShouldBe((StreamPositionKind.Sequence, false, false));
     }
 
+    [Fact]
+    public async Task ReadAsync_WhenAPlainStreamIsNotThere_ShouldSaySoBeforeAnythingIsHandedOver()
+    {
+        // Arrange
+        A.CallTo(() => _store.ReadEventualAsync("orders-1", Direction.Forwards, null, 10, A<CancellationToken>._)).Returns((StreamSlice?)null);
+
+        // Act
+        var missing = await Should.ThrowAsync<StreamNotFoundException>(async () => await As(User).ReadAsync("orders-1", Direction.Forwards, StreamPosition.Start, 10, null, TestContext.Current.CancellationToken));
+
+        // Assert
+        missing.Stream.ShouldBe("orders-1");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAPlainStreamHasMoreThanAPage_ShouldGiveItsRangeThenReadOnAsTheEventsAreTaken()
+    {
+        // Arrange: a page is as many as the manager asks of the store at once.
+        var range = StreamRange.From(StreamPositionKind.Revision, 0, StreamManager.PageSize);
+        var firstPage = Enumerable.Range(0, StreamManager.PageSize).Select(revision => Recorded(revision, revision + 1)).ToList();
+        A.CallTo(() => _store.ReadEventualAsync("orders-1", Direction.Forwards, null, StreamManager.PageSize, A<CancellationToken>._)).Returns(new StreamSlice(range, firstPage));
+        A.CallTo(() => _store.ReadEventualAsync("orders-1", Direction.Forwards, StreamManager.PageSize, 1, A<CancellationToken>._)).Returns(new StreamSlice(range, [Recorded(StreamManager.PageSize, 1000)]));
+
+        // Act
+        var read = await As(User).ReadAsync("orders-1", Direction.Forwards, StreamPosition.Start, StreamManager.PageSize + 1, null, TestContext.Current.CancellationToken);
+        A.CallTo(() => _store.ReadEventualAsync("orders-1", A<Direction>._, A<long?>._, A<int>._, A<CancellationToken>._)).MustHaveHappenedOnceExactly();
+        var revisions = await read.Events.Select(record => record.Revision).ToListAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        (read.PositionKind, read.Range).ShouldBe((StreamPositionKind.Revision, range));
+        revisions.Count.ShouldBe(StreamManager.PageSize + 1);
+        revisions[^1].ShouldBe(StreamManager.PageSize);
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAllIsReadForwardsFromTheStart_ShouldBeASnapshotUpToTheHeadAsItStood()
+    {
+        // Arrange
+        _tail.Advance(20);
+        A.CallTo(() => _store.ReadAllAsync(Direction.Forwards, 0, 20, 10, A<CancellationToken>._)).Returns([Recorded(0, 5), Recorded(1, 20)]);
+
+        // Act
+        var read = await As(User).ReadAsync("$all", Direction.Forwards, StreamPosition.Start, 10, null, TestContext.Current.CancellationToken);
+        _tail.Advance(25);
+        var sequences = await read.Events.Select(record => record.Sequence).ToListAsync(TestContext.Current.CancellationToken);
+
+        // Assert
+        (read.PositionKind, read.Range).ShouldBe((StreamPositionKind.Sequence, StreamRange.From(StreamPositionKind.Sequence, 0, 20)));
+        sequences.ShouldBe([5, 20]);
+    }
+
+    [Theory]
+    [InlineData(true, 17)]
+    [InlineData(false, 0)]
+    public async Task ReadAsync_WhenAVirtualStreamIsReadBackwards_ShouldBeginAtItsLastFromTheEndAndReadNothingFromItsStart(bool fromEnd, int expectedReads)
+    {
+        // Arrange: the category's events lie from 3 to 17, and the store's head is at 20.
+        var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
+        _tail.Advance(20);
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 20, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Sequence, 3, 17));
+        A.CallTo(() => _store.ReadVirtualAsync(orders, Direction.Backwards, 17, 20, 10, A<CancellationToken>._)).Returns([Recorded(0, 17)]);
+
+        // Act
+        var read = await As(User).ReadAsync("$ce-orders", Direction.Backwards, fromEnd ? StreamPosition.End : StreamPosition.Start, 10, null, TestContext.Current.CancellationToken);
+        var sequences = await read.Events.Select(record => record.Sequence).ToListAsync(TestContext.Current.CancellationToken);
+
+        // Assert: backwards from the start is from position 0, below the stream's first, as a plain stream's is from revision 0.
+        sequences.ShouldBe(expectedReads == 0 ? [] : [17L]);
+        read.Range.ShouldBe(StreamRange.From(StreamPositionKind.Sequence, 3, 17));
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAVirtualStreamHasNothingInIt_ShouldGiveNoRangeAndNoEvents()
+    {
+        // Arrange
+        var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
+        A.CallTo(() => _store.GetVirtualStreamRangeAsync(orders, 0, A<CancellationToken>._)).Returns((StreamRange?)null);
+
+        // Act
+        var read = await As(User).ReadAsync("$ce-orders", Direction.Forwards, StreamPosition.Start, 10, null, TestContext.Current.CancellationToken);
+
+        // Assert
+        read.Range.ShouldBeNull();
+        (await read.Events.ToListAsync(TestContext.Current.CancellationToken)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenByOrdinalOnAStoreWithoutOrdinals_ShouldRefuse()
+    {
+        // Arrange
+        A.CallTo(() => _store.OrdinalsEnabled).Returns(false);
+
+        // Act
+        var refused = await Should.ThrowAsync<OrdinalsNotEnabledException>(async () => await As(User).ReadAsync("$ce-orders", Direction.Forwards, StreamPosition.Ordinal.Start, 10, null, TestContext.Current.CancellationToken));
+
+        // Assert
+        refused.Stream.ShouldBe("$ce-orders");
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenAFilterIsGivenForAStreamThatIsNotAll_ShouldRefuse()
+    {
+        // Act
+        var refused = await Should.ThrowAsync<StreamOperationNotSupportedException>(async () => await As(User).ReadAsync("orders-1", Direction.Forwards, StreamPosition.Start, 10, EventTypeFilter.Prefix("order_"), TestContext.Current.CancellationToken));
+
+        // Assert
+        refused.Operation.ShouldBe(StreamOperation.Filter);
+    }
+
+    [Fact]
+    public async Task ReadAsync_WhenTheCountIsNotPositive_ShouldRefuse()
+    {
+        // Act
+        var refused = await Should.ThrowAsync<ArgumentException>(async () => await As(User).ReadAsync("orders-1", Direction.Forwards, StreamPosition.Start, 0, null, TestContext.Current.CancellationToken));
+
+        // Assert
+        refused.Message.ShouldBe("A read needs a positive count.");
+    }
+
+    private static EventRecord Recorded(long revision, long sequence) =>
+        new(Guid.NewGuid(), "orders-1", revision, sequence, "order_placed", DateTimeOffset.UnixEpoch, Encoding.UTF8.GetBytes("{}"), new JsonObject());
+
     private static EventData Event() => new(Guid.NewGuid(), "order_placed", Encoding.UTF8.GetBytes("{}"));
 
     private static IAsyncEnumerable<EventData> Events(int count) => Of(Enumerable.Range(0, count).Select(_ => Event()).ToArray());
@@ -252,7 +374,7 @@ public sealed class StreamManagerTests
     {
         var call = new CallContext(new Authorizer());
         call.Open(caller, TenantSelection.None);
-        return new StreamManager(_options, call, new TenantStores(_store, A.Fake<IPersistentSubscriptionRepository>(options => options.Strict()), new FakeTail()));
+        return new StreamManager(_options, call, new TenantStores(_store, A.Fake<IPersistentSubscriptionRepository>(options => options.Strict()), _tail));
     }
 
     private sealed class TestOptions : NightingaleOptionsBase

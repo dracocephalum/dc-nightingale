@@ -804,9 +804,11 @@ is the same for a stream's calls that are not reads: an append, with what
 it may carry and how many events, a stream's metadata, a reset, an archive
 and a delete with the host's deletion level, and what a stream supports
 for its caller. An append's events are handed to it as they arrive, so
-that one too large is refused before the rest is received. The reads and
-the subscriptions of a stream are still the gRPC service's own
-(`TODO.md`). A consumer is connected by the manager too:
+that one too large is refused before the rest is received. A bounded read
+is the manager's too: it finds the stream's range, or that a plain stream
+is not there, before the first event is handed over, and hands the events
+on as the store's pages are read. The subscriptions of a stream are still
+the gRPC service's own (`TODO.md`). A consumer is connected by the manager too:
 it takes the subscription's lease, starts the subscription in the instance
 for its first consumer and stops it after its last, and hands back a
 `PersistentSubscriptionConnection`, which the gRPC read carries, events

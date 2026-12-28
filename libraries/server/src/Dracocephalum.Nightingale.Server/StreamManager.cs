@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Dracocephalum.Nightingale.Server.Auth;
 
@@ -14,6 +15,15 @@ namespace Dracocephalum.Nightingale.Server;
 /// <param name="stores">The stores of each tenant.</param>
 internal sealed class StreamManager(NightingaleOptionsBase options, CallContext call, ITenantStores stores)
 {
+    /// <summary>
+    /// How many events one store call asks for. Small enough that a slow consumer never makes the
+    /// server hold a large page in memory, large enough that a full read is not one call per event.
+    /// </summary>
+    public const int PageSize = 512;
+
+    /// <summary>The most positions one scan of <c>$all</c> under a filter examines, which bounds a call over a stretch the filter keeps nothing of.</summary>
+    public const int ScanWindow = Subscriptions.CatchUpSubscription.ScanWindow;
+
     /// <summary>
     /// Appends events to a stream. The events are taken as they arrive and held in full until
     /// stored, so where the host set a limit the append is refused at the first event too many,
@@ -209,6 +219,67 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
     }
 
     /// <summary>
+    /// Begins a bounded read of a stream: at most <paramref name="maxCount"/> events from
+    /// <paramref name="from"/>, in one direction. The stream's range is found before the first
+    /// event is handed over. A read of <c>$all</c> or of a virtual stream is a snapshot: by
+    /// sequence the head is brought up to date once, so an append that returned before the read
+    /// is in it, and no page reads past it, so events committed during the read are not
+    /// delivered; by ordinal no head is refreshed, because ordinals are assigned in atomic
+    /// batches after commit and every assigned one is readable. A plain stream is read as it
+    /// stands at each page, in a view that may lag.
+    /// </summary>
+    /// <param name="direction">The direction to read in.</param>
+    /// <param name="from">Where to begin, inclusive, in the reading direction; the end reads backwards from the last event. Of the stream's own kind where it states none, an ordinal for a virtual stream read by ordinal.</param>
+    /// <param name="maxCount">The most events to read. Positive.</param>
+    /// <param name="filter">What to keep of <c>$all</c>; <see langword="null"/> for everything, and for any other stream.</param>
+    /// <returns>The read, begun: the range, then the events.</returns>
+    /// <exception cref="StreamNotFoundException">A plain stream is not there.</exception>
+    /// <exception cref="OrdinalsNotEnabledException">The read is by ordinal on a store without ordinals.</exception>
+    public async Task<ReadStreamResult> ReadAsync(string stream, Direction direction, StreamPosition from, long maxCount, EventFilter? filter, CancellationToken cancellationToken)
+    {
+        if (maxCount <= 0)
+        {
+            throw new ArgumentException("A read needs a positive count.");
+        }
+
+        var scope = await call.AuthorizeAsync(Permission.ReadEvents, cancellationToken).ConfigureAwait(false);
+        var store = stores.GetStreams(scope);
+        var tail = stores.GetTail(scope);
+        var described = StreamDescriptor.Parse(stream);
+        if (filter is not null)
+        {
+            described.Require(StreamOperation.Filter);
+        }
+
+        // The kind of position the read states is the stream's own or, for a virtual stream,
+        // ordinals; one the stream is not read in is refused before anything is read.
+        var kind = described.ResolvePositionKind(from.Kind);
+        if (kind == StreamPositionKind.Ordinal)
+        {
+            if (!store.OrdinalsEnabled)
+            {
+                throw new OrdinalsNotEnabledException(described.Name);
+            }
+
+            // Nothing numbered meanwhile: refused with the reason rather than served what was
+            // numbered before.
+            if (tail.NumberingStopped is { } stopped)
+            {
+                throw stopped;
+            }
+        }
+
+        if (described.Shape is not (StreamShape.All or StreamShape.Virtual))
+        {
+            return await ReadPlainAsync(store, described.Name, direction, from, maxCount, cancellationToken).ConfigureAwait(false);
+        }
+
+        var head = kind == StreamPositionKind.Ordinal ? 0 : await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        var range = await store.GetRangeAsync(described, kind, head, cancellationToken).ConfigureAwait(false);
+        return new ReadStreamResult(kind, range, range is null ? ReadNothing() : ReadAcrossStreams(store, described, kind, range, direction, from, head, maxCount, filter, cancellationToken));
+    }
+
+    /// <summary>
     /// Checks what an event carries: a type; JSON data, binary data or both, never neither; and a
     /// content type for the binary data only beside binary data, as a string. Neither body is
     /// parsed here; the JSON is the store's to read, and the binary data is nobody's.
@@ -241,6 +312,113 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
         }
 
         return eventData;
+    }
+
+    /// <summary>
+    /// A plain stream's read: its first page says whether the stream is there and where it ends,
+    /// so it is read before the read is handed back, and the rest follows as it is asked for.
+    /// </summary>
+    private static async Task<ReadStreamResult> ReadPlainAsync(IStreamStore store, string stream, Direction direction, StreamPosition from, long maxCount, CancellationToken cancellationToken)
+    {
+        // No number is the stream's own first event forwards and its last backwards.
+        long? start = from.IsEnd
+            ? direction == Direction.Backwards ? null : long.MaxValue
+            : from.IsStart
+                ? direction == Direction.Forwards ? null : 0
+                : from.Value;
+        var pageSize = (int)Math.Min(maxCount, PageSize);
+        var page = await store.ReadEventualAsync(stream, direction, start, pageSize, cancellationToken).ConfigureAwait(false)
+            ?? throw new StreamNotFoundException(stream);
+        return new ReadStreamResult(StreamPositionKind.Revision, page.StreamRange, ReadPlain(store, stream, direction, page, pageSize, maxCount, cancellationToken));
+    }
+
+    private static async IAsyncEnumerable<EventRecord> ReadPlain(IStreamStore store, string stream, Direction direction, StreamSlice first, int firstPageSize, long maxCount, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var page = first;
+        var pageSize = firstPageSize;
+        var remaining = maxCount;
+        while (true)
+        {
+            foreach (var record in page.Events)
+            {
+                yield return record;
+            }
+
+            remaining -= page.Events.Count;
+            if (remaining <= 0 || page.Events.Count < pageSize)
+            {
+                yield break;
+            }
+
+            var last = page.Events[^1].Revision;
+            if (direction == Direction.Backwards && last == 0)
+            {
+                yield break;
+            }
+
+            pageSize = (int)Math.Min(remaining, PageSize);
+            var next = await store.ReadEventualAsync(stream, direction, direction == Direction.Forwards ? last + 1 : last - 1, pageSize, cancellationToken).ConfigureAwait(false);
+            if (next is null)
+            {
+                yield break;
+            }
+
+            page = next;
+        }
+    }
+
+    private static async IAsyncEnumerable<EventRecord> ReadAcrossStreams(IStreamStore store, StreamDescriptor stream, StreamPositionKind kind, StreamRange range, Direction direction, StreamPosition from, long head, long maxCount, EventFilter? filter, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var first = range.First.Value;
+        var last = range.Last.Value;
+        var next = from.IsEnd
+            ? direction == Direction.Backwards ? last : last + 1
+            : from.IsStart && direction == Direction.Forwards
+                ? first
+                : from.Value;
+        var remaining = maxCount;
+        if (filter is not null)
+        {
+            // Stretch by stretch to the end, whatever each keeps; the scan says how far it looked.
+            while (remaining > 0 && (direction == Direction.Forwards ? next <= last : next >= 1))
+            {
+                var slice = await store.ScanAllAsync(filter, direction, next, head, ScanWindow, (int)Math.Min(remaining, PageSize), cancellationToken).ConfigureAwait(false);
+                foreach (var record in slice.Events)
+                {
+                    yield return record;
+                }
+
+                remaining -= slice.Events.Count;
+                next = direction == Direction.Forwards ? slice.Through + 1 : slice.Through - 1;
+            }
+
+            yield break;
+        }
+
+        while (remaining > 0 && (direction == Direction.Forwards ? next <= last : next >= first))
+        {
+            var pageSize = (int)Math.Min(remaining, PageSize);
+            var page = await store.ReadPageAsync(stream, kind, direction, next, head, pageSize, cancellationToken).ConfigureAwait(false);
+            foreach (var record in page)
+            {
+                yield return record;
+            }
+
+            remaining -= page.Count;
+            if (page.Count < pageSize)
+            {
+                yield break;
+            }
+
+            var reached = page[^1].GetPosition(kind).Value;
+            next = direction == Direction.Forwards ? reached + 1 : reached - 1;
+        }
+    }
+
+    private static async IAsyncEnumerable<EventRecord> ReadNothing()
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        yield break;
     }
 
     /// <summary>Refuses an operation the host's deletion level does not reach; each level allows what the levels below it allow.</summary>

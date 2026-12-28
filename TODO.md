@@ -73,14 +73,11 @@ undecided adds it here rather than mentioning it once in a conversation.
   append to several streams, held today to one append's count though the
   store writes each stream as its own command (`PLANNED.md`).
 
-- **The streams service still holds the rules of a read.** A protocol's
+- **The streams service still holds the rules of a subscription.** A protocol's
   service is to be a translator and nothing more (`DESIGN.md`, seam 9), so
   that a second protocol repeats no rule. `StreamManager` holds the calls
-  that are not reads. Left, in this order:
-  1. **Bounded reads from the manager**: the range, or that there is no
-     such stream, then the events as they are read; the service writes
-     them.
-  2. **Subscriptions from the manager**, as Core's `SubscriptionMessage`,
+  that are not reads, and a bounded read. Left, in this order:
+  1. **Subscriptions from the manager**, as Core's `SubscriptionMessage`,
      built on `CatchUpSubscription`, which a persistent subscription reads
      its stream through already. The service's loops, one for each kind of
      stream, do the same again and also say where the stream ends, when
@@ -90,7 +87,7 @@ undecided adds it here rather than mentioning it once in a conversation.
      service's tests holding what a client sees. A persistent subscription
      keeps the server's own `CatchUpSubscriptionMessage`: a recorded event
      becomes a delivery there and a checkpoint is consumed in the server.
-  3. **A test that holds the rule**: nothing in `Server.Grpc` takes a
+  2. **A test that holds the rule**: nothing in `Server.Grpc` takes a
      store, a tail, a router or the host's settings, only a manager and the
      call's context.
 
