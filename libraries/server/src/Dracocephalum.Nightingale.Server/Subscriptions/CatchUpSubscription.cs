@@ -9,8 +9,8 @@ namespace Dracocephalum.Nightingale.Server.Subscriptions;
 /// and keeps the checkpoint, which is what makes the persistent subscription's subscription persistent.
 /// </summary>
 /// <remarks>
-/// Not what serves a client's catch-up subscription: the streams service keeps loops of its own,
-/// because they also tell the client where the stream ends, and shares only
+/// Not what serves a client's subscription: that is <see cref="StreamSubscription"/>, which
+/// also tells the client where the stream ends and where it stands, and shares only
 /// <see cref="ScanWindow"/> and the tail's wait for the numbering (<c>TODO.md</c>).
 /// </remarks>
 /// <param name="store">The store the catch-up pages are read from.</param>

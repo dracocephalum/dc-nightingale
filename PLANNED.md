@@ -1042,10 +1042,11 @@ number, which the server refuses where it is not the subscription's.
 **Left.**
 
 - The server's own types under the same rule, where they still pass a
-  number and its kind apart: the streams service's loops, whose head and
-  start are bare numbers of a kind the loop knows, null where there is
-  none. They are left so until the loops are built on the one catch-up
-  subscription (`TODO.md`), which takes a `StreamPosition`.
+  number and its kind apart: the loops of `StreamSubscription`, whose head
+  and start are bare numbers of a kind the loop knows, null where there is
+  none, though what they take and what they say are positions. They are
+  left so until it is judged whether those loops and the catch-up
+  subscription's can be one (`TODO.md`).
 - What is not decided, above.
 
 When: before the naming review's Core renames (`TODO.md`), which are made on

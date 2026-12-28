@@ -2,118 +2,39 @@ using System.Runtime.CompilerServices;
 
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
-using Dracocephalum.Nightingale.Server.Auth;
-using Dracocephalum.Nightingale.Server.Subscriptions;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 
 namespace Dracocephalum.Nightingale.Server.Grpc;
 
 /// <summary>
-/// The <c>Streams</c> service over the <see cref="IStreamStore"/> and the <see cref="IStoreTail"/>
-/// of the call's tenant. It validates requests, keeps the contract's message order on
-/// a read, and translates the store's domain exceptions into the contract's errors. It knows
-/// nothing about the backend: revisions and positions arrive from the store already in the
-/// contract's numbering. It serves plain streams, their metadata streams, <c>$all</c> and the
-/// virtual streams, bounded and as subscriptions, the virtual streams under either numbering but
-/// the data events by position only, and <c>$all</c> under a filter; and it sets and reads a
-/// stream's metadata.
+/// The <c>Streams</c> service: the contract's calls on a stream, translated. It parses a request
+/// into the domain's types, calls <see cref="StreamManager"/>, which holds every rule, and writes
+/// the answer in the contract's messages, in the contract's order. The only refusals it makes
+/// itself are of what does not parse and of what only this wire can say wrongly, a subscription
+/// that reads backwards.
 /// </summary>
-/// <param name="manager">What holds the rules of the calls that are not reads; this service parses their requests and writes their answers.</param>
-/// <param name="stores">The backend's stores and tails, one per tenant; a call resolves those of the tenant it was authorized for.</param>
-/// <param name="timeProvider">The clock the progress notes are stamped with.</param>
-internal sealed class StreamsService(CallContext call, StreamManager manager, ITenantStores stores, TimeProvider timeProvider) : Streams.StreamsBase
+/// <param name="manager">What holds every rule of a stream's calls; this service parses their requests and writes their answers.</param>
+internal sealed class StreamsService(StreamManager manager) : Streams.StreamsBase
 {
-    /// <summary>How many events one store call asks for.</summary>
-    public const int PageSize = StreamManager.PageSize;
-
-    /// <summary>
-    /// The most positions one scan of <c>$all</c> under a filter examines: what bounds a call
-    /// over a stretch the filter keeps nothing of, and what a subscription's checkpoint advances
-    /// by at most at a time.
-    /// </summary>
-    public const int ScanWindow = CatchUpSubscription.ScanWindow;
-
-    /// <summary>After how many positions examined without an event to deliver a filtered subscription is sent a checkpoint, unless it says otherwise.</summary>
-    public const int DefaultCheckpointInterval = StreamManager.DefaultCheckpointInterval;
-
     /// <inheritdoc/>
     public override async Task Read(ReadRequest request, IServerStreamWriter<ReadResponse> responseStream, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        if (request.ModeCase == ReadRequest.ModeOneofCase.Count && request.Count > 0)
-        {
-            await ReadBounded(request, responseStream, context.CancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        var scope = await call.AuthorizeAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false);
-        var store = stores.GetStreams(scope);
-        var tail = stores.GetTail(scope);
-
-        var described = StreamRequests.DescribeStream(request.Stream);
-        var stream = described.Name;
-        var all = described.Shape == StreamShape.All;
-        var isVirtual = described.Shape == StreamShape.Virtual;
-        var virtualStream = described.Virtual;
-        EventFilter? filter = null;
-        var checkpointInterval = DefaultCheckpointInterval;
-        if (request.Filter is not null)
-        {
-            described.Require(StreamOperation.Filter);
-
-            filter = request.Filter.ToEventFilter();
-
-            if (request.Filter.CheckpointInterval > 0)
-            {
-                checkpointInterval = (int)Math.Min(request.Filter.CheckpointInterval, int.MaxValue);
-            }
-        }
-
-        // The kind of position the request states is the stream's own or, for a virtual stream,
-        // ordinals; one the stream is not read in is refused before anything is read.
-        var kind = described.ResolvePositionKind(request.StreamPositionKind.ToStreamPositionKind());
-        var ordinal = kind == StreamPositionKind.Ordinal;
-        if (ordinal && !store.OrdinalsEnabled)
-        {
-            throw NightingaleErrors.OrdinalsNotEnabled(stream);
-        }
-
-        // Nothing numbered meanwhile: refused with the reason rather than served what was numbered
-        // before, or left waiting for what will not come.
-        if (ordinal && tail.NumberingStopped is { } stopped && NightingaleErrors.TryTranslate(stopped, out var refused))
-        {
-            throw refused;
-        }
-
-        var direction = request.Direction.ToDirection();
-        if (request.FromCase == ReadRequest.FromOneofCase.Position && request.Position < 0)
-        {
-            throw NightingaleErrors.InvalidArgument("A position is never negative.");
-        }
-
-        var cancellationToken = context.CancellationToken;
         switch (request.ModeCase)
         {
+            case ReadRequest.ModeOneofCase.Count when request.Count > 0:
+                await ReadBounded(request, responseStream, context.CancellationToken).ConfigureAwait(false);
+                return;
             case ReadRequest.ModeOneofCase.Subscription:
-                if (direction == Direction.Backwards)
+                if (request.Direction.ToDirection() == Direction.Backwards)
                 {
                     throw NightingaleErrors.InvalidArgument("A subscription reads forwards.");
                 }
 
-                if (ordinal)
-                {
-                    // Where the sequencer stops while the subscription waits on it, the call ends
-                    // with the reason, a fault to retry after a back-off.
-                    await SubscribeOrdinal(store, tail, virtualStream, request, responseStream, cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    await Subscribe(request, responseStream, cancellationToken).ConfigureAwait(false);
-                }
-
+                await Subscribe(request, responseStream, context.CancellationToken).ConfigureAwait(false);
                 return;
             default:
                 throw NightingaleErrors.InvalidArgument("A read needs a positive count.");
@@ -385,79 +306,4 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
 
     private static ReadResponse FellBehindAt(long streamLast, long behind, DateTimeOffset at) =>
         new() { FellBehind = new FellBehind { StreamLast = streamLast, EventsBehind = behind, At = Timestamp.FromDateTimeOffset(at) } };
-
-    /// <summary>
-    /// A subscription to a virtual stream by ordinal. Every number is an ordinal: the confirmation
-    /// carries the highest one assigned, or none when none is, and from the end means after that.
-    /// The catch-up drains the numbered rows; the live phase waits on the tail like every other
-    /// subscription, then looks for newly numbered rows, and while the sequencer is still behind
-    /// the head it woke for, waits for the numbering to reach it rather than for an advance that
-    /// a quiet store would never bring. A store advance that brings this stream nothing is
-    /// silent, as under global numbering.
-    /// </summary>
-    private async Task SubscribeOrdinal(IStreamStore store, IStoreTail tail, VirtualStreamName stream, ReadRequest request, IServerStreamWriter<ReadResponse> responseStream, CancellationToken cancellationToken)
-    {
-        var id = Guid.NewGuid().ToString("D");
-        var observed = tail.Head;
-        var range = await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false);
-        var own = range?.Last.Value;
-        var next = request.FromCase switch
-        {
-            ReadRequest.FromOneofCase.Position => request.Position,
-            ReadRequest.FromOneofCase.End => own is { } assigned ? assigned + 1 : 0,
-            _ => 0,
-        };
-        await responseStream.WriteAsync(ConfirmedAt(id, own, StreamPositionKind.Ordinal), cancellationToken).ConfigureAwait(false);
-
-        var delivered = true;
-        while (true)
-        {
-            var behind = false;
-            var numbered = tail.Numbered;
-            while (true)
-            {
-                var page = await store.ReadByOrdinalAsync(stream, Direction.Forwards, next, PageSize, cancellationToken).ConfigureAwait(false);
-                if (page.Count == 0)
-                {
-                    break;
-                }
-
-                if (page.Count == PageSize && !behind)
-                {
-                    // Ordinals are dense, so the distance to the highest assigned one is the count,
-                    // holes included.
-                    var head = (await store.GetOrdinalRangeAsync(stream, cancellationToken).ConfigureAwait(false))?.Last.Value;
-                    if (head is { } highest && highest > page[^1].RequireOrdinal())
-                    {
-                        behind = true;
-                        await responseStream.WriteAsync(FellBehindAt(highest, highest - next + 1, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
-                    }
-                }
-
-                foreach (var record in page)
-                {
-                    await responseStream.WriteEventAsync(record, cancellationToken).ConfigureAwait(false);
-                    own = record.RequireOrdinal();
-                    delivered = true;
-                }
-
-                next = page[^1].RequireOrdinal() + 1;
-                if (page.Count < PageSize)
-                {
-                    break;
-                }
-            }
-
-            if (delivered)
-            {
-                await responseStream.WriteAsync(CaughtUpAt(own, timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false);
-                delivered = false;
-            }
-
-            // If everything up to the observed head was numbered before the read began, the read
-            // saw it all and the next thing to wait for is an advance; otherwise the sequencer
-            // is behind, and the next look follows its progress.
-            observed = await tail.WaitForMoreNumberedAsync(numbered, observed, cancellationToken).ConfigureAwait(false);
-        }
-    }
 }
