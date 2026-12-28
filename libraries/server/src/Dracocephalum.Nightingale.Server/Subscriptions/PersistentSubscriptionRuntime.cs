@@ -26,7 +26,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
     private readonly StreamPositionKind _positionKind;
     private readonly bool _byOrdinal;
     private readonly StreamDescriptor _stream;
-    private readonly long? _from;
+    private readonly CatchUpSubscription _feed;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, InFlight> _inFlight = [];
     private readonly SortedDictionary<long, bool> _delivered = [];
@@ -75,17 +75,17 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         _positionKind = definition.GetPositionKind();
         _byOrdinal = _positionKind == StreamPositionKind.Ordinal;
 
-        // Where the feed starts is settled now, not on the reader's thread: from the end of $all or
-        // a virtual stream by position means after the head as it is at this moment. A plain stream
-        // from its end needs the stream's own head, and a virtual stream by ordinal its last
-        // ordinal, which are reads the reader does.
-        _from = _checkpoint is { } checkpoint
-            ? checkpoint + 1
-            : !definition.Settings.Start.IsEnd
-                ? definition.Settings.Start.Value
-                : _positionKind == StreamPositionKind.Sequence
-                    ? tail.Head + 1
-                    : null;
+        // The feed is made now, not on the reader's thread: from the end of $all or of a virtual
+        // stream by sequence means after the head as it is at this moment. The end of a plain
+        // stream, and of a virtual stream by ordinal, is a read the feed does when it is read.
+        _feed = new CatchUpSubscription(
+            store,
+            tail,
+            router,
+            _stream,
+            _checkpoint is { } checkpoint ? StreamPosition.From(checkpoint + 1, _positionKind) : definition.Settings.Start.ToKind(_positionKind),
+            definition.Settings.BufferSize,
+            definition.Settings.Filter);
 
         _reader = Task.Run(() => ReadAsync(_stopping.Token));
         _dispatcher = Task.Run(() => DispatchAsync(_stopping.Token));
@@ -584,8 +584,7 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         try
         {
             await DrainOutboxAsync(cancellationToken).ConfigureAwait(false);
-            var from = _from ?? await GetStreamNextAsync(cancellationToken).ConfigureAwait(false);
-            await foreach (var item in new CatchUpSubscription(_store, _tail, _router, _stream, from, _definition.Settings.BufferSize, _definition.GetPositionKind(), _definition.Settings.Filter).ReadAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var item in _feed.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 await _live.Writer.WriteAsync(item, cancellationToken).ConfigureAwait(false);
             }
@@ -920,19 +919,6 @@ internal sealed class PersistentSubscriptionRuntime : IAsyncDisposable
         {
             Leave(consumer);
         }
-    }
-
-    /// <summary>Where a subscription from the end starts: after a plain stream's last revision or a virtual stream's last ordinal, and at the beginning of a stream that has none.</summary>
-    private async Task<long> GetStreamNextAsync(CancellationToken cancellationToken)
-    {
-        if (_byOrdinal)
-        {
-            var range = await _store.GetOrdinalRangeAsync(_stream.Virtual, cancellationToken).ConfigureAwait(false);
-            return range is null ? 0 : range.Last.Value + 1;
-        }
-
-        var page = await _store.ReadAsync(_definition.Stream, Direction.Forwards, long.MaxValue, 1, cancellationToken).ConfigureAwait(false);
-        return page is null ? 0 : page.StreamRange.Last.Value + 1;
     }
 
     private async Task<EventRecord?> ReadOneAsync(SubscriptionOutboxMessage message, CancellationToken cancellationToken)

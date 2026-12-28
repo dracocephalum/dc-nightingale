@@ -17,17 +17,22 @@ namespace Dracocephalum.Nightingale.Server.Subscriptions;
 /// <param name="tail">The tail whose head the catch-up reads up to and whose advance is waited for.</param>
 /// <param name="router">The router the stream's events come through once the subscription has caught up.</param>
 /// <param name="stream">The stream: a stream, <c>$all</c> or a virtual stream.</param>
-/// <param name="from">Where to begin, inclusive: a revision for a stream, a sequence position for <c>$all</c> or a virtual stream, an ordinal where <paramref name="kind"/> says so.</param>
+/// <param name="from">Where to begin, inclusive: a revision for a stream, a sequence for <c>$all</c> or a virtual stream, an ordinal for a virtual stream read by ordinal; or the end, which the subscription finds itself and begins after. A position of no stated kind is of the stream's own.</param>
 /// <param name="pageSize">How many events one store call asks for.</param>
-/// <param name="kind">The kind of position <paramref name="from"/> and the subscription's numbers are; ordinals only for a virtual stream.</param>
 /// <param name="filter">What to keep of <c>$all</c>; <see langword="null"/> for everything, and for any other stream.</param>
-internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, StreamRouter router, StreamDescriptor stream, long from, int pageSize, StreamPositionKind kind, EventFilter? filter)
+internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, StreamRouter router, StreamDescriptor stream, StreamPosition from, int pageSize, EventFilter? filter)
 {
     /// <summary>
     /// The most positions one scan of <c>$all</c> under a filter examines: what bounds a call over
     /// a stretch the filter keeps nothing of, and what a checkpoint advances by at most at a time.
     /// </summary>
     public const int ScanWindow = 4096;
+
+    private readonly StreamPositionKind _kind = stream.ResolvePositionKind(from.Kind);
+
+    // The end of $all or of a virtual stream by sequence is after the head as it stood when the
+    // subscription was made, not when it is first read: what is appended in between is delivered.
+    private readonly long _afterHead = tail.Head + 1;
 
     /// <summary>Reads the subscription from its start: the stream's events from there, in order, forever.</summary>
     /// <param name="cancellationToken">The cancellation token, which is what ends the read.</param>
@@ -43,7 +48,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
         if (stream.Shape == StreamShape.Virtual)
         {
-            return kind == StreamPositionKind.Ordinal
+            return _kind == StreamPositionKind.Ordinal
                 ? FollowByOrdinal(stream.Virtual, cancellationToken)
                 : FollowBySequencePosition(stream.Virtual, cancellationToken);
         }
@@ -59,7 +64,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// </summary>
     private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowPlainStream([EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var next = from;
+        var next = from.IsEnd ? await FindNextRevisionAsync(cancellationToken).ConfigureAwait(false) : from.Value;
         while (true)
         {
             using var following = router.Follow(stream.Name);
@@ -123,16 +128,14 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// </summary>
     private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowBySequencePosition(VirtualStreamName? virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var next = from;
+        var next = from.IsEnd ? _afterHead : from.Value;
         while (true)
         {
             using var following = router.Follow(virtualStream?.Name ?? StreamNames.All);
             var head = tail.Head;
             while (head > 0 && next <= head)
             {
-                var page = virtualStream is { } name
-                    ? await store.ReadVirtualAsync(name, Direction.Forwards, next, head, pageSize, cancellationToken).ConfigureAwait(false)
-                    : await store.ReadAllAsync(Direction.Forwards, next, head, pageSize, cancellationToken).ConfigureAwait(false);
+                var page = await store.ReadPageAsync(stream, StreamPositionKind.Sequence, Direction.Forwards, next, head, pageSize, cancellationToken).ConfigureAwait(false);
                 foreach (var record in page)
                 {
                     yield return new CatchUpSubscriptionMessage.Recorded(record);
@@ -166,7 +169,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// </summary>
     private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowAllWithFilter(EventFilter kept, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var next = from;
+        var next = from.IsEnd ? _afterHead : from.Value;
         while (true)
         {
             using var following = router.Follow(StreamNames.All);
@@ -230,7 +233,7 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
     /// </summary>
     private async IAsyncEnumerable<CatchUpSubscriptionMessage> FollowByOrdinal(VirtualStreamName virtualStream, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var next = from;
+        var next = from.IsEnd ? await FindNextOrdinalAsync(virtualStream, cancellationToken).ConfigureAwait(false) : from.Value;
         var observed = tail.Head;
         while (true)
         {
@@ -252,5 +255,19 @@ internal sealed class CatchUpSubscription(IStreamStore store, IStoreTail tail, S
 
             observed = await tail.WaitForMoreNumberedAsync(numbered, observed, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Where a plain stream's subscription from the end begins: after the stream's last revision, and at the beginning of a stream that is not there yet.</summary>
+    private async Task<long> FindNextRevisionAsync(CancellationToken cancellationToken)
+    {
+        var page = await store.ReadAsync(stream.Name, Direction.Forwards, long.MaxValue, 1, cancellationToken).ConfigureAwait(false);
+        return page is null ? 0 : page.StreamRange.Last.Value + 1;
+    }
+
+    /// <summary>Where a subscription by ordinal from the end begins: after the highest ordinal assigned, and at the beginning where none is.</summary>
+    private async Task<long> FindNextOrdinalAsync(VirtualStreamName virtualStream, CancellationToken cancellationToken)
+    {
+        var range = await store.GetOrdinalRangeAsync(virtualStream, cancellationToken).ConfigureAwait(false);
+        return range is null ? 0 : range.Last.Value + 1;
     }
 }

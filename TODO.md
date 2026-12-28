@@ -114,14 +114,16 @@ connection among them.
   store by the stream and the kind of position (`StreamStoreExtensions`, and
   a record's `GetPosition`): the bounded reads, a persistent subscription's
   read of one event and a subscription's description tell a plain stream
-  from the rest and nothing more. Still told apart shape by shape: the
-  catch-up subscription and the streams service's subscription loops. Close
-  by: `CatchUpSubscription` on the same extensions, taking a
-  `StreamPosition` and finding the end itself, which the entry on the
-  streams service's loops, above, needs first. To be judged then, with the
-  callers in view: whether a plain stream can be read behind the same
-  surface, which it is not while its page brings its range and a stream
-  that is not there is an answer of its own.
+  from the rest and nothing more. `CatchUpSubscription` takes a
+  `StreamPosition` and finds the end itself. It still follows a stream in
+  four ways, and that is not for the read: a plain stream is followed at
+  the router by revision, `$all` and a virtual stream by sequence, `$all`
+  under a filter through the scan with checkpoints, and by ordinal on the
+  sequencer's numbering with no router. A reader for each shape would
+  leave all four, so none is built, and a plain stream is not put behind
+  the extensions. Close by: the streams service's subscription loops on
+  `CatchUpSubscription`, the entry above, which is where the shapes are
+  still told apart twice.
 - **A reset and a stream's metadata are worked in the backend's adapter.**
   About 150 lines of read, decide, write and try again in
   `PolecatStreamStore` call nothing of the store library's. Close by: move

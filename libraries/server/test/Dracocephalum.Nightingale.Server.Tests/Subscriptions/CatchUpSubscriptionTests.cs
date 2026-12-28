@@ -33,7 +33,7 @@ public sealed class CatchUpSubscriptionTests
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(2, 20)]));
         A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 1, 10, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 2), [Record(1, 22), Record(2, 20)]));
-        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("orders-1"), 0, 10, StreamPositionKind.Any, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("orders-1"), StreamPosition.From(0), 10, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
         var delivered = new List<long>();
@@ -66,7 +66,7 @@ public sealed class CatchUpSubscriptionTests
             .Returns([new EventPointer("orders-1", 6, 20, "order_placed")]);
         A.CallTo(() => store.ReadAsStoredAsync("orders-1", 6, 1, A<CancellationToken>._))
             .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Sequence, 0, 6), [Record(6, 20)]));
-        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("orders-1"), 0, 10, StreamPositionKind.Any, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("orders-1"), StreamPosition.From(0), 10, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
 
         // Act
         var next = feed.MoveNextAsync();
@@ -110,7 +110,7 @@ public sealed class CatchUpSubscriptionTests
 
         // Act: the first event the feed yields. A feed that waits on an advance instead is
         // waiting on something that never comes, and is abandoned.
-        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("$ce-orders"), 8, 10, StreamPositionKind.Ordinal, null).ReadAsync(abandon.Token).GetAsyncEnumerator(abandon.Token);
+        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("$ce-orders"), StreamPosition.Ordinal.From(8), 10, null).ReadAsync(abandon.Token).GetAsyncEnumerator(abandon.Token);
         var delivered = await feed.MoveNextAsync() ? (feed.Current as CatchUpSubscriptionMessage.Recorded)?.Record : null;
         await feed.DisposeAsync();
 
@@ -118,6 +118,109 @@ public sealed class CatchUpSubscriptionTests
         delivered.ShouldNotBeNull().Ordinal.ShouldBe(8);
         delivered.Sequence.ShouldBe(20);
         reads.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task FollowStream_WhenReadFromTheEnd_ShouldBeginAfterTheStreamsLastRevision()
+    {
+        // Arrange: the stream goes to revision 5; the router then brings revision 6.
+        var store = A.Fake<IStreamStore>(options => options.Strict());
+        var tail = new FakeTail();
+        await using var router = new StreamRouter(store, tail, StringComparer.Ordinal);
+        A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, long.MaxValue, 1, A<CancellationToken>._))
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 5), []));
+        A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 6, 10, A<CancellationToken>._))
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 5), []));
+        A.CallTo(() => store.ReadPointersAsync(1, 20, StreamRouter.PointerPage, A<CancellationToken>._))
+            .Returns([new EventPointer("orders-1", 6, 20, "order_placed")]);
+        A.CallTo(() => store.ReadAsStoredAsync("orders-1", 6, 1, A<CancellationToken>._))
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 6), [Record(6, 20)]));
+        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("orders-1"), StreamPosition.End, 10, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+
+        // Act
+        var next = feed.MoveNextAsync();
+        tail.Advance(20);
+        (await next).ShouldBeTrue();
+        var delivered = ((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision;
+        await feed.DisposeAsync();
+
+        // Assert
+        delivered.ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task FollowStream_WhenReadFromTheEndOfAStreamThatIsNotThere_ShouldBeginAtItsFirstRevision()
+    {
+        // Arrange: no stream yet; the router then brings its first event.
+        var store = A.Fake<IStreamStore>(options => options.Strict());
+        var tail = new FakeTail();
+        await using var router = new StreamRouter(store, tail, StringComparer.Ordinal);
+        A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, long.MaxValue, 1, A<CancellationToken>._)).Returns((StreamSlice?)null);
+        A.CallTo(() => store.ReadAsync("orders-1", Direction.Forwards, 0, 10, A<CancellationToken>._)).Returns((StreamSlice?)null);
+        A.CallTo(() => store.ReadPointersAsync(1, 20, StreamRouter.PointerPage, A<CancellationToken>._))
+            .Returns([new EventPointer("orders-1", 0, 20, "order_placed")]);
+        A.CallTo(() => store.ReadAsStoredAsync("orders-1", 0, 1, A<CancellationToken>._))
+            .Returns(new StreamSlice(StreamRange.From(StreamPositionKind.Revision, 0, 0), [Record(0, 20)]));
+        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("orders-1"), StreamPosition.End, 10, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+
+        // Act
+        var next = feed.MoveNextAsync();
+        tail.Advance(20);
+        (await next).ShouldBeTrue();
+        var delivered = ((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Revision;
+        await feed.DisposeAsync();
+
+        // Assert
+        delivered.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task FollowBySequence_WhenReadFromTheEnd_ShouldBeginAfterTheHeadAsItStoodWhenTheSubscriptionWasMade()
+    {
+        // Arrange: the head is at 20 when the subscription is made, and at 22 before it is read.
+        var store = A.Fake<IStreamStore>();
+        var tail = new FakeTail();
+        tail.Advance(20);
+        await using var router = new StreamRouter(store, tail, StringComparer.Ordinal);
+        A.CallTo(() => store.ReadAllAsync(Direction.Forwards, 21, 22, 10, A<CancellationToken>._))
+            .Returns([Record(0, 21), Record(1, 22)]);
+        var sut = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("$all"), StreamPosition.End, 10, null);
+        tail.Advance(22);
+        using var abandon = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        abandon.CancelAfter(TimeSpan.FromSeconds(10));
+
+        // Act: a feed that begins after the later head has nothing to read, waits, and is abandoned.
+        var feed = sut.ReadAsync(abandon.Token).GetAsyncEnumerator(abandon.Token);
+        (await feed.MoveNextAsync()).ShouldBeTrue();
+        var delivered = ((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Sequence;
+        await feed.DisposeAsync();
+
+        // Assert: what was appended between the two is delivered, not passed over.
+        delivered.ShouldBe(21);
+    }
+
+    [Fact]
+    public async Task FollowByOrdinal_WhenReadFromTheEnd_ShouldBeginAfterTheHighestOrdinalAssigned()
+    {
+        // Arrange: ordinals go to 7; the next one numbered is 8.
+        var orders = new VirtualStreamName(VirtualStreamKind.Category, "orders");
+        var store = A.Fake<IStreamStore>(options => options.Strict());
+        var tail = new FakeTail();
+        await using var router = new StreamRouter(store, tail, StringComparer.Ordinal);
+        tail.Advance(20);
+        tail.Number(20);
+        A.CallTo(() => store.GetOrdinalRangeAsync(orders, A<CancellationToken>._)).Returns(StreamRange.From(StreamPositionKind.Ordinal, 0, 7));
+        A.CallTo(() => store.ReadByOrdinalAsync(orders, Direction.Forwards, 8, 10, A<CancellationToken>._))
+            .Returns([Record(0, 20) with { Ordinal = 8 }]);
+        var feed = new CatchUpSubscription(store, tail, router, StreamDescriptor.Parse("$ce-orders"), StreamPosition.Ordinal.End, 10, null).ReadAsync(TestContext.Current.CancellationToken).GetAsyncEnumerator(TestContext.Current.CancellationToken);
+
+        // Act
+        (await feed.MoveNextAsync()).ShouldBeTrue();
+        var delivered = ((CatchUpSubscriptionMessage.Recorded)feed.Current).Record.Ordinal;
+        await feed.DisposeAsync();
+
+        // Assert
+        delivered.ShouldBe(8);
     }
 
     private static EventRecord Record(long revision, long position) =>
