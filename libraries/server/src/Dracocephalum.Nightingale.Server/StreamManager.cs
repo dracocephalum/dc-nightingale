@@ -235,7 +235,7 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
     /// <returns>The read, begun: the range, then the events.</returns>
     /// <exception cref="StreamNotFoundException">A plain stream is not there.</exception>
     /// <exception cref="OrdinalsNotEnabledException">The read is by ordinal on a store without ordinals.</exception>
-    public async Task<StreamRead> ReadAsync(string stream, Direction direction, StreamPosition from, long maxCount, EventFilter? filter, CancellationToken cancellationToken)
+    public async Task<ReadStreamResult> ReadAsync(string stream, Direction direction, StreamPosition from, long maxCount, EventFilter? filter, CancellationToken cancellationToken)
     {
         if (maxCount <= 0)
         {
@@ -276,7 +276,7 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
 
         var head = kind == StreamPositionKind.Ordinal ? 0 : await tail.RefreshAsync(cancellationToken).ConfigureAwait(false);
         var range = await store.GetRangeAsync(described, kind, head, cancellationToken).ConfigureAwait(false);
-        return new StreamRead(kind, range, range is null ? ReadNothing() : ReadAcrossStreams(store, described, kind, range, direction, from, head, maxCount, filter, cancellationToken));
+        return new ReadStreamResult(kind, range, range is null ? ReadNothing() : ReadAcrossStreams(store, described, kind, range, direction, from, head, maxCount, filter, cancellationToken));
     }
 
     /// <summary>
@@ -318,7 +318,7 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
     /// A plain stream's read: its first page says whether the stream is there and where it ends,
     /// so it is read before the read is handed back, and the rest follows as it is asked for.
     /// </summary>
-    private static async Task<StreamRead> ReadPlainAsync(IStreamStore store, string stream, Direction direction, StreamPosition from, long maxCount, CancellationToken cancellationToken)
+    private static async Task<ReadStreamResult> ReadPlainAsync(IStreamStore store, string stream, Direction direction, StreamPosition from, long maxCount, CancellationToken cancellationToken)
     {
         // No number is the stream's own first event forwards and its last backwards.
         long? start = from.IsEnd
@@ -329,7 +329,7 @@ internal sealed class StreamManager(NightingaleOptionsBase options, CallContext 
         var pageSize = (int)Math.Min(maxCount, PageSize);
         var page = await store.ReadEventualAsync(stream, direction, start, pageSize, cancellationToken).ConfigureAwait(false)
             ?? throw new StreamNotFoundException(stream);
-        return new StreamRead(StreamPositionKind.Revision, page.StreamRange, ReadPlain(store, stream, direction, page, pageSize, maxCount, cancellationToken));
+        return new ReadStreamResult(StreamPositionKind.Revision, page.StreamRange, ReadPlain(store, stream, direction, page, pageSize, maxCount, cancellationToken));
     }
 
     private static async IAsyncEnumerable<EventRecord> ReadPlain(IStreamStore store, string stream, Direction direction, StreamSlice first, int firstPageSize, long maxCount, [EnumeratorCancellation] CancellationToken cancellationToken)

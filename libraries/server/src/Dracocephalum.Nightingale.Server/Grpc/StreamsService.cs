@@ -254,7 +254,7 @@ internal sealed class StreamsService(CallContext call, StreamManager manager, IT
             _ => direction == Direction.Forwards ? start : end,
         };
 
-        StreamRead read;
+        ReadStreamResult read;
         try
         {
             read = await manager.ReadAsync(request.Stream, direction, from, (long)Math.Min(request.Count, long.MaxValue), request.Filter?.ToEventFilter(), cancellationToken).ConfigureAwait(false);
