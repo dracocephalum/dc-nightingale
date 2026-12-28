@@ -1,4 +1,4 @@
-using System.Text.Json.Nodes;
+using System.Runtime.CompilerServices;
 
 using Dracocephalum.Nightingale.Protocols.Grpc;
 using Dracocephalum.Nightingale.Protocols.Grpc.V1;
@@ -19,11 +19,11 @@ namespace Dracocephalum.Nightingale.Server.Grpc;
 /// the data events by position only, and <c>$all</c> under a filter; and it sets and reads a
 /// stream's metadata.
 /// </summary>
+/// <param name="manager">What holds the rules of the calls that are not reads; this service parses their requests and writes their answers.</param>
 /// <param name="stores">The backend's stores and tails, one per tenant; a call resolves those of the tenant it was authorized for.</param>
 /// <param name="routers">The routers a subscription to a plain stream takes its live events through, one per tenant.</param>
 /// <param name="timeProvider">The clock the progress notes are stamped with.</param>
-/// <param name="options">The common settings: how far the host lets a stream be taken away.</param>
-internal sealed class StreamsService(CallContext call, ITenantStores stores, StreamRouters routers, TimeProvider timeProvider, NightingaleOptionsBase options) : Streams.StreamsBase
+internal sealed class StreamsService(CallContext call, StreamManager manager, ITenantStores stores, StreamRouters routers, TimeProvider timeProvider) : Streams.StreamsBase
 {
     /// <summary>
     /// How many events one store call asks for. Small enough that a slow consumer never makes the
@@ -150,8 +150,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
-
         if (!await requestStream.MoveNext(context.CancellationToken).ConfigureAwait(false)
             || requestStream.Current.ContentCase != AppendRequest.ContentOneofCase.Options)
         {
@@ -159,33 +157,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         }
 
         var appendOptions = requestStream.Current.Options;
-        var stream = StreamRequests.DescribeStream(appendOptions.Stream, StreamOperation.Append).Name;
-        var expected = ToStreamState(appendOptions.ExpectedRevision);
-
-        var events = new List<EventData>();
-        while (await requestStream.MoveNext(context.CancellationToken).ConfigureAwait(false))
-        {
-            if (requestStream.Current.ContentCase != AppendRequest.ContentOneofCase.Event)
-            {
-                throw NightingaleErrors.InvalidArgument("After the options, every message of an append carries one event.");
-            }
-
-            // Where the host set a limit: refused at the first event too many, before the rest is
-            // received or anything is written, since an append is held in full until it is stored.
-            if (options.MaxEventsPerAppend is { } limit && events.Count == limit)
-            {
-                throw NightingaleErrors.AppendSizeExceeded(stream, limit);
-            }
-
-            events.Add(ToCheckedEventData(requestStream.Current.Event));
-        }
-
-        if (events.Count == 0)
-        {
-            throw NightingaleErrors.InvalidArgument("An append carries at least one event.");
-        }
-
-        var result = await store.AppendAsync(stream, expected, events, context.CancellationToken).ConfigureAwait(false);
+        var result = await manager.AppendAsync(appendOptions.Stream, ToStreamState(appendOptions.ExpectedRevision), ReadEvents(requestStream, context.CancellationToken), context.CancellationToken).ConfigureAwait(false);
         return new AppendResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
 
@@ -194,70 +166,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
-
-        // The parts as they arrive: a header opens a stream's events, which run until the next
-        // part that is not an event. Held in full until stored, so the count is refused at the
-        // first event too many, before the rest is received.
-        var appends = new List<StreamAppend>();
-        var checks = new List<StreamCheck>();
-        (string Stream, StreamState ExpectedState, List<EventData> Events)? open = null;
-        var eventCount = 0;
-        void Close()
-        {
-            if (open is { } stream)
-            {
-                appends.Add(new StreamAppend.OfEvents(stream.Stream, stream.ExpectedState, stream.Events));
-                open = null;
-            }
-        }
-
-        while (await requestStream.MoveNext(context.CancellationToken).ConfigureAwait(false))
-        {
-            var part = requestStream.Current;
-            switch (part.ContentCase)
-            {
-                case AppendToStreamsRequest.ContentOneofCase.Stream:
-                    Close();
-                    open = (StreamRequests.DescribeStream(part.Stream.Stream, StreamOperation.Append).Name, ToStreamState(part.Stream.ExpectedRevision), []);
-                    break;
-                case AppendToStreamsRequest.ContentOneofCase.Event when open is { } stream:
-                    if (options.MaxEventsPerAppend is { } limit && eventCount == limit)
-                    {
-                        throw NightingaleErrors.AppendSizeExceeded(stream.Stream, limit);
-                    }
-
-                    stream.Events.Add(ToCheckedEventData(part.Event));
-                    eventCount++;
-                    break;
-                case AppendToStreamsRequest.ContentOneofCase.Event:
-                    throw NightingaleErrors.InvalidArgument("An event of an append to several streams follows the header of its stream.");
-                case AppendToStreamsRequest.ContentOneofCase.Metadata:
-                    Close();
-                    appends.Add(new StreamAppend.OfMetadata(StreamRequests.DescribeStream(part.Metadata.Stream, StreamOperation.Metadata).Name, ToStreamState(part.Metadata.ExpectedRevision), ToStreamMetadata(part.Metadata.Metadata)));
-                    break;
-                case AppendToStreamsRequest.ContentOneofCase.Check:
-                    Close();
-                    if (options.MaxEventsPerAppend is { } mostChecks && checks.Count == mostChecks)
-                    {
-                        throw NightingaleErrors.InvalidArgument($"An append to several streams carries at most {mostChecks} checks.");
-                    }
-
-                    checks.Add(new StreamCheck(StreamRequests.DescribeStream(part.Check.Stream, StreamOperation.Append).Name, ToStreamState(part.Check.ExpectedRevision)));
-                    break;
-                default:
-                    throw NightingaleErrors.InvalidArgument("Every message of an append to several streams carries a stream's header, an event, a metadata set or a check.");
-            }
-        }
-
-        Close();
-        var problems = StreamAppends.FindProblems(appends, checks);
-        if (problems.Count > 0)
-        {
-            throw NightingaleErrors.InvalidArgument(string.Join(" ", problems));
-        }
-
-        var results = await store.AppendToStreamsAsync(appends, checks, context.CancellationToken).ConfigureAwait(false);
+        var results = await manager.AppendToStreamsAsync(ReadParts(requestStream, context.CancellationToken), context.CancellationToken).ConfigureAwait(false);
         var response = new AppendToStreamsResponse();
         response.Appended.AddRange(results.Select(result => new AppendedStream { Stream = result.Stream, Revision = result.Revision, Sequence = result.Sequence }));
         return response;
@@ -268,12 +177,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-
-        // A write of metadata, authorized as a set of it is: it hides, removes nothing, and is
-        // undone by setting the metadata, so no deletion level stands in its way.
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Reset).Name;
-        var result = await store.ResetAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
+        var result = await manager.ResetAsync(request.Stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
         return new ResetResponse { Revision = result.Revision, Sequence = result.Sequence };
     }
 
@@ -282,11 +186,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
-
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Archive).Name;
-        RequireDeletionLevel(stream, DeletionLevel.Archive);
-        await store.ArchiveAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
+        await manager.ArchiveAsync(request.Stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
         return new ArchiveResponse();
     }
 
@@ -295,11 +195,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false));
-
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Delete).Name;
-        RequireDeletionLevel(stream, DeletionLevel.Delete);
-        await store.DeleteAsync(stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
+        await manager.DeleteAsync(request.Stream, ToStreamState(request.ExpectedRevision), context.CancellationToken).ConfigureAwait(false);
         return new DeleteResponse();
     }
 
@@ -308,10 +204,7 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
-
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
-        var result = await store.GetStreamMetadataAsync(stream, context.CancellationToken).ConfigureAwait(false);
+        var result = await manager.GetMetadataAsync(request.Stream, context.CancellationToken).ConfigureAwait(false);
         var response = new GetStreamMetadataResponse { Metadata = result.Metadata.ToWire(), Reset = result.Reset };
         if (result.ExpectedState.Revision is { } revision)
         {
@@ -326,23 +219,56 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false));
-
-        var stream = StreamRequests.DescribeStream(request.Stream, StreamOperation.Metadata).Name;
-        var expected = ToStreamState(request.ExpectedRevision);
-        StreamMetadata metadata;
-        try
-        {
-            metadata = request.Metadata.ToStreamMetadata();
-            metadata.Validate();
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            throw NightingaleErrors.InvalidArgument("Custom stream metadata is a JSON object.");
-        }
-
-        var result = await store.SetStreamMetadataAsync(stream, expected, metadata, context.CancellationToken).ConfigureAwait(false);
+        var result = await manager.SetMetadataAsync(request.Stream, ToStreamState(request.ExpectedRevision), ToStreamMetadata(request.Metadata), context.CancellationToken).ConfigureAwait(false);
         return new SetStreamMetadataResponse { Revision = result.Revision, Sequence = result.Sequence };
+    }
+
+    /// <inheritdoc/>
+    public override async Task<GetStreamCapabilitiesResponse> GetStreamCapabilities(GetStreamCapabilitiesRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var capabilities = await manager.GetCapabilitiesAsync(request.Stream, context.CancellationToken).ConfigureAwait(false);
+        var response = new GetStreamCapabilitiesResponse
+        {
+            DefaultPositionKind = capabilities.DefaultPositionKind.ToWire(),
+            CanAppend = capabilities.CanAppend,
+            CanArchive = capabilities.CanArchive,
+            CanDelete = capabilities.CanDelete,
+        };
+        response.SupportedPositionKinds.AddRange(capabilities.SupportedPositionKinds.Select(kind => kind.ToWire()));
+        return response;
+    }
+
+    /// <summary>The events of an append as they arrive, each read from its message.</summary>
+    private static async IAsyncEnumerable<EventData> ReadEvents(IAsyncStreamReader<AppendRequest> requestStream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        while (await requestStream.MoveNext(cancellationToken).ConfigureAwait(false))
+        {
+            if (requestStream.Current.ContentCase != AppendRequest.ContentOneofCase.Event)
+            {
+                throw NightingaleErrors.InvalidArgument("After the options, every message of an append carries one event.");
+            }
+
+            yield return ToEventData(requestStream.Current.Event);
+        }
+    }
+
+    /// <summary>The parts of an append to several streams as they arrive, each read from its message.</summary>
+    private static async IAsyncEnumerable<StreamAppendPart> ReadParts(IAsyncStreamReader<AppendToStreamsRequest> requestStream, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        while (await requestStream.MoveNext(cancellationToken).ConfigureAwait(false))
+        {
+            var part = requestStream.Current;
+            yield return part.ContentCase switch
+            {
+                AppendToStreamsRequest.ContentOneofCase.Stream => new StreamAppendPart.OfStream(part.Stream.Stream, ToStreamState(part.Stream.ExpectedRevision)),
+                AppendToStreamsRequest.ContentOneofCase.Event => new StreamAppendPart.OfEvent(ToEventData(part.Event)),
+                AppendToStreamsRequest.ContentOneofCase.Metadata => new StreamAppendPart.OfMetadata(part.Metadata.Stream, ToStreamState(part.Metadata.ExpectedRevision), ToStreamMetadata(part.Metadata.Metadata)),
+                AppendToStreamsRequest.ContentOneofCase.Check => new StreamAppendPart.OfCheck(part.Check.Stream, ToStreamState(part.Check.ExpectedRevision)),
+                _ => throw NightingaleErrors.InvalidArgument("Every message of an append to several streams carries a stream's header, an event, a metadata set or a check."),
+            };
+        }
     }
 
     private static StreamState ToStreamState(long expectedRevision)
@@ -357,53 +283,12 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         }
     }
 
-    /// <inheritdoc/>
-    public override async Task<GetStreamCapabilitiesResponse> GetStreamCapabilities(GetStreamCapabilitiesRequest request, ServerCallContext context)
+    /// <summary>An event as proposed, read: an id in its canonical form and metadata that is a JSON object.</summary>
+    private static EventData ToEventData(ProposedEvent proposed)
     {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(context);
-        var store = stores.GetStreams(await call.AuthorizeAsync(Permission.ReadEvents, context.CancellationToken).ConfigureAwait(false));
-
-        var described = StreamRequests.DescribeStream(request.Stream);
-        var response = new GetStreamCapabilitiesResponse { DefaultPositionKind = described.PositionKind.ToWire() };
-        response.SupportedPositionKinds.Add(response.DefaultPositionKind);
-        if (described.Supports(StreamOperation.ReadByOrdinal) && store.OrdinalsEnabled)
-        {
-            response.SupportedPositionKinds.Add(StreamPositionKind.Ordinal.ToWire());
-        }
-
-        // What the caller may do is asked of the authorizer, the one place that decides it, for
-        // the permission each operation takes.
-        response.CanAppend = described.Supports(StreamOperation.Append)
-            && await call.IsAuthorizedAsync(Permission.WriteEvents, context.CancellationToken).ConfigureAwait(false);
-        var mayManage = options.Deletion.Allowed >= DeletionLevel.Archive
-            && await call.IsAuthorizedAsync(Permission.ManageStreams, context.CancellationToken).ConfigureAwait(false);
-        response.CanArchive = mayManage && described.Supports(StreamOperation.Archive);
-        response.CanDelete = mayManage && described.Supports(StreamOperation.Delete) && options.Deletion.Allowed >= DeletionLevel.Delete;
-        return response;
-    }
-
-    /// <summary>Refuses an operation the host's deletion level does not reach; each level allows what the levels below it allow.</summary>
-    private void RequireDeletionLevel(string stream, DeletionLevel operation)
-    {
-        if (options.Deletion.Allowed < operation)
-        {
-            throw NightingaleErrors.DeletionDisabled(stream, operation, options.Deletion.Allowed);
-        }
-    }
-
-    /// <summary>An event as proposed, read and checked: a type, an id in its canonical form, metadata that is a JSON object, and bodies as <see cref="CheckBodies"/> has them.</summary>
-    private static EventData ToCheckedEventData(ProposedEvent proposed)
-    {
-        if (string.IsNullOrEmpty(proposed.EventType))
-        {
-            throw NightingaleErrors.InvalidArgument("Every event needs a type.");
-        }
-
-        EventData eventData;
         try
         {
-            eventData = proposed.ToEventData();
+            return WireConversions.ToEventData(proposed);
         }
         catch (FormatException)
         {
@@ -413,9 +298,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         {
             throw NightingaleErrors.InvalidArgument("Event metadata is a JSON object.");
         }
-
-        CheckBodies(eventData);
-        return eventData;
     }
 
     /// <summary>Stream metadata as sent, read; its settings are checked with the rest of the request.</summary>
@@ -428,34 +310,6 @@ internal sealed class StreamsService(CallContext call, ITenantStores stores, Str
         catch (System.Text.Json.JsonException)
         {
             throw NightingaleErrors.InvalidArgument("Custom stream metadata is a JSON object.");
-        }
-    }
-
-    /// <summary>
-    /// Checks what an event carries: JSON data, binary data or both, never neither, and a content
-    /// type for the binary data only beside binary data, as a string. Neither body is parsed here;
-    /// the JSON is the store's to read, and the binary data is nobody's.
-    /// </summary>
-    private static void CheckBodies(EventData eventData)
-    {
-        if (eventData.Data.IsEmpty && eventData.BinaryData.IsEmpty)
-        {
-            throw NightingaleErrors.InvalidArgument("An event carries JSON data, binary data, or both.");
-        }
-
-        if (eventData.Metadata is null || !eventData.Metadata.TryGetPropertyValue(MetadataKeys.BinaryContentType, out var contentType))
-        {
-            return;
-        }
-
-        if (eventData.BinaryData.IsEmpty)
-        {
-            throw NightingaleErrors.InvalidArgument($"{MetadataKeys.BinaryContentType} describes binary data, and the event carries none.");
-        }
-
-        if (contentType is not JsonValue value || !value.TryGetValue<string>(out var text) || text.Length == 0)
-        {
-            throw NightingaleErrors.InvalidArgument($"{MetadataKeys.BinaryContentType} is a media type, a non-empty string.");
         }
     }
 

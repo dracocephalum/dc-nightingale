@@ -798,7 +798,15 @@ object, the message its caller reads. Credentials, tenants and persistent subscr
 same way: `CredentialManager`, `TenantManager` and
 `PersistentSubscriptionManager` hold every rule and know no transport, each
 made for the call it serves, and the gRPC service of each parses the wire
-and writes the answer back. A consumer is connected by the manager too:
+and writes the answer back. A protocol's service is a translator and
+nothing more, so that a second protocol repeats no rule. `StreamManager`
+is the same for a stream's calls that are not reads: an append, with what
+it may carry and how many events, a stream's metadata, a reset, an archive
+and a delete with the host's deletion level, and what a stream supports
+for its caller. An append's events are handed to it as they arrive, so
+that one too large is refused before the rest is received. The reads and
+the subscriptions of a stream are still the gRPC service's own
+(`TODO.md`). A consumer is connected by the manager too:
 it takes the subscription's lease, starts the subscription in the instance
 for its first consumer and stops it after its last, and hands back a
 `PersistentSubscriptionConnection`, which the gRPC read carries, events

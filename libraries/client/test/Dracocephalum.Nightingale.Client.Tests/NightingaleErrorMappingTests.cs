@@ -168,13 +168,15 @@ public sealed class NightingaleErrorMappingTests
     public void ToException_WhenDeletionIsDisabled_ShouldBeTheDeletionDisabledException()
     {
         // Arrange
-        var failure = Failure(StatusCode.PermissionDenied, "DELETION_DISABLED", ("stream", "orders-1"), ("operation", "Tombstone"));
+        var failure = Failure(StatusCode.PermissionDenied, "DELETION_DISABLED", ("stream", "orders-1"), ("operation", "Delete"), ("allowed", "Archive"));
 
         // Act
         var exception = NightingaleErrorMapping.ToException(failure);
 
         // Assert
-        exception.ShouldBeOfType<DeletionDisabledException>().Message.ShouldBe(failure.Status.Detail);
+        var disabled = exception.ShouldBeOfType<DeletionDisabledException>();
+        disabled.Message.ShouldBe(failure.Status.Detail);
+        (disabled.Stream, disabled.Operation, disabled.Allowed).ShouldBe(("orders-1", "Delete", "Archive"));
     }
 
     [Fact]

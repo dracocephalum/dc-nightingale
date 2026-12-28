@@ -33,6 +33,7 @@ public static class NightingaleServerExtensions
         services.TryAddScoped<CallContext>();
         services.TryAddScoped<CredentialManager>();
         services.TryAddScoped<TenantManager>();
+        services.TryAddScoped<StreamManager>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PersistentSubscriptionRegistry>();
         services.TryAddScoped<PersistentSubscriptionManager>();

@@ -403,6 +403,21 @@ public sealed class ExceptionTests
     }
 
     [Fact]
+    public void ForOperation_ShouldSayTheOperationAndTheHostsLevelAndKeepThem()
+    {
+        // Act
+        var said = DeletionDisabledException.ForOperation("orders-1", "Delete", "Archive");
+        var given = DeletionDisabledException.ForOperation("orders-1", "Delete", "Archive", "As the server said it.");
+        var plain = new DeletionDisabledException("Refused.");
+
+        // Assert
+        said.Message.ShouldBe("Delete is disabled on this server: Nightingale:Deletion:Allowed is Archive, and Delete needs Delete or above.");
+        (said.Stream, said.Operation, said.Allowed).ShouldBe(("orders-1", "Delete", "Archive"));
+        given.Message.ShouldBe("As the server said it.");
+        (plain.Stream, plain.Operation, plain.Allowed).ShouldBe((string.Empty, string.Empty, string.Empty));
+    }
+
+    [Fact]
     public void ForName_ShouldSayTheNameInTheMessageAndKeepIt()
     {
         // Arrange

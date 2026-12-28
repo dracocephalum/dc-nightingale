@@ -144,6 +144,29 @@ What the gateway has that the reference does not, deferred delivery, a
 client that resubscribes on its own, server-computed lag counts, waits for a
 consumer that asks and is not in the way.
 
+Decided since, on what it is built against and on how much of it reaches the
+core:
+
+- **The client is the reference, the current one first.** The adapter is
+  built and tested against the up-to-date client, and serves an older one
+  too: the client's v1 proto files still carry the package
+  `event_store.client.*`, so a client from before the rename calls the same
+  paths, and a client asks `ServerFeatures` before it uses what came later.
+  The client has been Apache-2.0 since its 1.0.0; the server's terms are its
+  own, and from its 26.2 a deployment of several nodes needs a license key
+  where one node does not, which keeps some deployments on an older server
+  and says nothing of which client they run.
+- **The managers stay as narrow as the gateway's own protocols need.** What
+  only that client needs is the adapter's: translation where it is another
+  way of writing what a manager returns, a class of the adapter's own where
+  it keeps state or puts several calls together, a session of batched
+  appends, an acknowledgement by event id. It never decides again what a
+  manager decides: who may, what a stream supports, what the host allows.
+- **A manager grows for it in two cases only**: one of the gateway's own
+  protocols needs the same thing, or the adapter could not be written from
+  the managers and would have to reach a store, a tail or a router, which
+  no protocol's service does.
+
 What it takes, read from the client's source at its 1.3.0 tag, so nothing
 here is re-derived:
 

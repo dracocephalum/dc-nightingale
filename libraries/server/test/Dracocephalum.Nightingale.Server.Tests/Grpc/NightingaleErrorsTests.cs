@@ -145,6 +145,20 @@ public sealed class NightingaleErrorsTests
     }
 
     [Fact]
+    public void TryTranslate_WhenTheHostsDeletionLevelDoesNotReachAnOperation_ShouldSayWhichAndWhatIsAllowed()
+    {
+        // Act
+        var translated = NightingaleErrors.TryTranslate(DeletionDisabledException.ForOperation("orders-1", "Delete", "Archive"), out var status);
+
+        // Assert
+        translated.ShouldBeTrue();
+        status!.StatusCode.ShouldBe(StatusCode.PermissionDenied);
+        ReasonOf(status).ShouldBe("DELETION_DISABLED");
+        var metadata = status.GetRpcStatus()?.GetDetail<ErrorInfo>()?.Metadata;
+        (metadata?["stream"], metadata?["operation"], metadata?["allowed"]).ShouldBe(("orders-1", "Delete", "Archive"));
+    }
+
+    [Fact]
     public void TryTranslate_WhenAStreamNameIsTooLong_ShouldRefuseTheNameWhereTheStoreSaysWhichAndTheArgumentWhereItDoesNot()
     {
         // Act
