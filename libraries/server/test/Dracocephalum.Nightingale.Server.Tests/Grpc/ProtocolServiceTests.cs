@@ -13,8 +13,8 @@ namespace Dracocephalum.Nightingale.Server.Tests.Grpc;
 /// </summary>
 public sealed class ProtocolServiceTests
 {
-    /// <summary>The services not yet made so, each with an entry in <c>TODO.md</c>.</summary>
-    private static readonly string[] NotYetTranslators = [nameof(ServerFeaturesService)];
+    /// <summary>The services not yet made so, each with an entry in <c>TODO.md</c>; none today.</summary>
+    private static readonly string[] NotYetTranslators = [];
 
     [Fact]
     public void EveryService_ShouldTakeOnlyManagersAndTheCallsContext()

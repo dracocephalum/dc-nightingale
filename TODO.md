@@ -85,24 +85,15 @@ undecided adds it here rather than mentioning it once in a conversation.
   append to several streams, held today to one append's count though the
   store writes each stream as its own command (`PLANNED.md`).
 
-- **One service of the protocol is not a translator yet, and a client's
-  subscription is written twice.** A protocol's service is a translator and
-  nothing more (`DESIGN.md`, seam 9), so that a second protocol repeats no
-  rule, and `ProtocolServiceTests` holds every service to it: made from
-  managers and the call's context, and from nothing below them. Left:
-  1. **`ServerFeaturesService`** takes the stores and the host's settings
-     to say what the server supports, and is the one service the test
-     lists as not yet a translator. Close by: what it works out, in a
-     manager or beside one, and the listing removed.
-  2. **To be judged, with both in the one layer**: whether
-     `StreamSubscription` and `CatchUpSubscription`, which a persistent
-     subscription reads its stream through, can be one. They catch up and
-     follow alike, a shape at a time. They differ in what they say: a
-     client is told where the stream ends, that it has caught up, that it
-     has fallen behind, and a checkpoint at its own interval, which for a
-     virtual stream costs two more reads of the store; a persistent
-     subscription is told every stretch that was skipped and none of the
-     rest.
+- **A client's subscription is written twice.** To be judged, with both in
+  the one layer: whether `StreamSubscription` and `CatchUpSubscription`,
+  which a persistent subscription reads its stream through, can be one.
+  They catch up and follow alike, a shape at a time. They differ in what
+  they say: a client is told where the stream ends, that it has caught up,
+  that it has fallen behind, and a checkpoint at its own interval, which
+  for a virtual stream costs two more reads of the store; a persistent
+  subscription is told every stretch that was skipped and none of the
+  rest.
 
 - **Allocations have not been looked at.** Features come first; a pass over
   what the hot paths allocate comes after, by measurement

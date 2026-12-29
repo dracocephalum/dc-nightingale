@@ -34,6 +34,7 @@ public static class NightingaleServerExtensions
         services.TryAddScoped<CredentialManager>();
         services.TryAddScoped<TenantManager>();
         services.TryAddScoped<StreamManager>();
+        services.TryAddSingleton(provider => new ServerManager(provider.GetService<NightingaleOptionsBase>(), provider.GetRequiredService<ITenantStores>()));
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<PersistentSubscriptionRegistry>();
         services.TryAddScoped<PersistentSubscriptionManager>();
