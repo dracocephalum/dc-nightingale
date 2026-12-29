@@ -810,7 +810,9 @@ is not there, before the first event is handed over, and hands the events
 on as the store's pages are read. A subscription is the manager's as
 well: `StreamSubscription` yields
 Core's `SubscriptionMessage`, the events and the notes that tell a client
-where it stands, and the service writes each in the wire's own. The
+where it stands, and the service writes each in the wire's own. What a
+server says of itself before a caller signs in, its version and what its
+store was initialized with, is `ServerManager`'s. The
 managers are so the whole of what a caller may ask, in the domain's types.
 A protocol exposes some of it over a wire, and a client is one protocol's
 view of it made convenient: what a manager returns or throws is what the
