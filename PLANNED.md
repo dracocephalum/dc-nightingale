@@ -322,16 +322,94 @@ Three decisions are settled now so that they do not move later. The registry
 is **driven by `appsettings` first**: stores are declared in configuration,
 not registered at runtime, until registration at runtime is wanted and
 mature; the registry row then exists already, with the same columns. A store
-row holds a **reference to its connection strings, never the secret**: a name
-the host resolves through its configuration or a vault provider at
-activation, as the pepper is resolved, so the table holds nothing worth
-stealing and rotation is a configuration change. And the gateway's own tables
+row holds **its connection as a name or as a sealed value**, never as plain
+text: a name the host resolves through its configuration or a vault
+provider at activation, as the pepper is resolved, or the string sealed
+under the master key (*The control plane, and what configuration holds*,
+below), so a copy of the table alone reaches no store. And the gateway's own tables
 are a **control plane with a connection string of their own, defaulting to
 the store's**, so a single-store deployment keeps today's layout and a
 multi-store one points the control plane elsewhere without a change of shape;
 the tenant and store refresh is the cadence `TenantRefresher` already runs. A
 tenant moving between stores is an export and an import with positions
 renumbered, never a transparent feature.
+
+## The control plane, and what configuration holds
+
+The gateway is to work as a platform over its stores, and the database of
+its own tables is the centre of it: the control plane the registry above
+gives a connection string of its own. Decided so far, in the order it is
+built: the key, the store's row, the composition, the packages.
+
+- **The line between configuration and the database.** Configuration holds
+  what an instance needs before it can read the control plane, whose
+  connection string is therefore always configuration; what is secret, the
+  key below, the pepper and the built-in administrator's password; and what
+  is about the one instance, its address, its timeouts and its polling. The
+  database holds what every instance must agree on and what changes while
+  the system runs. Between them is what configuration states once and the
+  database owns after, refused when a later start contradicts it: the
+  store's shape today (`DESIGN.md`, seam 3). A new setting is placed by
+  that rule and not by where its author found room.
+- **Policy is on the wrong side today, and where it goes is not decided.**
+  Whether calls are authenticated, the deletion level, the events an append
+  may carry, the lockout, the shortest password, the hash's iterations and
+  whether the sequencer runs are read from each instance's configuration
+  and recorded nowhere, so two instances of one store can enforce different
+  rules. Either the database is their authority, set through the management
+  calls and read on the tenant refresh's cadence, with configuration their
+  first values; or they stay configuration, and the database records them
+  and refuses an instance that disagrees (`TODO.md`).
+- **The built-in administrator stays configuration**, as the account that
+  gets back in when every credential is lost, off once an administrator
+  exists in the database. Whether a first start writes one there from
+  configuration goes with the decision above.
+- **A master key, built before anything needs it**, so that what is hard
+  about it is found early. It is the gateway's own code on the platform's
+  primitives, with no key ring of a library's to store and share between
+  instances. Configuration holds a list of keys, each with an id, one of
+  them active, the others kept so that what they sealed still opens. A key
+  for each purpose is derived from it (HKDF, the purpose as the label), so
+  the key that seals one kind of value seals no other. A value is sealed
+  with AES-256-GCM and is stored with a format version, the key's id and
+  its nonce; the table, the column and the row's id are its associated
+  data, so a sealed value copied to another row does not open. The control
+  plane holds one sealed value that every start opens, so an instance with
+  the wrong key is refused as it starts, by name, and not at its first use
+  of a secret. New values take the active key, and a management call seals
+  the old ones again. The pepper is left as it is: deriving it from the key
+  would undo every stored hash.
+- **A store's connection is one of two kinds**, a kind and a value in its
+  row: a name, resolved through the host's configuration, which is the
+  settings file, the environment or a vault provider, as the host chose; or
+  the connection string itself, sealed under the master key, for a store
+  registered through a management call with nothing put in any instance's
+  configuration. A name that an instance cannot resolve, or a value it
+  cannot open, makes that store unavailable on that instance and says why;
+  it does not fail the instance.
+- **The host registers the least it can**: the gateway from its
+  configuration, the backends it has, and the endpoints. What serves a
+  store, its document store, tails, sequencer and schema, is no longer a
+  set of singletons in the host's container, which is what holds a process
+  to one store today. The registry activates a store on first use as a unit
+  with a container of its own, filled by its backend, since a store
+  provider's own registration takes a service collection and the backend's
+  registrations move into it as they are; the unit is disposed with its
+  container. The host's container keeps what is shared: the options,
+  logging, the clock, the control plane, the managers and the registry.
+- **A backend is a package of its own**, so that a host on one database
+  carries no other's driver and each store provider is upgraded on its own
+  (`docs/rules/store-upgrades.md`). Each registers a provider under a name,
+  a store's row names its provider, and the registry matches the two: what
+  can be loaded is what the host registered, found by no scan of
+  assemblies. A store whose provider this process has not registered is
+  unavailable here, as one whose connection does not resolve is.
+- **The control plane's migrations go by database, not by store
+  provider.** They are in the Polecat backend today because it is the one
+  backend on the one database. A control plane on SQL Server may list a
+  store on PostgreSQL, so its migrations belong with the database's part of
+  a backend, the same line a backend is split along (*Marten backend*,
+  below).
 
 ## One tenant's `$all` by index
 

@@ -42,8 +42,17 @@ undecided adds it here rather than mentioning it once in a conversation.
   and the ones released, with the split of a backend by store library and
   by database in view (`PLANNED.md`, *Marten backend*). Then the pipelines,
   to publish packages to a private feed, which also closes the entry
-  above. Close by: each decided with the user and written where it
-  belongs, in that order.
+  above. The first is under way: what a newer Polecat gives was read and
+  replaces nothing built here, and the platform's shape is planned
+  (`PLANNED.md`, *The control plane, and what configuration holds*). Three
+  questions of it are open: whether policy moves to the database as its
+  authority or stays configuration that the database records and holds
+  every instance to; whether a store is one journal, as the registry of
+  stores has it, or may span several, as `GLOSSARY.md` has it, which
+  decides the unit a registry activates; and the word for the database of
+  the system's own tables, "control plane" in the plans and absent from
+  `GLOSSARY.md`, whose catalog is a store's. Close by: each decided with
+  the user and written where it belongs, in that order.
 - **An archive's expected-revision check is not atomic with the archive.**
   The store reads the stream's revision, compares, then archives in the same
   session; an append that lands between the two is archived with the rest,
