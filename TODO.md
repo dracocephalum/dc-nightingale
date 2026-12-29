@@ -32,6 +32,18 @@ undecided adds it here rather than mentioning it once in a conversation.
   as much of it as this component's tests happen to reach. Read the rate
   of the component's own assemblies, each a `package` element of the
   cobertura file, not the root's.
+- **What is stored where, then which assemblies, then the pipelines.** Three
+  decisions, each waiting on the one before. First a review of how the
+  gateway keeps its own tables beside the store's, and of the levels it
+  knows (store, tenant, partition, database): what a newer Polecat gives
+  for tenants is read first, since something the gateway built may now be
+  the store's. It comes before the ports are split (below), which follow
+  the levels. Then where the code sits, and from that the assemblies built
+  and the ones released, with the split of a backend by store library and
+  by database in view (`PLANNED.md`, *Marten backend*). Then the pipelines,
+  to publish packages to a private feed, which also closes the entry
+  above. Close by: each decided with the user and written where it
+  belongs, in that order.
 - **An archive's expected-revision check is not atomic with the archive.**
   The store reads the stream's revision, compares, then archives in the same
   session; an append that lands between the two is archived with the rest,
@@ -128,7 +140,10 @@ connection among them.
   About 150 lines of read, decide, write and try again in
   `PolecatStreamStore` call nothing of the store library's. Close by: move
   them above `IStreamStore`, which loses three members and gains the read of
-  a metadata stream's state.
+  a metadata stream's state. The append to several streams decides the same
+  metadata inside its one transaction, so the decision is a function both
+  the manager and the adapter call, and only the calls and their retries
+  move.
 - **Two ports are wider than what takes them.** Of `IStreamStore`'s
   nineteen members thirteen throw for the store of all tenants; the ordinal
   sequencer takes the whole `IPersistentSubscriptionRepository` to hold one

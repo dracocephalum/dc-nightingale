@@ -793,9 +793,37 @@ ships:
   first duplicate. Each store's JSON rules are its own, a variance to record;
   the refusal maps to `INVALID_ARGUMENT`, and binary data keeps exact bytes on
   either.
-- **Its own types.** Marten's "stream already exists" is not the shared
-  JasperFx exception, and an append to an archived stream throws its own; it
-  has no hard delete or un-archive, so `Delete` is the gateway's statement.
+- **The store library is nearly the same one.** Compared at Marten 10.7.0
+  and the Polecat 6.5.0 the gateway runs on, by their interfaces and their
+  tables and not by a run: both are built on the same version of
+  JasperFx.Events, and a session's event operations are its interfaces in
+  both, to which Polecat adds nothing and Marten one query the gateway has
+  no use for. Every call the Polecat adapter makes is there under the same
+  name: the append, the start of a stream, a stream's state, the archive,
+  the hard delete (`TombstoneStream`, which an earlier Marten had not) and a
+  participant in the session's transaction. "Stream already exists" and
+  "stream is archived" are the shared JasperFx exceptions in both. The
+  events table has the same columns for what the gateway reads, binary data
+  and partitions by tenant included.
+- **What differs is the database.** Of the Polecat adapter some twenty
+  calls are the store library's. The rest is SQL Server's: the reads, which
+  are EF Core queries on the events table and move with a second mapping;
+  and the horizon, the keeping of the sequence heads, the ordinal
+  sequencer, the schema's patches and the translation of the database's
+  errors, which are written again for PostgreSQL (below, *The PostgreSQL
+  horizon*).
+- **So the adapter splits by what it is written against, when Marten is
+  built and not before**: a part against JasperFx's interfaces and EF Core
+  that both backends share, and a part per database. No interface of the
+  gateway's own is put around a store's session, since the two already
+  share one. Until then the work that pays for both is the ports made
+  narrow and the rules moved above them (`TODO.md`, *Simpler code and
+  clearer seams*): a rule the adapter does not hold is one a second adapter
+  does not copy.
+- **Not known until it runs on PostgreSQL**: whether Marten's hard delete
+  and archive leave what Polecat's leave, and whether the checks can be a
+  participant in Marten's transaction, as they are in Polecat's, in place
+  of the transaction of the gateway's own described above.
 
 ## Deleting a tenant
 
