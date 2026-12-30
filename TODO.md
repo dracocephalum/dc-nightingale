@@ -49,9 +49,10 @@ undecided adds it here rather than mentioning it once in a conversation.
   authority or stays configuration that the database records and holds
   every instance to; whether a store is one journal, as the registry of
   stores has it, or may span several, as `GLOSSARY.md` has it, which
-  decides the unit a registry activates; and the word for the database of
-  the system's own tables, "control plane" in the plans and absent from
-  `GLOSSARY.md`, whose catalog is a store's. Close by: each decided with
+  decides the unit a registry activates; and how a store's catalog stands
+  to the control plane, which `GLOSSARY.md` now names, since tenants and
+  credentials are said to be the catalog's and are the control plane's in
+  the plans. Close by: each decided with
   the user and written where it belongs, in that order.
 - **An archive's expected-revision check is not atomic with the archive.**
   The store reads the stream's revision, compares, then archives in the same

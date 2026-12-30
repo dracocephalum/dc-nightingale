@@ -410,6 +410,26 @@ built: the key, the store's row, the composition, the packages.
   store on PostgreSQL, so its migrations belong with the database's part of
   a backend, the same line a backend is split along (*Marten backend*,
   below).
+- **What it takes from Kubernetes, and what it leaves.** The ideas fit and
+  several are here already: the control plane apart from the data plane; a
+  lease for what runs in one place (`DESIGN.md`, seam 5); instances that
+  read the state on a cadence and bring themselves in line, with no push
+  between them; a tenant as the scope a credential is bound to. Taken as
+  the rest is built: what an object should be kept apart from what each
+  instance observed of it, as a persistent subscription's settings and its
+  live columns are; a condition with a reason, for a store unavailable on
+  an instance; a secret by name or held sealed, with keys listed by id and
+  the first active, which is its encryption at rest; a delete as a mark, a
+  loop that cleans up and then the removal, for a tenant (*Deleting a
+  tenant*, below); a version on every managed row, so two administrators'
+  changes conflict and neither is lost; a registry of instances with their
+  heartbeats; and a driver named by the object that needs it, which is the
+  provider above. Left: one generic interface for every kind of object and
+  kinds defined at runtime, since the kinds here are few and fixed and a
+  table and a manager each is simpler; watches, which a SQL database has no
+  cheap form of and rare changes do not need; a scheduler, since a tenant
+  is placed for life (`GLOSSARY.md`); and controllers as processes of their
+  own, the loops being the server's.
 
 ## One tenant's `$all` by index
 
