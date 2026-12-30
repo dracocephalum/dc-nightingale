@@ -342,10 +342,14 @@ gives a connection string of its own. Decided so far, in the order it is
 built: the key, the store's row, the composition, the packages.
 
 - **The line between configuration and the database.** Configuration holds
-  what an instance needs before it can read the control plane, whose
-  connection string is therefore always configuration; what is secret, the
-  key below, the pepper and the built-in administrator's password; and what
-  is about the one instance, its address, its timeouts and its polling. The
+  what a process needs before it can reach the control plane: for the
+  control plane itself its database's connection string, which is
+  therefore always configuration, and for an instance of the data plane
+  apart from it the control plane's address and how it joins (*Two planes,
+  and what passes between them*, below); what is secret, the key below,
+  the pepper and the built-in administrator's password, all three the
+  control plane's; and what is about the one instance, its address, its
+  timeouts and its polling. The
   database holds what every instance must agree on and what changes while
   the system runs. Between them is what configuration states once and the
   database owns after, refused when a later start contradicts it: the
@@ -359,7 +363,9 @@ built: the key, the store's row, the composition, the packages.
   rules. Either the database is their authority, set through the management
   calls and read on the tenant refresh's cadence, with configuration their
   first values; or they stay configuration, and the database records them
-  and refuses an instance that disagrees (`TODO.md`).
+  and refuses an instance that disagrees (`TODO.md`). The two planes below
+  leave little of the second: an instance that reads no table of the
+  control plane's is told its policy with the rest of what it is sent.
 - **The built-in administrator stays configuration**, as the account that
   gets back in when every credential is lost, off once an administrator
   exists in the database. Whether a first start writes one there from
@@ -367,15 +373,15 @@ built: the key, the store's row, the composition, the packages.
 - **A master key, built before anything needs it**, so that what is hard
   about it is found early. It is the gateway's own code on the platform's
   primitives, with no key ring of a library's to store and share between
-  instances. Configuration holds a list of keys, each with an id, one of
-  them active, the others kept so that what they sealed still opens. A key
+  instances. The control plane's configuration holds a list of keys, each
+  with an id, one of them active, the others kept so that what they sealed still opens. A key
   for each purpose is derived from it (HKDF, the purpose as the label), so
   the key that seals one kind of value seals no other. A value is sealed
   with AES-256-GCM and is stored with a format version, the key's id and
   its nonce; the table, the column and the row's id are its associated
   data, so a sealed value copied to another row does not open. The control
-  plane holds one sealed value that every start opens, so an instance with
-  the wrong key is refused as it starts, by name, and not at its first use
+  plane holds one sealed value that every start of it opens, so a process
+  with the wrong key is refused as it starts, by name, and not at its first use
   of a secret. New values take the active key, and a management call seals
   the old ones again. The pepper is left as it is: deriving it from the key
   would undo every stored hash.
@@ -430,6 +436,93 @@ built: the key, the store's row, the composition, the packages.
   cheap form of and rare changes do not need; a scheduler, since a tenant
   is placed for life (`GLOSSARY.md`); and controllers as processes of their
   own, the loops being the server's.
+
+## Two planes, and what passes between them
+
+The system is two tiers (`GLOSSARY.md`): the control plane, a database and
+the calls that work on it, and the data plane, the journals and what serves
+them. The data plane never reads the control plane's database. What follows
+is the shape; one binary serves both planes until the last step, and a
+deployment of one binary configures none of what passes between them.
+
+- **A journal carries all that its own work needs.** The ordinal links, the
+  sequencer's progress and the sequence heads are beside the events
+  already. The persistent subscriptions, their parked events and outbox and
+  the leases go there too, a checkpoint being a position in that journal.
+  The control plane holds what spans stores: the stores, the tenants and
+  where each is placed, the credentials, the policy, the check of the key
+  and the registry of instances. So the gateway's one model becomes two, a
+  control plane's and a journal's; the one foreign key that ties two tables
+  of today's model across anything, a credential's to its tenant, has both
+  ends in the control plane. A store's properties are the journal's, and
+  the default tenant's row, written today in their transaction
+  (`DESIGN.md`, seam 3), is then written apart.
+- **The control plane is on the path of no append, read or subscription.**
+  An instance learns what it serves when it starts and as it changes, and
+  serves from what it holds, as the tenant directory and the verified
+  credentials are held today.
+- **Without the control plane a running instance goes on, and nothing
+  changes**: no tenant is added and no password set until it is back. Two
+  limits. What an instance holds is served for a bounded time and refused
+  after, so that a credential or a tenant disabled during the outage does
+  not work on for as long as it lasts; the bound is a setting, not yet
+  chosen. And an instance does not start without the control plane: to do
+  so it would keep what it was sent on its own disk, secrets among it.
+- **One thing is copied down: who a journal is.** A journal records the
+  store it belongs to, so a store's row that points at another's database
+  is refused. Everything else has one home, since two copies come apart.
+- **A port first, a wire later.** What the data plane asks of the control
+  plane is a port. Its first implementation is in the process and reads the
+  database; a test holds the data plane to the port, as
+  `ProtocolServiceTests` holds a service to its managers, so nothing of the
+  data plane takes the control plane's context. The managers divide the
+  same way and move no rule: `TenantManager` and `CredentialManager` are
+  the control plane's, `StreamManager` and `PersistentSubscriptionManager`
+  the data plane's.
+- **The wire is a stream the instance opens**, as a proxy takes its
+  configuration from its control plane: the instance connects with an
+  identity of its own, is sent what that identity may see, a snapshot with
+  a version and then the changes, and keeps the last it took. The control
+  plane needs no route to an instance and never dials one. Set aside: the
+  control plane writing each journal's share into the journal's own
+  database, which would let an instance start alone, and would put the
+  credentials' hashes in every journal and give the control plane a login
+  that writes to every store.
+- **The master key is then the control plane's alone.** It opens a sealed
+  connection and sends it, over TLS, to an instance that serves that store,
+  so an instance that is taken over gives up its own stores and no key. A
+  connection held as a name is resolved by the instance, in its own
+  configuration, and is never sent at all.
+- **An instance joins with a token and is known by a key.** An
+  administrator asks the control plane for a token, short-lived and good
+  once. The instance starts with the control plane's address and the
+  token, makes a key pair, and registers the public half, which the
+  registry of instances keeps. After that it signs a short-lived assertion
+  for each connection. Nothing expires of itself, so nothing is rotated; an
+  instance is put out by deleting its row and let in again by joining. The
+  control plane holds no secret of an instance's, so a copy of its database
+  passes for none. No authority issues certificates and none is run. The
+  signature is one the platform has without a package, to be confirmed
+  before it is chosen.
+- **The transport is ordinary TLS**, a server's certificate on the control
+  plane as on any endpoint, the host's to provide. For a network of its own
+  with a certificate no authority signed, the token carries that
+  certificate's fingerprint and the instance trusts that server and no
+  other.
+- **Three who call, one way of trusting.** A client to the data plane:
+  Basic today, later a token the control plane signs and an instance checks
+  with a public key (*Authentication: what is left*). An administrator to
+  the control plane: the same credentials and tokens. An instance to the
+  control plane: the join and the key above. The control plane's signing
+  keys are listed by id as the master key's are, and an instance is given
+  the public halves when it joins.
+- **A credential is checked by the control plane until tokens are built.**
+  An instance asks it about a name and password it has not verified
+  lately, so the hashes never leave, and the counting of wrong passwords
+  stays where the rows are. The price is the control plane on the path of
+  a first sign-in, which tokens remove.
+- **Later, where a platform vouches for what runs on it**, its identity is a
+  second way to join, with no token to hand out.
 
 ## One tenant's `$all` by index
 

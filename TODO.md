@@ -44,8 +44,10 @@ undecided adds it here rather than mentioning it once in a conversation.
   to publish packages to a private feed, which also closes the entry
   above. The first is under way: what a newer Polecat gives was read and
   replaces nothing built here, and the platform's shape is planned
-  (`PLANNED.md`, *The control plane, and what configuration holds*). Three
-  questions of it are open: whether policy moves to the database as its
+  (`PLANNED.md`, *The control plane, and what configuration holds* and
+  *Two planes, and what passes between them*). Four questions of it are
+  open: for how long an instance serves from what it holds while the
+  control plane cannot be reached; whether policy moves to the database as its
   authority or stays configuration that the database records and holds
   every instance to; whether a store is one journal, as the registry of
   stores has it, or may span several, as `GLOSSARY.md` has it, which
