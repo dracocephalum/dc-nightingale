@@ -42,6 +42,9 @@ public abstract class NightingaleOptionsBase
     /// <summary>Gets or sets how tenants are kept; the <c>Nightingale:Tenants</c> section.</summary>
     public TenantSettings Tenants { get; set; } = new();
 
+    /// <summary>Gets or sets the master keys the server seals secrets under; the <c>Nightingale:MasterKey</c> section.</summary>
+    public MasterKeyOptions MasterKey { get; set; } = new();
+
     /// <summary>
     /// How far the server lets a stream be taken away. A reset is not among them: it writes one
     /// metadata event and hides, never removes, so it is always allowed. Archive and delete are
@@ -186,6 +189,58 @@ public abstract class NightingaleOptionsBase
             if (RefreshInterval <= TimeSpan.Zero)
             {
                 throw new InvalidOperationException($"{SectionName}:Tenants:{nameof(RefreshInterval)} must be positive. It was {RefreshInterval}.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The master keys: what a secret kept in a table is sealed under, so a copy of the table
+    /// alone gives up nothing. None is needed until something is sealed. A key is never removed
+    /// while anything sealed under it is kept; a new one is added under a new id and made active,
+    /// and what the old one sealed is sealed again before the old one goes.
+    /// </summary>
+    public sealed class MasterKeyOptions
+    {
+        /// <summary>The fewest bytes a key may be: the length of the keys derived from it.</summary>
+        public const int MinimumKeyLength = 32;
+
+        /// <summary>Gets or sets the id of the key new values are sealed under; one of <see cref="Keys"/>.</summary>
+        public int ActiveId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the keys by id: each a secret of at least <see cref="MinimumKeyLength"/>
+        /// random bytes, in base64, which belongs in a key vault or the environment and not in a
+        /// settings file. An id is positive and is never given to another key.
+        /// </summary>
+        public Dictionary<int, string> Keys { get; set; } = [];
+
+        /// <summary>Checks the keys. A message names a key by its id and never shows one.</summary>
+        /// <exception cref="InvalidOperationException">An id is not positive, a key is not base64 or is too short, or the active id is not among the keys.</exception>
+        public void Validate()
+        {
+            foreach (var (id, key) in Keys)
+            {
+                if (id < 1)
+                {
+                    throw new InvalidOperationException($"{SectionName}:{nameof(MasterKey)}:{nameof(Keys)} has the id {id}; an id is 1 or more.");
+                }
+
+                var bytes = new byte[string.IsNullOrEmpty(key) ? 0 : key.Length];
+                if (string.IsNullOrEmpty(key) || !Convert.TryFromBase64String(key, bytes, out var length))
+                {
+                    throw new InvalidOperationException($"{SectionName}:{nameof(MasterKey)}:{nameof(Keys)}:{id} is not base64.");
+                }
+
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes);
+                if (length < MinimumKeyLength)
+                {
+                    throw new InvalidOperationException($"{SectionName}:{nameof(MasterKey)}:{nameof(Keys)}:{id} is {length} bytes; a key is at least {MinimumKeyLength}.");
+                }
+            }
+
+            if (Keys.Count > 0 && !Keys.ContainsKey(ActiveId))
+            {
+                throw new InvalidOperationException($"{SectionName}:{nameof(MasterKey)}:{nameof(ActiveId)} is {ActiveId}, which is not one of the keys in {nameof(Keys)}.");
             }
         }
     }

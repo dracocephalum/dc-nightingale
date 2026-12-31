@@ -370,21 +370,14 @@ built: the key, the store's row, the composition, the packages.
   gets back in when every credential is lost, off once an administrator
   exists in the database. Whether a first start writes one there from
   configuration goes with the decision above.
-- **A master key, built before anything needs it**, so that what is hard
-  about it is found early. It is the gateway's own code on the platform's
-  primitives, with no key ring of a library's to store and share between
-  instances. The control plane's configuration holds a list of keys, each
-  with an id, one of them active, the others kept so that what they sealed still opens. A key
-  for each purpose is derived from it (HKDF, the purpose as the label), so
-  the key that seals one kind of value seals no other. A value is sealed
-  with AES-256-GCM and is stored with a format version, the key's id and
-  its nonce; the table, the column and the row's id are its associated
-  data, so a sealed value copied to another row does not open. The control
-  plane holds one sealed value that every start of it opens, so a process
-  with the wrong key is refused as it starts, by name, and not at its first use
-  of a secret. New values take the active key, and a management call seals
-  the old ones again. The pepper is left as it is: deriving it from the key
-  would undo every stored hash.
+- **The master key, built before anything needs it.** The keys and the
+  sealer are there (`DESIGN.md`, seam 11). Left: the control plane holds
+  one sealed value that every start of it opens, so a process with the
+  wrong key is refused as it starts, by name, and not at its first use of a
+  secret, which comes with the control plane's own model; a management call
+  that seals again, under the active key, what an older one sealed; and the
+  first secret to seal, a store's connection below. The pepper is left as
+  it is: deriving it from the key would undo every stored hash.
 - **A store's connection is one of two kinds**, a kind and a value in its
   row: a name, resolved through the host's configuration, which is the
   settings file, the environment or a vault provider, as the host chose; or
