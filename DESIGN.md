@@ -872,6 +872,33 @@ the same core, and the `Server.Grpc` namespace becomes an assembly of its
 own when that sibling exists; `PLANNED.md` keeps the shape of running two
 transports at once and of a client that can fall back between them.
 
+### 11. A secret a table holds is sealed under a master key
+
+Nothing is sealed yet; the sealer is built before its first use so that what
+is hard about it is met early (`PLANNED.md`, *The control plane, and what
+configuration holds*). `ValueSealer` is the one place a secret is sealed and
+opened, behind `IValueSealer`, and what follows is decided in it.
+
+The keys are the host's configuration, by id, one of them active: an id is
+what a sealed value says of its key, so a key can be replaced while what the
+old one sealed still opens, and a value whose key is gone is refused by the
+key's id and not by a failure to decrypt. A key is never used as it is
+given: a key for each purpose is derived from it, so a value sealed as one
+kind of secret does not open as another. The place a value is stored, its
+table, column and row, is authenticated with it and not stored in it, so a
+sealed value copied to another row opens nowhere. A refusal says which key
+by its id and never shows a key or a value.
+
+The format begins with a byte for itself. What a table holds was sealed by
+some earlier version, so a change to how a value is sealed takes a new byte
+and the old one is still read; a test holds a value sealed by the first
+version to opening.
+
+Set aside: the platform's data-protection library. Its keys are a ring it
+makes and rotates itself, which every instance must share and which must
+itself be kept safe somewhere, a second secret to distribute where one key
+from configuration is the whole of it here.
+
 ## Conventions the code relies on
 
 - **Expected states** are the reference client's: any, no stream, stream

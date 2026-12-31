@@ -1,6 +1,7 @@
 using Dracocephalum.Nightingale.Server.Auth;
 using Dracocephalum.Nightingale.Server.Data;
 using Dracocephalum.Nightingale.Server.Grpc;
+using Dracocephalum.Nightingale.Server.Sealing;
 using Dracocephalum.Nightingale.Server.Subscriptions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
@@ -59,6 +60,7 @@ public static class NightingaleServerExtensions
         options.Auth.Validate();
         options.Tenants.Validate();
         options.Deletion.Validate();
+        options.MasterKey.Validate();
         if (options.MaxEventsPerAppend < 1)
         {
             throw new InvalidOperationException($"{NightingaleOptionsBase.SectionName}:{nameof(NightingaleOptionsBase.MaxEventsPerAppend)} must be at least 1, or left unset for no limit. It was {options.MaxEventsPerAppend}.");
@@ -71,6 +73,7 @@ public static class NightingaleServerExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<NightingaleOptionsBase>(options);
+        services.TryAddSingleton<IValueSealer>(new ValueSealer(options.MasterKey));
         return services;
     }
 
