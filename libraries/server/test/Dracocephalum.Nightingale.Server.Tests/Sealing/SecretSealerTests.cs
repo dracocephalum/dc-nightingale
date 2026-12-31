@@ -4,7 +4,7 @@ using Shouldly;
 
 namespace Dracocephalum.Nightingale.Server.Tests.Sealing;
 
-public sealed class ValueSealerTests
+public sealed class SecretSealerTests
 {
     private const string Purpose = "connection";
 
@@ -16,10 +16,10 @@ public sealed class ValueSealerTests
     {
         // Arrange
         var sut = Sealer(active: 1, 1);
-        var sealedValue = sut.Seal(Purpose, Binding, Secret);
+        var sealedSecret = sut.Seal(Purpose, Binding, Secret);
 
         // Act
-        var opened = sut.Open(Purpose, Binding, sealedValue);
+        var opened = sut.Open(Purpose, Binding, sealedSecret);
 
         // Assert
         opened.ShouldBe(Secret);
@@ -41,7 +41,7 @@ public sealed class ValueSealerTests
     }
 
     [Fact]
-    public void Seal_WhenTheValueIsEmpty_ShouldSealAndOpenIt()
+    public void Seal_WhenTheSecretIsEmpty_ShouldSealAndOpenIt()
     {
         // Arrange
         var sut = Sealer(active: 1, 1);
@@ -57,10 +57,10 @@ public sealed class ValueSealerTests
     public void Seal_WhenNoKeyIsConfigured_ShouldRefuse()
     {
         // Arrange
-        var sut = new ValueSealer(new NightingaleOptionsBase.MasterKeyOptions());
+        var sut = new SecretSealer(new NightingaleOptionsBase.MasterKeyOptions());
 
         // Act & Assert
-        Should.Throw<SealedValueException>(() => sut.Seal(Purpose, Binding, Secret)).Failure.ShouldBe(SealedValueFailure.NoKeyConfigured);
+        Should.Throw<SealedSecretException>(() => sut.Seal(Purpose, Binding, Secret)).Failure.ShouldBe(SealedSecretFailure.NoKeyConfigured);
     }
 
     [Theory]
@@ -68,14 +68,14 @@ public sealed class ValueSealerTests
     [InlineData("Store", "ReadOnlyConnection", "0f8fad5b-d9cb-469f-a165-70867728950e")]
     [InlineData("Store", "Connection", "7c9e6679-7425-40de-944b-e07fc1f90ae7")]
     [InlineData("StoreC", "onnection", "0f8fad5b-d9cb-469f-a165-70867728950e")]
-    public void Open_WhenTheValueIsReadFromAnotherPlace_ShouldRefuse(string table, string column, string row)
+    public void Open_WhenTheSealedSecretIsReadFromAnotherPlace_ShouldRefuse(string table, string column, string row)
     {
         // Arrange: the last case moves a letter between the two names, which the lengths written with them tell apart.
         var sut = Sealer(active: 1, 1);
-        var sealedValue = sut.Seal(Purpose, Binding, Secret);
+        var sealedSecret = sut.Seal(Purpose, Binding, Secret);
 
         // Act & Assert
-        Should.Throw<SealedValueException>(() => sut.Open(Purpose, new SealBinding(table, column, new Guid(row)), sealedValue)).Failure.ShouldBe(SealedValueFailure.NotAuthentic);
+        Should.Throw<SealedSecretException>(() => sut.Open(Purpose, new SealBinding(table, column, new Guid(row)), sealedSecret)).Failure.ShouldBe(SealedSecretFailure.NotAuthentic);
     }
 
     [Fact]
@@ -83,10 +83,10 @@ public sealed class ValueSealerTests
     {
         // Arrange
         var sut = Sealer(active: 1, 1);
-        var sealedValue = sut.Seal(Purpose, Binding, Secret);
+        var sealedSecret = sut.Seal(Purpose, Binding, Secret);
 
         // Act & Assert
-        Should.Throw<SealedValueException>(() => sut.Open("token", Binding, sealedValue)).Failure.ShouldBe(SealedValueFailure.NotAuthentic);
+        Should.Throw<SealedSecretException>(() => sut.Open("token", Binding, sealedSecret)).Failure.ShouldBe(SealedSecretFailure.NotAuthentic);
     }
 
     [Fact]
@@ -94,20 +94,20 @@ public sealed class ValueSealerTests
     {
         // Arrange
         var sut = Sealer(active: 1, 1);
-        var sealedValue = sut.Seal(Purpose, Binding, Secret);
+        var sealedSecret = sut.Seal(Purpose, Binding, Secret);
 
         // Act
         var opened = new List<int>();
-        for (var i = 0; i < sealedValue.Length; i++)
+        for (var i = 0; i < sealedSecret.Length; i++)
         {
-            var changed = (byte[])sealedValue.Clone();
+            var changed = (byte[])sealedSecret.Clone();
             changed[i] ^= 0x01;
             try
             {
                 sut.Open(Purpose, Binding, changed);
                 opened.Add(i);
             }
-            catch (SealedValueException)
+            catch (SealedSecretException)
             {
                 // Refused, by whichever check met the change first.
             }
@@ -121,35 +121,35 @@ public sealed class ValueSealerTests
     public void Open_WhenTheKeyOfItsIdIsNotConfigured_ShouldRefuseNamingTheKey()
     {
         // Arrange
-        var sealedValue = Sealer(active: 2, 1, 2).Seal(Purpose, Binding, Secret);
+        var sealedSecret = Sealer(active: 2, 1, 2).Seal(Purpose, Binding, Secret);
         var sut = Sealer(active: 1, 1);
 
         // Act & Assert
-        var refused = Should.Throw<SealedValueException>(() => sut.Open(Purpose, Binding, sealedValue));
-        (refused.Failure, refused.KeyId).ShouldBe((SealedValueFailure.UnknownKey, 2));
+        var refused = Should.Throw<SealedSecretException>(() => sut.Open(Purpose, Binding, sealedSecret));
+        (refused.Failure, refused.KeyId).ShouldBe((SealedSecretFailure.UnknownKey, 2));
     }
 
     [Fact]
     public void Open_WhenAnotherKeyIsConfiguredUnderItsId_ShouldRefuse()
     {
         // Arrange
-        var sealedValue = Sealer(active: 1, 1).Seal(Purpose, Binding, Secret);
-        var sut = new ValueSealer(new NightingaleOptionsBase.MasterKeyOptions { ActiveId = 1, Keys = { [1] = Key(9) } });
+        var sealedSecret = Sealer(active: 1, 1).Seal(Purpose, Binding, Secret);
+        var sut = new SecretSealer(new NightingaleOptionsBase.MasterKeyOptions { ActiveId = 1, Keys = { [1] = Key(9) } });
 
         // Act & Assert
-        Should.Throw<SealedValueException>(() => sut.Open(Purpose, Binding, sealedValue)).Failure.ShouldBe(SealedValueFailure.NotAuthentic);
+        Should.Throw<SealedSecretException>(() => sut.Open(Purpose, Binding, sealedSecret)).Failure.ShouldBe(SealedSecretFailure.NotAuthentic);
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(32)]
-    public void Open_WhenTheValueIsTooShort_ShouldRefuse(int length)
+    public void Open_WhenTheSealedSecretIsTooShort_ShouldRefuse(int length)
     {
         // Arrange
         var sut = Sealer(active: 1, 1);
 
         // Act & Assert
-        Should.Throw<SealedValueException>(() => sut.Open(Purpose, Binding, new byte[length])).Failure.ShouldBe(SealedValueFailure.UnknownFormat);
+        Should.Throw<SealedSecretException>(() => sut.Open(Purpose, Binding, new byte[length])).Failure.ShouldBe(SealedSecretFailure.UnknownFormat);
     }
 
     [Fact]
@@ -157,31 +157,31 @@ public sealed class ValueSealerTests
     {
         // Arrange
         var sut = Sealer(active: 1, 1);
-        var sealedValue = sut.Seal(Purpose, Binding, Secret);
-        sealedValue[0] = 2;
+        var sealedSecret = sut.Seal(Purpose, Binding, Secret);
+        sealedSecret[0] = 2;
 
         // Act & Assert
-        Should.Throw<SealedValueException>(() => sut.Open(Purpose, Binding, sealedValue)).Failure.ShouldBe(SealedValueFailure.UnknownFormat);
+        Should.Throw<SealedSecretException>(() => sut.Open(Purpose, Binding, sealedSecret)).Failure.ShouldBe(SealedSecretFailure.UnknownFormat);
     }
 
     [Fact]
     public void Open_AfterAnotherKeyIsMadeActive_ShouldStillOpenWhatTheOldOneSealed()
     {
         // Arrange
-        var sealedValue = Sealer(active: 1, 1).Seal(Purpose, Binding, Secret);
+        var sealedSecret = Sealer(active: 1, 1).Seal(Purpose, Binding, Secret);
         var sut = Sealer(active: 2, 1, 2);
 
         // Act
-        var opened = sut.Open(Purpose, Binding, sealedValue);
+        var opened = sut.Open(Purpose, Binding, sealedSecret);
 
         // Assert
         opened.ShouldBe(Secret);
-        sut.IsSealedUnderActiveKey(sealedValue).ShouldBeFalse();
+        sut.IsSealedUnderActiveKey(sealedSecret).ShouldBeFalse();
         sut.IsSealedUnderActiveKey(sut.Seal(Purpose, Binding, opened)).ShouldBeTrue();
     }
 
     [Fact]
-    public void Open_ShouldOpenAValueSealedWhenTheFormatWasFirstWritten()
+    public void Open_ShouldOpenASecretSealedWhenTheFormatWasFirstWritten()
     {
         // Arrange: sealed once by the first version, under the test key of seed 1. What a table
         // holds was sealed by some earlier version, so a change that stops this opening needs a
@@ -200,17 +200,17 @@ public sealed class ValueSealerTests
     public void Message_ShouldNeverShowAKey()
     {
         // Arrange
-        var sealedValue = Sealer(active: 1, 1).Seal(Purpose, Binding, Secret);
-        var sut = new ValueSealer(new NightingaleOptionsBase.MasterKeyOptions { ActiveId = 1, Keys = { [1] = Key(9) } });
+        var sealedSecret = Sealer(active: 1, 1).Seal(Purpose, Binding, Secret);
+        var sut = new SecretSealer(new NightingaleOptionsBase.MasterKeyOptions { ActiveId = 1, Keys = { [1] = Key(9) } });
 
         // Act
-        var refused = Should.Throw<SealedValueException>(() => sut.Open(Purpose, Binding, sealedValue));
+        var refused = Should.Throw<SealedSecretException>(() => sut.Open(Purpose, Binding, sealedSecret));
 
         // Assert
         refused.ToString().ShouldNotContain(Key(9));
     }
 
-    private static ValueSealer Sealer(int active, params int[] ids)
+    private static SecretSealer Sealer(int active, params int[] ids)
     {
         var options = new NightingaleOptionsBase.MasterKeyOptions { ActiveId = active };
         foreach (var id in ids)
@@ -218,7 +218,7 @@ public sealed class ValueSealerTests
             options.Keys[id] = Key(id);
         }
 
-        return new ValueSealer(options);
+        return new SecretSealer(options);
     }
 
     // A key for a test, made from its seed so that none is written here.

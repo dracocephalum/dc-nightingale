@@ -876,8 +876,8 @@ transports at once and of a client that can fall back between them.
 
 Nothing is sealed yet; the sealer is built before its first use so that what
 is hard about it is met early (`PLANNED.md`, *The control plane, and what
-configuration holds*). `ValueSealer` is the one place a secret is sealed and
-opened, behind `IValueSealer`, and what follows is decided in it.
+configuration holds*). `SecretSealer` is the one place a secret is sealed and
+opened, behind `ISecretSealer`, and what follows is decided in it.
 
 The keys are the host's configuration, by id, one of them active: an id is
 what a sealed value says of its key, so a key can be replaced while what the

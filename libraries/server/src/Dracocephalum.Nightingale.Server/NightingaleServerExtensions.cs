@@ -73,7 +73,7 @@ public static class NightingaleServerExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<NightingaleOptionsBase>(options);
-        services.TryAddSingleton<IValueSealer>(new ValueSealer(options.MasterKey));
+        services.TryAddSingleton<ISecretSealer>(new SecretSealer(options.MasterKey));
         return services;
     }
 

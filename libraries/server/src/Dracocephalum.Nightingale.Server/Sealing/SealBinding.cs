@@ -4,8 +4,8 @@ using System.Text;
 namespace Dracocephalum.Nightingale.Server.Sealing;
 
 /// <summary>
-/// Where a sealed value is stored. It is authenticated with the value and not stored in it, so a
-/// sealed value copied into another row, column or table does not open there.
+/// Where a sealed secret is stored. It is authenticated with the secret and not stored in it, so a
+/// sealed secret copied into another row, column or table does not open there.
 /// </summary>
 /// <param name="Table">The table's name as the model has it, which a rename of the table in a database does not change.</param>
 /// <param name="Column">The property's name as the model has it.</param>
